@@ -57,7 +57,7 @@ Phase 1 had auth, monitors, API keys and a checker, but the remaining Phase 1 de
 
 ## Verification
 
-**Run webhook DX**: `npx vitest run test/webhook-dx.test.ts --reporter=verbose 2>&1`
+**Run webhook-dx**: `npx vitest run test/webhook-dx.test.ts --reporter=verbose 2>&1`
 **Build**: `npm run typecheck; npm run lint; npm run format:check; npm test`
 
 ## Sources
