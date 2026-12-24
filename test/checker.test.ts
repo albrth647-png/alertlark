@@ -651,3 +651,242 @@ describe('CHECK-16 webhook signature', () => {
     expect(JSON.parse(capturedBody)).toBeTruthy();
   });
 });
+
+describe('webhook retry status', () => {
+  it('keeps an event pending until the third failed attempt and uses dlv_ delivery ids', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId, user.plan, { verify_enabled: 0 });
+    await runDue(makeFetcher('hello world'));
+
+    const failingFetcher = async (url: string): Promise<Response> => {
+      if (url.includes('hooks.example')) return new Response('', { status: 500 });
+      return new Response('<html><body>changed content</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    await runDue(failingFetcher);
+
+    type EventState = {
+      id: string;
+      status: string;
+      attempts: number;
+      next_attempt_at: number | null;
+    };
+    let event = await env.DB.prepare(
+      'SELECT id, status, attempts, next_attempt_at FROM events WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<EventState>();
+    expect(event?.status).toBe('pending');
+    expect(event?.attempts).toBe(1);
+    expect(event?.next_attempt_at).not.toBeNull();
+
+    const firstDelivery = await env.DB.prepare(
+      'SELECT id, kind, attempt, outcome FROM webhook_deliveries WHERE event_id = ?',
+    )
+      .bind(event?.id)
+      .first<{ id: string; kind: string; attempt: number; outcome: string }>();
+    expect(firstDelivery?.id).toMatch(/^dlv_/);
+    expect(firstDelivery?.kind).toBe('event');
+    expect(firstDelivery?.attempt).toBe(1);
+    expect(firstDelivery?.outcome).toBe('failed');
+
+    const secondAttemptAt = (event?.next_attempt_at ?? 0) + 1;
+    await runScheduledTick(env.DB, secondAttemptAt, failingFetcher);
+    event = await env.DB.prepare(
+      'SELECT id, status, attempts, next_attempt_at FROM events WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<EventState>();
+    expect(event?.status).toBe('pending');
+    expect(event?.attempts).toBe(2);
+    expect((event?.next_attempt_at ?? 0) - secondAttemptAt).toBeGreaterThanOrEqual(5 * 60 * 1000);
+
+    const thirdAttemptAt = (event?.next_attempt_at ?? 0) + 1;
+    await runScheduledTick(env.DB, thirdAttemptAt, failingFetcher);
+    event = await env.DB.prepare(
+      'SELECT id, status, attempts, next_attempt_at FROM events WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<EventState>();
+    expect(event?.status).toBe('failed');
+    expect(event?.attempts).toBe(3);
+    expect(event?.next_attempt_at).toBeNull();
+
+    const deliveries = await env.DB.prepare(
+      'SELECT attempt, outcome FROM webhook_deliveries WHERE monitor_id = ? ORDER BY attempt ASC',
+    )
+      .bind(monitor.id)
+      .all<{ attempt: number; outcome: string }>();
+    expect(deliveries.results.map((row) => row.attempt)).toEqual([1, 2, 3]);
+    expect(deliveries.results.every((row) => row.outcome === 'failed')).toBe(true);
+  });
+
+  it('marks an event delivered when a retry succeeds', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId, user.plan, { verify_enabled: 0 });
+    await runDue(makeFetcher('hello world'));
+
+    const failingFetcher = async (url: string): Promise<Response> => {
+      if (url.includes('hooks.example')) return new Response('', { status: 500 });
+      return new Response('<html><body>changed content</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    await runDue(failingFetcher);
+    const pending = await env.DB.prepare('SELECT next_attempt_at FROM events WHERE monitor_id = ?')
+      .bind(monitor.id)
+      .first<{ next_attempt_at: number | null }>();
+
+    const succeedingWebhook = async (url: string): Promise<Response> => {
+      if (url.includes('hooks.example')) return new Response('', { status: 200 });
+      throw new Error('page fetch should not run during webhook retry');
+    };
+    await runScheduledTick(env.DB, (pending?.next_attempt_at ?? 0) + 1, succeedingWebhook);
+
+    const event = await env.DB.prepare(
+      'SELECT status, attempts, delivered_at, next_attempt_at FROM events WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{
+        status: string;
+        attempts: number;
+        delivered_at: number | null;
+        next_attempt_at: number | null;
+      }>();
+    expect(event?.status).toBe('delivered');
+    expect(event?.attempts).toBe(2);
+    expect(typeof event?.delivered_at).toBe('number');
+    expect(event?.next_attempt_at).toBeNull();
+  });
+});
+
+describe('baseline length after verified change', () => {
+  it('compares content_shrunk against the current verified_change baseline', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId, user.plan, { verify_enabled: 0 });
+    const pageFetcher =
+      (text: string) =>
+      async (url: string): Promise<Response> => {
+        if (url.includes('hooks.example')) return new Response('', { status: 200 });
+        return new Response(`<html><body>${text}</body></html>`, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      };
+
+    await runDue(pageFetcher('a'.repeat(400)));
+    await runDue(pageFetcher('b'.repeat(300)));
+    await runDue(pageFetcher('c'.repeat(160)));
+
+    const row = await env.DB.prepare(
+      'SELECT health_status, health_reason FROM monitors WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ health_status: string; health_reason: string | null }>();
+    expect(row?.health_status).toBe('healthy');
+    expect(row?.health_reason).toBeNull();
+
+    const snapshots = await env.DB.prepare(
+      'SELECT kind, COUNT(*) AS total FROM snapshots WHERE monitor_id = ? GROUP BY kind',
+    )
+      .bind(monitor.id)
+      .all<{ kind: string; total: number }>();
+    const counts = Object.fromEntries(snapshots.results.map((entry) => [entry.kind, entry.total]));
+    expect(counts.baseline).toBe(1);
+    expect(counts.verified_change).toBe(2);
+  });
+});
+
+describe('last_error tracking', () => {
+  it('stores last_error on failures and clears it on success', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId, user.plan, { verify_enabled: 0 });
+    await runDue(makeFetcher('hello world'));
+
+    const failingFetcher = async (): Promise<Response> => {
+      throw new Error('network down');
+    };
+    await runDue(failingFetcher);
+    let row = await env.DB.prepare(
+      'SELECT health_status, last_error, consecutive_failures FROM monitors WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ health_status: string; last_error: string | null; consecutive_failures: number }>();
+    expect(row?.last_error).toBe('network_error');
+
+    await runDue(failingFetcher);
+    row = await env.DB.prepare(
+      'SELECT health_status, last_error, consecutive_failures FROM monitors WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ health_status: string; last_error: string | null; consecutive_failures: number }>();
+    expect(row?.health_status).toBe('degraded');
+    expect(row?.last_error).toBe('network_error');
+
+    await runDue(makeFetcher('hello world'));
+    row = await env.DB.prepare(
+      'SELECT health_status, last_error, consecutive_failures FROM monitors WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ health_status: string; last_error: string | null; consecutive_failures: number }>();
+    expect(row?.health_status).toBe('healthy');
+    expect(row?.last_error).toBeNull();
+  });
+});
+
+describe('recovery with pending candidate', () => {
+  it('emits monitor.recovered when a degraded monitor succeeds with a future pending candidate', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId, user.plan, {
+      verify_enabled: 1,
+      verify_delay_seconds: 3600,
+    });
+    await runDue(makeFetcher('hello world'));
+    await runDue(makeFetcher('changed content'));
+
+    const pending = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(pending?.total).toBe(1);
+
+    const failingFetcher = async (): Promise<Response> => {
+      throw new Error('network down');
+    };
+    await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
+    await runScheduledTick(env.DB, Date.now(), failingFetcher);
+    await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
+    await runScheduledTick(env.DB, Date.now(), failingFetcher);
+
+    let row = await env.DB.prepare('SELECT health_status FROM monitors WHERE id = ?')
+      .bind(monitor.id)
+      .first<{ health_status: string }>();
+    expect(row?.health_status).toBe('degraded');
+
+    await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
+    await runScheduledTick(env.DB, Date.now(), makeFetcher('changed content'));
+
+    row = await env.DB.prepare('SELECT health_status FROM monitors WHERE id = ?')
+      .bind(monitor.id)
+      .first<{ health_status: string }>();
+    expect(row?.health_status).toBe('healthy');
+
+    const recovered = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM events WHERE monitor_id = ? AND type = 'monitor.recovered'",
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(recovered?.total).toBe(1);
+
+    const stillPending = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(stillPending?.total).toBe(1);
+  });
+});

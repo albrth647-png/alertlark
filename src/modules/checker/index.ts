@@ -1,7 +1,15 @@
 import type { Env } from '../shared/env';
 import { log } from '../shared/log';
 import { sha256Hex } from '../shared/tokens';
-import { getMonitor, getMonitorWebhookSecrets, type MonitorRow } from '../monitors/service';
+import { getMonitor, type MonitorRow } from '../monitors/service';
+import { fetchPage, type Fetcher } from './fetch';
+import { computeDiff } from './diff';
+import {
+  DEFAULT_APP_URL,
+  deliverDueEventRetries,
+  deliverEventWebhook,
+  writeAuditLog,
+} from '../notifier/webhooks';
 
 interface CandidateRow {
   id: string;
@@ -21,28 +29,12 @@ interface CandidateRow {
   created_event_id: string | null;
 }
 
-import type { Fetcher } from './fetch';
-
 function dayStart(now: number): number {
   return now - (now % 86400000);
 }
 
 function addMinutes(now: number, minutes: number): number {
   return now + minutes * 60 * 1000;
-}
-
-async function hmacSha256Hex(secret: string, message: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
-  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join(
-    '',
-  );
 }
 
 async function upsertDailyStats(
@@ -98,130 +90,30 @@ async function upsertDailyStats(
     .run();
 }
 
-async function latestBaselineSnapshot(
-  db: D1Database,
-  monitorId: string,
-): Promise<{ id: string; raw_content: string } | null> {
+async function currentBaselineRawLength(db: D1Database, monitor: MonitorRow): Promise<number> {
+  if (!monitor.baseline_snapshot_id) return 0;
   const row = await db
-    .prepare(
-      'SELECT id, raw_content FROM snapshots WHERE monitor_id = ? AND kind = ? ORDER BY captured_at DESC LIMIT 1',
-    )
-    .bind(monitorId, 'baseline')
-    .first<{ id: string; raw_content: string }>();
-  return row ?? null;
+    .prepare('SELECT raw_content FROM snapshots WHERE id = ? AND monitor_id = ?')
+    .bind(monitor.baseline_snapshot_id, monitor.id)
+    .first<{ raw_content: string }>();
+  return row?.raw_content?.length ?? 0;
 }
 
-async function deliverEventWebhook(
-  db: D1Database,
-  monitor: MonitorRow,
-  event: {
-    id: string;
-    type: string;
-    monitor_id: string;
-    diff: string | null;
-    previous_hash: string | null;
-    current_hash: string | null;
-    created_at: number;
-  },
-  now: number,
-  fetcher: Fetcher = fetch,
-): Promise<void> {
-  const timestamp = Math.floor(now / 1000);
-  const payload = {
-    event: {
-      id: event.id,
-      type: event.type,
-      monitor_id: event.monitor_id,
-      diff: event.diff,
-      previous_hash: event.previous_hash,
-      current_hash: event.current_hash,
-      created_at: event.created_at,
-    },
-    monitor: { id: monitor.id, name: monitor.name },
-  };
-  const secrets = await getMonitorWebhookSecrets(db, monitor.user_id, monitor.id);
-  if (!secrets) return;
-  const rawBody = JSON.stringify(payload);
-  const signature = `sha256=${await hmacSha256Hex(secrets.webhook_secret, `${timestamp}.${rawBody}`)}`;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-AlertLark-Signature': signature,
-    'X-AlertLark-Timestamp': String(timestamp),
-    'X-AlertLark-Event-Id': event.id,
-    'X-AlertLark-Delivery-Kind': 'event',
-  };
-
-  const previousSecret = secrets.webhook_secret_previous;
-  const previousExpires = secrets.webhook_secret_prev_expires_at;
-  if (previousSecret && (previousExpires === null || previousExpires > now)) {
-    headers['X-AlertLark-Signature-Previous'] = `sha256=${await hmacSha256Hex(
-      previousSecret,
-      `${timestamp}.${rawBody}`,
-    )}`;
-  }
-
-  const startedAt = Date.now();
-  let status: number | null = null;
-  let error: string | null = null;
-  let ok = false;
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    const response = await fetcher(monitor.webhook_url, {
-      method: 'POST',
-      headers,
-      body: rawBody,
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    status = response.status;
-    ok = response.ok;
-    if (!ok) error = `HTTP ${response.status}`;
-  } catch (caught) {
-    error = caught instanceof Error ? caught.message : 'network error';
-  }
-  const duration = Date.now() - startedAt;
-
-  await db
-    .prepare(
-      `INSERT INTO webhook_deliveries (
-         id, event_id, monitor_id, kind, attempt, outcome, response_status, error, duration_ms, attempted_at
-       ) VALUES (?, ?, ?, 'event', 1, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      `wd_${crypto.randomUUID()}`,
-      event.id,
-      monitor.id,
-      ok ? 'delivered' : 'failed',
-      status,
-      error,
-      duration,
-      now,
-    )
-    .run();
-
-  if (ok) {
-    await db
-      .prepare(
-        'UPDATE events SET status = ?, attempts = 1, delivered_at = ?, last_error = NULL WHERE id = ?',
-      )
-      .bind('delivered', now, event.id)
-      .run();
-  } else {
-    await db
-      .prepare(
-        'UPDATE events SET status = ?, attempts = 1, next_attempt_at = ?, last_error = ? WHERE id = ?',
-      )
-      .bind('failed', now + 60 * 1000, error, event.id)
-      .run();
-  }
+async function getBaselineContent(db: D1Database, monitor: MonitorRow): Promise<string> {
+  if (!monitor.baseline_snapshot_id) return '';
+  const row = await db
+    .prepare('SELECT content FROM snapshots WHERE id = ? AND monitor_id = ?')
+    .bind(monitor.baseline_snapshot_id, monitor.id)
+    .first<{ content: string }>();
+  return row?.content ?? '';
 }
 
 async function createEvent(
   db: D1Database,
   monitor: MonitorRow,
   type: string,
-  diff: string,
+  diff: string | null,
+  details: Record<string, unknown> | null,
   previousHash: string | null,
   currentHash: string | null,
   now: number,
@@ -230,10 +122,19 @@ async function createEvent(
   await db
     .prepare(
       `INSERT INTO events (
-         id, monitor_id, type, diff, previous_hash, current_hash, status, attempts, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?)`,
+         id, monitor_id, type, diff, details, previous_hash, current_hash, status, attempts, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)`,
     )
-    .bind(id, monitor.id, type, diff, previousHash, currentHash, now)
+    .bind(
+      id,
+      monitor.id,
+      type,
+      diff,
+      details ? JSON.stringify(details) : null,
+      previousHash,
+      currentHash,
+      now,
+    )
     .run();
   return { id, created_at: now };
 }
@@ -246,14 +147,24 @@ async function updateMonitorHealth(
   reason: string | null,
   consecutiveFailures: number,
   degradedAt: number | null,
+  lastError: string | null,
 ): Promise<void> {
   await db
     .prepare(
       `UPDATE monitors
-          SET health_status = ?, health_reason = ?, degraded_at = ?, consecutive_failures = ?, updated_at = ?
+          SET health_status = ?, health_reason = ?, degraded_at = ?, consecutive_failures = ?, last_error = ?, updated_at = ?
         WHERE id = ? AND user_id = ?`,
     )
-    .bind(status, reason, degradedAt, consecutiveFailures, now, monitor.id, monitor.user_id)
+    .bind(
+      status,
+      reason,
+      degradedAt,
+      consecutiveFailures,
+      lastError,
+      now,
+      monitor.id,
+      monitor.user_id,
+    )
     .run();
 }
 
@@ -263,19 +174,45 @@ async function emitHealthEvent(
   type: 'monitor.degraded' | 'monitor.recovered',
   reason: string | null,
   now: number,
-  fetcher: Fetcher = fetch,
+  fetcher: Fetcher,
+  appUrl: string,
 ): Promise<void> {
-  const event = await createEvent(db, monitor, type, type, null, null, now);
-  const fullEvent = {
-    id: event.id,
-    type,
-    monitor_id: monitor.id,
-    diff: type,
-    previous_hash: null,
-    current_hash: null,
-    created_at: now,
-  };
-  await deliverEventWebhook(db, monitor, fullEvent, now, fetcher);
+  const details =
+    type === 'monitor.degraded'
+      ? {
+          reason,
+          error_code: reason,
+          since: monitor.degraded_at ?? now,
+          last_success_at: monitor.last_success_at,
+        }
+      : {
+          reason: null,
+          error_code: null,
+          since: monitor.degraded_at,
+          last_success_at: now,
+        };
+  const event = await createEvent(db, monitor, type, null, details, null, null, now);
+  await deliverEventWebhook(
+    db,
+    monitor,
+    {
+      id: event.id,
+      type,
+      monitor_id: monitor.id,
+      diff: null,
+      details: JSON.stringify(details),
+      previous_hash: null,
+      current_hash: null,
+      status: 'pending',
+      attempts: 0,
+      replay_count: 0,
+      created_at: event.created_at,
+      delivered_at: null,
+    },
+    now,
+    fetcher,
+    appUrl,
+  );
 }
 
 async function confirmChange(
@@ -284,15 +221,30 @@ async function confirmChange(
   fetched: { content: string; rawContent: string },
   now: number,
   candidateId: string | null,
-  verifyEnabled: boolean,
-  fetcher: Fetcher = fetch,
+  fetcher: Fetcher,
+  appUrl: string,
 ): Promise<void> {
   const currentHash = await sha256Hex(fetched.content);
   const rawHash = await sha256Hex(fetched.rawContent);
   const eventId = `evt_${crypto.randomUUID()}`;
   const snapshotId = `snap_${crypto.randomUUID()}`;
   const previousSnapshotId = monitor.baseline_snapshot_id;
-  const diff = 'baseline -> verified change';
+
+  let candidateRow: CandidateRow | null = null;
+  if (candidateId) {
+    candidateRow =
+      (await db
+        .prepare('SELECT * FROM change_candidates WHERE id = ?')
+        .bind(candidateId)
+        .first<CandidateRow>()) ?? null;
+  }
+
+  const baselineContent = await getBaselineContent(db, monitor);
+  const diff =
+    candidateRow?.diff && candidateRow.diff.length > 0
+      ? candidateRow.diff
+      : computeDiff(baselineContent, fetched.content);
+  const detectedAt = candidateRow?.detected_at ?? now;
 
   await db
     .prepare(
@@ -315,13 +267,18 @@ async function confirmChange(
     )
     .run();
 
+  const details = {
+    detected_at: detectedAt,
+    verified_at: now,
+    snapshot_id: snapshotId,
+  };
   await db
     .prepare(
       `INSERT INTO events (
-         id, monitor_id, type, diff, previous_hash, current_hash, status, attempts, created_at
-       ) VALUES (?, ?, 'change.detected', ?, ?, ?, 'pending', 0, ?)`,
+         id, monitor_id, type, diff, details, previous_hash, current_hash, status, attempts, created_at
+       ) VALUES (?, ?, 'change.detected', ?, ?, ?, ?, 'pending', 0, ?)`,
     )
-    .bind(eventId, monitor.id, diff, monitor.last_hash, currentHash, now)
+    .bind(eventId, monitor.id, diff, JSON.stringify(details), monitor.last_hash, currentHash, now)
     .run();
 
   if (candidateId) {
@@ -364,7 +321,7 @@ async function confirmChange(
       `UPDATE monitors
           SET last_hash = ?, last_raw_hash = ?, baseline_snapshot_id = ?, last_checked_at = ?,
               last_success_at = ?, next_check_at = ?, health_status = 'healthy', health_reason = NULL,
-              degraded_at = NULL, consecutive_failures = 0, updated_at = ?
+              degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ?
         WHERE id = ? AND user_id = ?`,
     )
     .bind(
@@ -385,11 +342,16 @@ async function confirmChange(
     type: 'change.detected',
     monitor_id: monitor.id,
     diff,
+    details: JSON.stringify(details),
     previous_hash: monitor.last_hash,
     current_hash: currentHash,
+    status: 'pending',
+    attempts: 0,
+    replay_count: 0,
     created_at: now,
+    delivered_at: null,
   };
-  await deliverEventWebhook(db, monitor, event, now, fetcher);
+  await deliverEventWebhook(db, monitor, event, now, fetcher, appUrl);
 
   await upsertDailyStats(db, monitor.id, now, {
     checksTotal: 1,
@@ -405,21 +367,14 @@ async function resolveCandidate(
   candidate: CandidateRow,
   fetched: { content: string; rawContent: string },
   now: number,
-  fetcher: Fetcher = fetch,
+  fetcher: Fetcher,
+  appUrl: string,
 ): Promise<void> {
   const currentHash = await sha256Hex(fetched.content);
   const interval = monitor.interval_minutes;
 
   if (currentHash === candidate.candidate_hash) {
-    await confirmChange(
-      db,
-      monitor,
-      fetched,
-      now,
-      candidate.id,
-      monitor.verify_enabled === 1,
-      fetcher,
-    );
+    await confirmChange(db, monitor, fetched, now, candidate.id, fetcher, appUrl);
     return;
   }
 
@@ -430,7 +385,7 @@ async function resolveCandidate(
       .run();
     await db
       .prepare(
-        'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ? AND user_id = ?',
+        'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
       )
       .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
       .run();
@@ -450,7 +405,8 @@ async function resolveCandidate(
 
   const newCandidateId = `cand_${crypto.randomUUID()}`;
   const rawHash = await sha256Hex(fetched.rawContent);
-  const currentDiff = 'baseline -> candidate';
+  const baselineContent = await getBaselineContent(db, monitor);
+  const currentDiff = computeDiff(baselineContent, fetched.content);
   await db
     .prepare(
       `INSERT INTO change_candidates (
@@ -476,7 +432,7 @@ async function resolveCandidate(
 
   await db
     .prepare(
-      'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ? AND user_id = ?',
+      'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
     )
     .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
     .run();
@@ -494,14 +450,12 @@ async function processMonitor(
   monitor: MonitorRow,
   now: number,
   fetcher: Fetcher,
+  appUrl: string,
 ): Promise<void> {
   const interval = monitor.interval_minutes;
-  const baselineSnapshot = await latestBaselineSnapshot(db, monitor.id);
-  const baselineRawLength = baselineSnapshot?.raw_content?.length ?? 0;
+  const baselineRawLength = await currentBaselineRawLength(db, monitor);
 
-  const fetched = await (
-    await import('./fetch')
-  ).fetchPage(monitor.url, monitor.selector, baselineRawLength, fetcher);
+  const fetched = await fetchPage(monitor.url, monitor.selector, baselineRawLength, fetcher);
 
   if (!fetched.ok) {
     const newConsecutive = monitor.consecutive_failures + 1;
@@ -532,10 +486,19 @@ async function processMonitor(
       degraded ? reason : monitor.health_reason,
       consecutive,
       degradedAt,
+      fetched.reason,
     );
 
     if (emitDegraded) {
-      await emitHealthEvent(db, monitor, 'monitor.degraded', reason, now, fetcher);
+      await emitHealthEvent(
+        db,
+        { ...monitor, degraded_at: degradedAt },
+        'monitor.degraded',
+        reason,
+        now,
+        fetcher,
+        appUrl,
+      );
     }
 
     await db
@@ -584,10 +547,20 @@ async function processMonitor(
     .bind(monitor.id, 'pending')
     .first<CandidateRow>();
 
+  if (monitor.health_status === 'degraded') {
+    await db
+      .prepare(
+        'UPDATE monitors SET health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
+      )
+      .bind('healthy', now, monitor.id, monitor.user_id)
+      .run();
+    await emitHealthEvent(db, monitor, 'monitor.recovered', null, now, fetcher, appUrl);
+  }
+
   if (pending && now < pending.verify_after) {
     await db
       .prepare(
-        'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ? AND user_id = ?',
+        'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
       )
       .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
       .run();
@@ -595,18 +568,8 @@ async function processMonitor(
     return;
   }
 
-  if (monitor.health_status === 'degraded') {
-    await db
-      .prepare(
-        'UPDATE monitors SET health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ? AND user_id = ?',
-      )
-      .bind('healthy', now, monitor.id, monitor.user_id)
-      .run();
-    await emitHealthEvent(db, monitor, 'monitor.recovered', null, now, fetcher);
-  }
-
   if (pending) {
-    await resolveCandidate(db, monitor, pending, page, now, fetcher);
+    await resolveCandidate(db, monitor, pending, page, now, fetcher, appUrl);
     await db
       .prepare('UPDATE monitors SET next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?')
       .bind(addMinutes(now, interval), now, monitor.id, monitor.user_id)
@@ -639,7 +602,7 @@ async function processMonitor(
         `UPDATE monitors
             SET last_hash = ?, last_raw_hash = ?, baseline_snapshot_id = ?, last_checked_at = ?,
                 last_success_at = ?, next_check_at = ?, health_status = 'healthy', health_reason = NULL,
-                degraded_at = NULL, consecutive_failures = 0, updated_at = ?
+                degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ?
           WHERE id = ? AND user_id = ?`,
       )
       .bind(
@@ -661,7 +624,7 @@ async function processMonitor(
   if (currentHash === monitor.last_hash) {
     await db
       .prepare(
-        'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ? AND user_id = ?',
+        'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
       )
       .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
       .run();
@@ -671,7 +634,7 @@ async function processMonitor(
 
   const verifyEnabled = monitor.verify_enabled === 1;
   if (!verifyEnabled) {
-    await confirmChange(db, monitor, page, now, null, false, fetcher);
+    await confirmChange(db, monitor, page, now, null, fetcher, appUrl);
     await db
       .prepare('UPDATE monitors SET next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?')
       .bind(addMinutes(now, interval), now, monitor.id, monitor.user_id)
@@ -681,7 +644,8 @@ async function processMonitor(
 
   const candidateId = `cand_${crypto.randomUUID()}`;
   const rawHash = await sha256Hex(page.rawContent);
-  const diff = 'baseline -> candidate';
+  const baselineContent = await getBaselineContent(db, monitor);
+  const diff = computeDiff(baselineContent, page.content);
   await db
     .prepare(
       `INSERT INTO change_candidates (
@@ -707,7 +671,7 @@ async function processMonitor(
 
   await db
     .prepare(
-      'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ? AND user_id = ?',
+      'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
     )
     .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
     .run();
@@ -723,6 +687,7 @@ export async function runScheduledTick(
   db: D1Database,
   now = Date.now(),
   fetcher: Fetcher = fetch,
+  appUrl: string = DEFAULT_APP_URL,
 ): Promise<void> {
   const candidates = await db
     .prepare(
@@ -745,7 +710,7 @@ export async function runScheduledTick(
       candidate.monitor_id,
     );
     if (!monitor || monitor.active !== 1) continue;
-    // candidate verification is handled inside processMonitor when the monitor is due;
+    // Candidate verification is handled inside processMonitor when the monitor is due;
     // ensure the monitor is processed now by forcing next_check_at.
     await db
       .prepare('UPDATE monitors SET next_check_at = ? WHERE id = ?')
@@ -762,7 +727,7 @@ export async function runScheduledTick(
     const monitor = await getMonitor(db, row.user_id, row.id);
     if (!monitor) continue;
     try {
-      await processMonitor(db, monitor, now, fetcher);
+      await processMonitor(db, monitor, now, fetcher, appUrl);
     } catch (error) {
       log('error', 'checker.monitor_failed', {
         monitor_id: monitor.id,
@@ -770,6 +735,100 @@ export async function runScheduledTick(
       });
     }
   }
+
+  await deliverDueEventRetries(db, now, fetcher, appUrl);
+}
+
+export type RebaselineResult =
+  | { ok: true; snapshot_id: string; monitor: MonitorRow }
+  | { ok: false; reason: 'not_found' | 'fetch_failed'; error?: string };
+
+/**
+ * FR-16: manually resets the baseline to the current page content.
+ * Stores a `baseline` snapshot with reason `manual_rebaseline`, emits no change.detected event
+ * and leaves the monitor healthy.
+ */
+export async function rebaselineMonitor(
+  db: D1Database,
+  userId: string,
+  monitorId: string,
+  now = Date.now(),
+  fetcher: Fetcher = fetch,
+): Promise<RebaselineResult> {
+  const monitor = await getMonitor(db, userId, monitorId);
+  if (!monitor) return { ok: false, reason: 'not_found' };
+
+  const fetched = await fetchPage(monitor.url, monitor.selector, 0, fetcher);
+  if (!fetched.ok) {
+    return { ok: false, reason: 'fetch_failed', error: fetched.reason };
+  }
+
+  const page = fetched.page;
+  const contentHash = await sha256Hex(page.content);
+  const rawHash = await sha256Hex(page.rawContent);
+  const snapshotId = `snap_${crypto.randomUUID()}`;
+
+  await db
+    .prepare(
+      `INSERT INTO snapshots (
+         id, monitor_id, kind, reason, content, content_hash, raw_content, raw_content_hash,
+         previous_snapshot_id, source_event_id, http_status, captured_at
+       ) VALUES (?, ?, 'baseline', 'manual_rebaseline', ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    )
+    .bind(
+      snapshotId,
+      monitor.id,
+      page.content,
+      contentHash,
+      page.rawContent,
+      rawHash,
+      monitor.baseline_snapshot_id,
+      page.status,
+      now,
+    )
+    .run();
+
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE monitors
+            SET last_hash = ?, last_raw_hash = ?, baseline_snapshot_id = ?,
+                health_status = 'healthy', health_reason = NULL, degraded_at = NULL,
+                consecutive_failures = 0, last_error = NULL,
+                last_checked_at = ?, last_success_at = ?,
+                next_check_at = ?, updated_at = ?
+          WHERE id = ? AND user_id = ?`,
+      )
+      .bind(
+        contentHash,
+        rawHash,
+        snapshotId,
+        now,
+        now,
+        addMinutes(now, monitor.interval_minutes),
+        now,
+        monitor.id,
+        userId,
+      ),
+    db
+      .prepare(
+        "UPDATE change_candidates SET status = 'superseded', resolved_at = ? WHERE monitor_id = ? AND status = 'pending'",
+      )
+      .bind(now, monitor.id),
+  ]);
+
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    action: 'monitor.rebaseline',
+    targetType: 'monitor',
+    targetId: monitor.id,
+    metadata: { snapshot_id: snapshotId },
+    now,
+  });
+
+  const updated = await getMonitor(db, userId, monitor.id);
+  if (!updated) return { ok: false, reason: 'not_found' };
+  return { ok: true, snapshot_id: snapshotId, monitor: updated };
 }
 
 async function ownerOfMonitor(db: D1Database, monitorId: string): Promise<string> {
@@ -785,5 +844,5 @@ export async function runScheduled(
   env: Env,
   _ctx: ExecutionContext,
 ): Promise<void> {
-  await runScheduledTick(env.DB, Date.now(), fetch);
+  await runScheduledTick(env.DB, Date.now(), fetch, env.APP_URL ?? DEFAULT_APP_URL);
 }

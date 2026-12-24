@@ -14,17 +14,28 @@ import {
   handleGetMonitorApi,
   handleListEventsApi,
   handleListMonitorsApi,
+  handleListWebhookDeliveriesApi,
   handlePauseMonitorApi,
+  handleRebaselineMonitorApi,
+  handleReplayEventApi,
+  handleReplayWebhookApi,
   handleResumeMonitorApi,
+  handleRotateWebhookApi,
+  handleTestWebhookApi,
   handleUpdateMonitorApi,
 } from './modules/api/monitors';
+import type { Fetcher } from './modules/checker/fetch';
 import {
   handleCreateMonitor,
   handleDeleteMonitor,
   handleMonitorDetail,
   handleNewMonitorPage,
   handlePauseMonitor,
+  handleRebaselineMonitor,
+  handleReplayWebhook,
   handleResumeMonitor,
+  handleRotateWebhook,
+  handleTestWebhook,
   handleUpdateMonitor,
 } from './modules/web/monitors';
 import { renderLanding } from './modules/web/landing';
@@ -33,6 +44,7 @@ import { handleWaitlist } from './modules/web/waitlist';
 
 export interface AppDependencies {
   github?: GitHubClient;
+  fetcher?: Fetcher;
 }
 
 function sanitizeSource(value: string | undefined): string | undefined {
@@ -43,6 +55,7 @@ function sanitizeSource(value: string | undefined): string | undefined {
 
 export function createApp(dependencies: AppDependencies = {}) {
   const github = dependencies.github ?? realGitHubClient;
+  const webhookFetcher: Fetcher = dependencies.fetcher ?? ((url, init) => fetch(url, init));
   const app = new Hono<AppEnv>();
 
   app.use('*', securityHeaders);
@@ -69,6 +82,12 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/monitors/:id', handleUpdateMonitor);
   app.post('/app/monitors/:id/pause', handlePauseMonitor);
   app.post('/app/monitors/:id/resume', handleResumeMonitor);
+  app.post('/app/monitors/:id/rebaseline', (c) => handleRebaselineMonitor(c, webhookFetcher));
+  app.post('/app/monitors/:id/webhook/test', (c) => handleTestWebhook(c, webhookFetcher));
+  app.post('/app/monitors/:id/webhook/rotate', handleRotateWebhook);
+  app.post('/app/monitors/:id/events/:eventId/replay', (c) =>
+    handleReplayWebhook(c, webhookFetcher),
+  );
   app.post('/app/monitors/:id/delete', handleDeleteMonitor);
 
   app.post('/waitlist', handleWaitlist);
@@ -83,6 +102,20 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.patch('/api/v1/monitors/:id', requireApiKey, handleUpdateMonitorApi);
   app.post('/api/v1/monitors/:id/pause', requireApiKey, handlePauseMonitorApi);
   app.post('/api/v1/monitors/:id/resume', requireApiKey, handleResumeMonitorApi);
+  app.post('/api/v1/monitors/:id/rebaseline', requireApiKey, (c) =>
+    handleRebaselineMonitorApi(c, webhookFetcher),
+  );
+  app.post('/api/v1/monitors/:id/webhook/test', requireApiKey, (c) =>
+    handleTestWebhookApi(c, webhookFetcher),
+  );
+  app.post('/api/v1/monitors/:id/webhook/replay', requireApiKey, (c) =>
+    handleReplayWebhookApi(c, webhookFetcher),
+  );
+  app.post('/api/v1/monitors/:id/webhook/rotate', requireApiKey, handleRotateWebhookApi);
+  app.get('/api/v1/monitors/:id/webhook/deliveries', requireApiKey, handleListWebhookDeliveriesApi);
+  app.post('/api/v1/events/:id/replay', requireApiKey, (c) =>
+    handleReplayEventApi(c, webhookFetcher),
+  );
   app.delete('/api/v1/monitors/:id', requireApiKey, handleDeleteMonitorApi);
   app.get('/api/v1/events', requireApiKey, handleListEventsApi);
 

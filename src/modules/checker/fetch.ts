@@ -11,6 +11,8 @@ export type FetchOutcome =
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
+const EXCLUDED_TAGS = ['script', 'style', 'noscript', 'template'];
+
 export async function fetchPage(
   url: string,
   selector: string | null,
@@ -32,15 +34,28 @@ export async function fetchPage(
   let selectorFound = true;
   let collected = '';
 
+  const rewriter = new HTMLRewriter();
+  // Track when the parser is inside non-content elements so their text is skipped.
+  let excludedDepth = 0;
+  for (const tag of EXCLUDED_TAGS) {
+    rewriter.on(tag, {
+      element(element) {
+        excludedDepth += 1;
+        element.onEndTag(() => {
+          excludedDepth = Math.max(0, excludedDepth - 1);
+        });
+      },
+    });
+  }
+
   if (selector && selector.trim().length > 0) {
     let found = false;
-    const rewriter = new HTMLRewriter();
     rewriter.on(selector, {
       element() {
         found = true;
       },
       text(chunk) {
-        collected += chunk.text;
+        if (excludedDepth === 0) collected += chunk.text;
       },
     });
     const rewritten = rewriter.transform(new Response(html));
@@ -50,10 +65,9 @@ export async function fetchPage(
       return { ok: false, kind: 'structural', reason: 'selector_not_found' };
     }
   } else {
-    const rewriter = new HTMLRewriter();
     rewriter.on('body', {
       text(chunk) {
-        collected += chunk.text;
+        if (excludedDepth === 0) collected += chunk.text;
       },
     });
     const rewritten = rewriter.transform(new Response(html));

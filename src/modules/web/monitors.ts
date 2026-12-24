@@ -14,6 +14,20 @@ import {
   resumeMonitor,
   updateMonitor,
 } from '../monitors/service';
+import { rebaselineMonitor } from '../checker';
+import type { Fetcher } from '../checker/fetch';
+import {
+  DEFAULT_APP_URL,
+  listWebhookDeliveries,
+  replayEvent,
+  rotateWebhookSecret,
+  sendTestWebhook,
+} from '../notifier/webhooks';
+
+function appUrlFrom(c: Context<AppEnv>): string {
+  const value = (c.env as { APP_URL?: string }).APP_URL;
+  return value && value.length > 0 ? value : DEFAULT_APP_URL;
+}
 
 const MAX_FORM_BYTES = 16 * 1024;
 
@@ -182,6 +196,47 @@ function formatUtc(ms: number | null): string {
   return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
+interface CandidateSummary {
+  id: string;
+  diff: string;
+  detected_at: number;
+  verify_after: number;
+  verify_attempts: number;
+  last_verify_error: string | null;
+}
+
+interface EventSummary {
+  id: string;
+  type: string;
+  diff: string | null;
+  status: string;
+  attempts: number;
+  replay_count: number;
+  last_error: string | null;
+  created_at: number;
+  delivered_at: number | null;
+}
+
+interface DeliverySummary {
+  id: string;
+  event_id: string | null;
+  kind: string;
+  attempt: number;
+  outcome: string;
+  response_status: number | null;
+  error: string | null;
+  duration_ms: number | null;
+  attempted_at: number;
+}
+
+const NOTICE_TEXT: Record<string, string> = {
+  'rebaseline-ok': 'Baseline reset to the current page content. No change alert was sent.',
+  'test-delivered': 'Test webhook delivered.',
+  'test-failed': 'Test webhook failed. Check the delivery log below.',
+  'replay-delivered': 'Event replayed and delivered with the same event ID.',
+  'replay-failed': 'Replay failed. Check the delivery log below.',
+};
+
 export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response> {
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
@@ -200,6 +255,92 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
     );
   }
   const limits = planLimitsForPlan(user.plan);
+  const now = Date.now();
+  const safeId = encodeURIComponent(monitor.id);
+
+  const pendingRow = await c.env.DB.prepare(
+    "SELECT id, diff, detected_at, verify_after, verify_attempts, last_verify_error FROM change_candidates WHERE monitor_id = ? AND status = 'pending' LIMIT 1",
+  )
+    .bind(monitor.id)
+    .first<CandidateSummary>();
+  const events = await c.env.DB.prepare(
+    'SELECT id, type, diff, status, attempts, replay_count, last_error, created_at, delivered_at FROM events WHERE monitor_id = ? ORDER BY created_at DESC LIMIT 15',
+  )
+    .bind(monitor.id)
+    .all<EventSummary>();
+  const deliveries = await listWebhookDeliveries(c.env.DB, user.id, monitor.id, 25);
+
+  const overdue =
+    monitor.active === 1 &&
+    now - (monitor.last_checked_at ?? monitor.created_at) >
+      2 * monitor.interval_minutes * 60 * 1000 + 5 * 60 * 1000;
+  const noticeKey = c.req.query('notice') ?? '';
+  const notice = NOTICE_TEXT[noticeKey];
+
+  const pendingHtml = pendingRow
+    ? `<section class="report-window" aria-labelledby="pending-title">
+        <h2 id="pending-title">Pending candidate</h2>
+        <p class="report-meta">Detected ${formatUtc(pendingRow.detected_at)}. Verification due ${formatUtc(pendingRow.verify_after)}. Attempts: ${pendingRow.verify_attempts}/3${pendingRow.last_verify_error ? ` (${escapeHtml(pendingRow.last_verify_error)})` : ''}.</p>
+        <pre class="diff-snippet diff">${escapeHtml(pendingRow.diff)}</pre>
+      </section>`
+    : '';
+
+  const latestVerified = events.results.find((event) => event.type === 'change.detected');
+  const latestDiffHtml = latestVerified
+    ? `<section class="report-window" aria-labelledby="diff-title">
+        <h2 id="diff-title">Last verified change</h2>
+        <p class="report-meta">${formatUtc(latestVerified.created_at)} · delivery: ${escapeHtml(latestVerified.status)}</p>
+        <pre class="diff-snippet diff">${escapeHtml(latestVerified.diff ?? '')}</pre>
+      </section>`
+    : '';
+
+  const eventRows = events.results
+    .map((event) => {
+      const replayForm = `<form class="inline-form" method="post" action="/app/monitors/${safeId}/events/${encodeURIComponent(event.id)}/replay"><button class="btn btn-secondary btn-sm" type="submit">Replay</button></form>`;
+      const diffCell = event.diff
+        ? `<pre class="diff-snippet diff">${escapeHtml(event.diff)}</pre>`
+        : '<span class="report-meta">—</span>';
+      return `<tr>
+        <td>${escapeHtml(event.type)}</td>
+        <td>${escapeHtml(event.status)}${event.last_error ? `<br><span class="report-meta">${escapeHtml(event.last_error)}</span>` : ''}</td>
+        <td>${event.attempts}/3 · replays ${event.replay_count}</td>
+        <td>${formatUtc(event.created_at)}</td>
+        <td>${diffCell}</td>
+        <td>${replayForm}</td>
+      </tr>`;
+    })
+    .join('');
+  const eventsHtml = `<section class="report-window" aria-labelledby="events-title">
+    <h2 id="events-title">Events</h2>
+    ${
+      events.results.length === 0
+        ? '<p class="report-meta">No events yet.</p>'
+        : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Type</th><th>Delivery</th><th>Attempts</th><th>Created</th><th>Diff</th><th></th></tr></thead><tbody>${eventRows}</tbody></table></div>`
+    }
+  </section>`;
+
+  const deliveryRows = (deliveries as unknown as DeliverySummary[])
+    .map(
+      (delivery) => `<tr>
+        <td>${escapeHtml(delivery.kind)}</td>
+        <td>${delivery.attempt}</td>
+        <td>${escapeHtml(delivery.outcome)}</td>
+        <td>${delivery.response_status ?? '—'}</td>
+        <td>${delivery.error ? escapeHtml(delivery.error) : '—'}</td>
+        <td>${delivery.duration_ms ?? '—'} ms</td>
+        <td>${formatUtc(delivery.attempted_at)}</td>
+      </tr>`,
+    )
+    .join('');
+  const deliveriesHtml = `<section class="report-window" aria-labelledby="deliveries-title">
+    <h2 id="deliveries-title">Webhook deliveries</h2>
+    ${
+      deliveries.length === 0
+        ? '<p class="report-meta">No webhook deliveries yet.</p>'
+        : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Kind</th><th>Attempt</th><th>Outcome</th><th>HTTP</th><th>Error</th><th>Duration</th><th>When</th></tr></thead><tbody>${deliveryRows}</tbody></table></div>`
+    }
+  </section>`;
+
   c.header('Cache-Control', 'no-store');
   return c.html(`<!doctype html>
 <html lang="en">
@@ -215,6 +356,13 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
       <p class="eyebrow">Monitor</p>
       <h1>${escapeHtml(monitor.name)}</h1>
       <p class="section-lead">${monitor.client_label ? escapeHtml(monitor.client_label) : 'No client label'}</p>
+      ${notice ? `<p class="sample-banner" role="status">${escapeHtml(notice)}</p>` : ''}
+      ${
+        monitor.health_status === 'degraded'
+          ? `<p class="sample-banner" role="status">Monitor degraded: ${escapeHtml(monitor.health_reason ?? 'unknown')}. Extraction is not advancing the baseline.</p>`
+          : ''
+      }
+      ${overdue ? '<p class="sample-banner" role="status">Overdue: this monitor has not been checked within its expected interval.</p>' : ''}
       <section class="report-window">
         <table class="report-table">
           <tbody>
@@ -224,14 +372,19 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
             <tr><th>Last success</th><td>${formatUtc(monitor.last_success_at)}</td></tr>
             <tr><th>Next check</th><td>${formatUtc(monitor.next_check_at)}</td></tr>
             <tr><th>Last error</th><td>${monitor.last_error ? escapeHtml(monitor.last_error) : 'None'}</td></tr>
+            <tr><th>Webhook URL</th><td>${escapeHtml(monitor.webhook_url)}</td></tr>
           </tbody>
         </table>
       </section>
+      ${pendingHtml}
+      ${latestDiffHtml}
+      ${eventsHtml}
+      ${deliveriesHtml}
       <section class="report-window">
         <h2>Edit monitor</h2>
         <p class="report-meta">Saving a different URL or CSS selector resets the baseline and health state.</p>
         ${renderMonitorForm({
-          action: `/app/monitors/${encodeURIComponent(monitor.id)}`,
+          action: `/app/monitors/${safeId}`,
           submitLabel: 'Save changes',
           minInterval: limits.minIntervalMinutes,
           values: {
@@ -251,14 +404,138 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         <div class="monitor-actions">
           ${
             monitor.active === 1
-              ? `<form class="inline-form" method="post" action="/app/monitors/${encodeURIComponent(monitor.id)}/pause"><button class="btn btn-secondary btn-sm" type="submit">Pause monitor</button></form>`
-              : `<form class="inline-form" method="post" action="/app/monitors/${encodeURIComponent(monitor.id)}/resume"><button class="btn btn-primary btn-sm" type="submit">Resume monitor</button></form>`
+              ? `<form class="inline-form" method="post" action="/app/monitors/${safeId}/pause"><button class="btn btn-secondary btn-sm" type="submit">Pause monitor</button></form>`
+              : `<form class="inline-form" method="post" action="/app/monitors/${safeId}/resume"><button class="btn btn-primary btn-sm" type="submit">Resume monitor</button></form>`
           }
-          <form class="inline-form" method="post" action="/app/monitors/${encodeURIComponent(monitor.id)}/delete"><button class="btn btn-secondary btn-sm" type="submit">Delete monitor</button></form>
+          <form class="inline-form" method="post" action="/app/monitors/${safeId}/rebaseline"><button class="btn btn-secondary btn-sm" type="submit">Rebaseline now</button></form>
+          <form class="inline-form" method="post" action="/app/monitors/${safeId}/webhook/test"><button class="btn btn-secondary btn-sm" type="submit">Send test webhook</button></form>
+          <form class="inline-form" method="post" action="/app/monitors/${safeId}/webhook/rotate"><button class="btn btn-secondary btn-sm" type="submit">Rotate webhook secret</button></form>
+          <form class="inline-form" method="post" action="/app/monitors/${safeId}/delete"><button class="btn btn-secondary btn-sm" type="submit">Delete monitor</button></form>
         </div>
-        <p class="report-meta">Deleting a monitor removes its history immediately.</p>
+        <p class="report-meta">Rebaseline stores the current page as the new baseline without sending a change alert. Rotating the secret keeps the previous secret valid for 24 hours.</p>
       </section>
       <p><a href="/app">Back to dashboard</a></p>
+    </main>
+  </body>
+</html>`);
+}
+
+export async function handleRebaselineMonitor(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = fetch,
+): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const result = await rebaselineMonitor(c.env.DB, user.id, monitorId, Date.now(), fetcher);
+  if (!result.ok) {
+    if (result.reason === 'not_found') {
+      return errorPage(
+        c,
+        404,
+        'Monitor not found',
+        'This monitor does not exist or you do not have access to it.',
+        { href: '/app', label: 'Back to dashboard' },
+      );
+    }
+    return errorPage(
+      c,
+      400,
+      'Baseline not reset',
+      `Could not fetch the page (${result.error ?? 'unknown_error'}). Baseline was not changed.`,
+      { href: `/app/monitors/${encodeURIComponent(monitorId)}`, label: 'Back to monitor' },
+    );
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}?notice=rebaseline-ok`, 303);
+}
+
+export async function handleTestWebhook(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = fetch,
+): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      { href: '/app', label: 'Back to dashboard' },
+    );
+  }
+  const result = await sendTestWebhook(c.env.DB, monitor, Date.now(), fetcher, appUrlFrom(c));
+  const state = result?.outcome.ok ? 'delivered' : 'failed';
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}?notice=test-${state}`, 303);
+}
+
+export async function handleReplayWebhook(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = fetch,
+): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const eventId = c.req.param('eventId') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      { href: '/app', label: 'Back to dashboard' },
+    );
+  }
+  const event = await c.env.DB.prepare('SELECT monitor_id FROM events WHERE id = ?')
+    .bind(eventId)
+    .first<{ monitor_id: string }>();
+  if (!event || event.monitor_id !== monitor.id) {
+    return errorPage(c, 404, 'Event not found', 'This event does not exist for this monitor.', {
+      href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+      label: 'Back to monitor',
+    });
+  }
+  const result = await replayEvent(c.env.DB, user.id, eventId, Date.now(), fetcher, appUrlFrom(c));
+  const state = result?.outcome.ok ? 'delivered' : 'failed';
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}?notice=replay-${state}`, 303);
+}
+
+export async function handleRotateWebhook(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const result = await rotateWebhookSecret(c.env.DB, user.id, monitorId, Date.now());
+  if (!result) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      { href: '/app', label: 'Back to dashboard' },
+    );
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Webhook secret rotated — AlertLark</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <main class="container section">
+      <h1>Webhook secret rotated</h1>
+      <p class="section-lead">Copy the new secret now. It is shown once. The previous secret stays valid for signed deliveries until ${formatUtc(result.previous_expires_at)}.</p>
+      <section class="report-window">
+        <p class="report-meta">New webhook secret</p>
+        <pre class="diff-snippet">${escapeHtml(result.webhook_secret)}</pre>
+      </section>
+      <p><a href="/app/monitors/${encodeURIComponent(monitorId)}">Back to monitor</a></p>
     </main>
   </body>
 </html>`);

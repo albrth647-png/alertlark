@@ -13,6 +13,20 @@ import {
   updateMonitor,
 } from '../monitors/service';
 import { getUserPlan } from '../auth/api-keys';
+import { rebaselineMonitor } from '../checker';
+import type { Fetcher } from '../checker/fetch';
+import {
+  DEFAULT_APP_URL,
+  listWebhookDeliveries,
+  replayEvent,
+  rotateWebhookSecret,
+  sendTestWebhook,
+} from '../notifier/webhooks';
+
+function appUrlFrom(c: Context<AppEnv>): string {
+  const value = (c.env as { APP_URL?: string }).APP_URL;
+  return value && value.length > 0 ? value : DEFAULT_APP_URL;
+}
 
 function userId(c: Context<AppEnv>): string {
   return c.get('apiUserId') ?? '';
@@ -166,4 +180,151 @@ export async function handleListEventsApi(c: Context<AppEnv>): Promise<Response>
     .all<Record<string, unknown>>();
   c.header('Cache-Control', 'no-store');
   return c.json({ data: result.results });
+}
+
+export async function handleRebaselineMonitorApi(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = fetch,
+): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const result = await rebaselineMonitor(c.env.DB, userId(c), monitorId, Date.now(), fetcher);
+  if (!result.ok) {
+    if (result.reason === 'not_found') {
+      return jsonError(c, 404, 'not_found', 'Monitor not found.');
+    }
+    return jsonError(
+      c,
+      422,
+      'rebaseline_failed',
+      `Could not fetch the page (${result.error ?? 'unknown_error'}). Baseline was not changed.`,
+    );
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({ data: { snapshot_id: result.snapshot_id, monitor: result.monitor } });
+}
+
+export async function handleTestWebhookApi(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = fetch,
+): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, userId(c), monitorId);
+  if (!monitor) {
+    return jsonError(c, 404, 'not_found', 'Monitor not found.');
+  }
+  const result = await sendTestWebhook(c.env.DB, monitor, Date.now(), fetcher, appUrlFrom(c));
+  if (!result) {
+    return jsonError(c, 500, 'internal_error', 'Webhook secret not available.');
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    data: {
+      delivery_id: result.delivery_id,
+      outcome: result.outcome.ok ? 'delivered' : 'failed',
+      response_status: result.outcome.status,
+      error: result.outcome.error,
+    },
+  });
+}
+
+export async function handleReplayWebhookApi(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = fetch,
+): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, userId(c), monitorId);
+  if (!monitor) {
+    return jsonError(c, 404, 'not_found', 'Monitor not found.');
+  }
+  const body = await parseJsonBody(c);
+  if (body === null) {
+    return jsonError(c, 400, 'invalid_json', 'The request body must be valid JSON.');
+  }
+  const eventId =
+    body &&
+    typeof body === 'object' &&
+    typeof (body as { event_id?: unknown }).event_id === 'string'
+      ? (body as { event_id: string }).event_id
+      : '';
+  if (eventId.trim().length === 0) {
+    return jsonError(c, 422, 'invalid_event', 'event_id is required.');
+  }
+  const event = await c.env.DB.prepare('SELECT monitor_id FROM events WHERE id = ?')
+    .bind(eventId)
+    .first<{ monitor_id: string }>();
+  if (!event || event.monitor_id !== monitor.id) {
+    return jsonError(c, 404, 'not_found', 'Event not found.');
+  }
+  const result = await replayEvent(
+    c.env.DB,
+    userId(c),
+    eventId,
+    Date.now(),
+    fetcher,
+    appUrlFrom(c),
+  );
+  if (!result) {
+    return jsonError(c, 404, 'not_found', 'Event not found.');
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    data: {
+      event_id: result.event_id,
+      delivery_id: result.delivery_id,
+      status: result.status,
+      outcome: result.outcome.ok ? 'delivered' : 'failed',
+      response_status: result.outcome.status,
+      error: result.outcome.error,
+    },
+  });
+}
+
+export async function handleReplayEventApi(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = fetch,
+): Promise<Response> {
+  const eventId = c.req.param('id') ?? '';
+  const result = await replayEvent(
+    c.env.DB,
+    userId(c),
+    eventId,
+    Date.now(),
+    fetcher,
+    appUrlFrom(c),
+  );
+  if (!result) {
+    return jsonError(c, 404, 'not_found', 'Event not found.');
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    data: {
+      event_id: result.event_id,
+      delivery_id: result.delivery_id,
+      status: result.status,
+      outcome: result.outcome.ok ? 'delivered' : 'failed',
+      response_status: result.outcome.status,
+      error: result.outcome.error,
+    },
+  });
+}
+
+export async function handleRotateWebhookApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const result = await rotateWebhookSecret(c.env.DB, userId(c), monitorId, Date.now());
+  if (!result) {
+    return jsonError(c, 404, 'not_found', 'Monitor not found.');
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({ data: result });
+}
+
+export async function handleListWebhookDeliveriesApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, userId(c), monitorId);
+  if (!monitor) {
+    return jsonError(c, 404, 'not_found', 'Monitor not found.');
+  }
+  const deliveries = await listWebhookDeliveries(c.env.DB, userId(c), monitorId);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ data: deliveries });
 }
