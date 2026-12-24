@@ -2,7 +2,7 @@ import { DomainError } from '../shared/errors';
 import { getPlanLimits, type PlanId, type PlanLimits } from '../shared/plans';
 import { generateToken } from '../shared/tokens';
 import { validatePublicUrl } from '../shared/url';
-import type { MonitorCreateInput } from './input';
+import type { MonitorCreateInput, MonitorUpdateInput } from './input';
 
 export interface MonitorRow {
   id: string;
@@ -135,4 +135,133 @@ export async function createMonitor(
   const created = await getMonitor(db, userId, id);
   if (!created) throw new Error('Monitor was not stored');
   return created;
+}
+
+export async function updateMonitor(
+  db: D1Database,
+  userId: string,
+  monitorId: string,
+  plan: string,
+  patch: MonitorUpdateInput,
+  now = Date.now(),
+): Promise<MonitorRow | null> {
+  const existing = await getMonitor(db, userId, monitorId);
+  if (!existing) return null;
+
+  const limits = planLimitsForPlan(plan);
+  if (patch.interval_minutes !== undefined) {
+    validateInterval(patch.interval_minutes, limits);
+  }
+  if (patch.url !== undefined) validateUrlField(patch.url, 'URL');
+  if (patch.webhook_url !== undefined) validateUrlField(patch.webhook_url, 'Webhook URL');
+
+  const next = {
+    name: patch.name ?? existing.name,
+    client_label: patch.client_label !== undefined ? patch.client_label : existing.client_label,
+    url: patch.url ?? existing.url,
+    selector: patch.selector !== undefined ? patch.selector : existing.selector,
+    interval_minutes: patch.interval_minutes ?? existing.interval_minutes,
+    webhook_url: patch.webhook_url ?? existing.webhook_url,
+    verify_enabled: patch.verify_enabled ?? existing.verify_enabled,
+    verify_delay_seconds: patch.verify_delay_seconds ?? existing.verify_delay_seconds,
+  };
+
+  const resetBaseline = next.url !== existing.url || next.selector !== existing.selector;
+
+  const updateStatement = db
+    .prepare(
+      `UPDATE monitors
+          SET name = ?, client_label = ?, url = ?, selector = ?, interval_minutes = ?,
+              webhook_url = ?, verify_enabled = ?, verify_delay_seconds = ?, updated_at = ?
+        WHERE id = ? AND user_id = ?`,
+    )
+    .bind(
+      next.name,
+      next.client_label,
+      next.url,
+      next.selector,
+      next.interval_minutes,
+      next.webhook_url,
+      next.verify_enabled,
+      next.verify_delay_seconds,
+      now,
+      monitorId,
+      userId,
+    );
+
+  if (resetBaseline) {
+    const resetStatement = db
+      .prepare(
+        `UPDATE monitors
+            SET last_hash = NULL, last_raw_hash = NULL, baseline_snapshot_id = NULL,
+                health_status = 'healthy', health_reason = NULL, degraded_at = NULL,
+                consecutive_failures = 0, last_error = NULL, next_check_at = ?
+          WHERE id = ? AND user_id = ?`,
+      )
+      .bind(now, monitorId, userId);
+    await db.batch([updateStatement, resetStatement]);
+  } else {
+    await updateStatement.run();
+  }
+
+  const updated = await getMonitor(db, userId, monitorId);
+  if (!updated) throw new Error('Monitor was not updated');
+  return updated;
+}
+
+export async function pauseMonitor(
+  db: D1Database,
+  userId: string,
+  monitorId: string,
+  now = Date.now(),
+): Promise<MonitorRow | null> {
+  const result = await db
+    .prepare('UPDATE monitors SET active = 0, updated_at = ? WHERE id = ? AND user_id = ?')
+    .bind(now, monitorId, userId)
+    .run();
+  if ((result.meta?.changes ?? 0) === 0) return null;
+  return getMonitor(db, userId, monitorId);
+}
+
+export async function resumeMonitor(
+  db: D1Database,
+  userId: string,
+  monitorId: string,
+  plan: string,
+  now = Date.now(),
+): Promise<MonitorRow | null> {
+  const existing = await getMonitor(db, userId, monitorId);
+  if (!existing) return null;
+  if (existing.active === 1) return existing;
+
+  const limits = planLimitsForPlan(plan);
+  const result = await db
+    .prepare(
+      `UPDATE monitors
+          SET active = 1, updated_at = ?
+        WHERE id = ? AND user_id = ? AND active = 0
+          AND (SELECT COUNT(*) FROM monitors WHERE user_id = ? AND active = 1) < ?`,
+    )
+    .bind(now, monitorId, userId, userId, limits.maxMonitors)
+    .run();
+  if ((result.meta?.changes ?? 0) === 0) {
+    throw new DomainError(
+      403,
+      'plan_limit',
+      `Your plan allows ${limits.maxMonitors} active monitors. Pause or delete one first.`,
+    );
+  }
+  return getMonitor(db, userId, monitorId);
+}
+
+export async function deleteMonitor(
+  db: D1Database,
+  userId: string,
+  monitorId: string,
+): Promise<boolean> {
+  const result = await db
+    .prepare('DELETE FROM monitors WHERE id = ? AND user_id = ?')
+    .bind(monitorId, userId)
+    .run();
+  return (result.meta?.changes ?? 0) > 0;
 }

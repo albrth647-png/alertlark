@@ -4,8 +4,16 @@ import { DomainError } from '../shared/errors';
 import { escapeHtml } from '../shared/html';
 import { getRequestUser } from '../auth/session';
 import { renderAuthPage } from '../auth/routes';
-import { parseMonitorCreate } from '../monitors/input';
-import { createMonitor, planLimitsForPlan } from '../monitors/service';
+import { parseMonitorCreate, parseMonitorUpdate } from '../monitors/input';
+import {
+  createMonitor,
+  deleteMonitor,
+  getMonitor,
+  pauseMonitor,
+  planLimitsForPlan,
+  resumeMonitor,
+  updateMonitor,
+} from '../monitors/service';
 
 const MAX_FORM_BYTES = 16 * 1024;
 
@@ -166,5 +174,206 @@ export async function handleCreateMonitor(c: Context<AppEnv>): Promise<Response>
     throw error;
   }
 
+  return c.redirect('/app', 303);
+}
+
+function formatUtc(ms: number | null): string {
+  if (!ms) return 'Never';
+  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      {
+        href: '/app',
+        label: 'Back to dashboard',
+      },
+    );
+  }
+  const limits = planLimitsForPlan(user.plan);
+  c.header('Cache-Control', 'no-store');
+  return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(monitor.name)} — AlertLark</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <main class="container section">
+      <p class="eyebrow">Monitor</p>
+      <h1>${escapeHtml(monitor.name)}</h1>
+      <p class="section-lead">${monitor.client_label ? escapeHtml(monitor.client_label) : 'No client label'}</p>
+      <section class="report-window">
+        <table class="report-table">
+          <tbody>
+            <tr><th>Status</th><td>${monitor.active === 1 ? 'Active' : 'Paused'}</td></tr>
+            <tr><th>Health</th><td>${escapeHtml(monitor.health_status)}${monitor.health_reason ? ` (${escapeHtml(monitor.health_reason)})` : ''}</td></tr>
+            <tr><th>Last check</th><td>${formatUtc(monitor.last_checked_at)}</td></tr>
+            <tr><th>Last success</th><td>${formatUtc(monitor.last_success_at)}</td></tr>
+            <tr><th>Next check</th><td>${formatUtc(monitor.next_check_at)}</td></tr>
+            <tr><th>Last error</th><td>${monitor.last_error ? escapeHtml(monitor.last_error) : 'None'}</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="report-window">
+        <h2>Edit monitor</h2>
+        <p class="report-meta">Saving a different URL or CSS selector resets the baseline and health state.</p>
+        ${renderMonitorForm({
+          action: `/app/monitors/${encodeURIComponent(monitor.id)}`,
+          submitLabel: 'Save changes',
+          minInterval: limits.minIntervalMinutes,
+          values: {
+            name: monitor.name,
+            client_label: monitor.client_label ?? '',
+            url: monitor.url,
+            selector: monitor.selector ?? '',
+            interval_minutes: monitor.interval_minutes,
+            webhook_url: monitor.webhook_url,
+            verify_enabled: monitor.verify_enabled,
+            verify_delay_seconds: monitor.verify_delay_seconds,
+          },
+        })}
+      </section>
+      <section class="report-window">
+        <h2>Actions</h2>
+        <div class="monitor-actions">
+          ${
+            monitor.active === 1
+              ? `<form class="inline-form" method="post" action="/app/monitors/${encodeURIComponent(monitor.id)}/pause"><button class="btn btn-secondary btn-sm" type="submit">Pause monitor</button></form>`
+              : `<form class="inline-form" method="post" action="/app/monitors/${encodeURIComponent(monitor.id)}/resume"><button class="btn btn-primary btn-sm" type="submit">Resume monitor</button></form>`
+          }
+          <form class="inline-form" method="post" action="/app/monitors/${encodeURIComponent(monitor.id)}/delete"><button class="btn btn-secondary btn-sm" type="submit">Delete monitor</button></form>
+        </div>
+        <p class="report-meta">Deleting a monitor removes its history immediately.</p>
+      </section>
+      <p><a href="/app">Back to dashboard</a></p>
+    </main>
+  </body>
+</html>`);
+}
+
+export async function handleUpdateMonitor(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const form = await parseFormBody(c);
+  if (!form) {
+    return errorPage(c, 415, 'Invalid form', 'Submit the monitor form as form data.', {
+      href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+      label: 'Back to monitor',
+    });
+  }
+  const parsed = parseMonitorUpdate(form);
+  if (!parsed.ok) {
+    return errorPage(c, 400, 'Monitor not updated', parsed.message, {
+      href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+      label: 'Back to monitor',
+    });
+  }
+  try {
+    const updated = await updateMonitor(c.env.DB, user.id, monitorId, user.plan, parsed.value);
+    if (!updated) {
+      return errorPage(
+        c,
+        404,
+        'Monitor not found',
+        'This monitor does not exist or you do not have access to it.',
+        {
+          href: '/app',
+          label: 'Back to dashboard',
+        },
+      );
+    }
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(c, error.status === 403 ? 403 : 400, 'Monitor not updated', error.message, {
+        href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+        label: 'Back to monitor',
+      });
+    }
+    throw error;
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handlePauseMonitor(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const updated = await pauseMonitor(c.env.DB, user.id, monitorId);
+  if (!updated) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      {
+        href: '/app',
+        label: 'Back to dashboard',
+      },
+    );
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handleResumeMonitor(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  try {
+    const updated = await resumeMonitor(c.env.DB, user.id, monitorId, user.plan);
+    if (!updated) {
+      return errorPage(
+        c,
+        404,
+        'Monitor not found',
+        'This monitor does not exist or you do not have access to it.',
+        {
+          href: '/app',
+          label: 'Back to dashboard',
+        },
+      );
+    }
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(c, error.status === 403 ? 403 : 400, 'Monitor not resumed', error.message, {
+        href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+        label: 'Back to monitor',
+      });
+    }
+    throw error;
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handleDeleteMonitor(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const deleted = await deleteMonitor(c.env.DB, user.id, monitorId);
+  if (!deleted) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      {
+        href: '/app',
+        label: 'Back to dashboard',
+      },
+    );
+  }
   return c.redirect('/app', 303);
 }

@@ -6,7 +6,15 @@ import { realGitHubClient, type GitHubClient } from './modules/auth/github';
 import { beginGithubAuth, handleGithubCallback, handleLogout } from './modules/auth/routes';
 import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
 import { handleAppPage } from './modules/web/dashboard';
-import { handleCreateMonitor, handleNewMonitorPage } from './modules/web/monitors';
+import {
+  handleCreateMonitor,
+  handleDeleteMonitor,
+  handleMonitorDetail,
+  handleNewMonitorPage,
+  handlePauseMonitor,
+  handleResumeMonitor,
+  handleUpdateMonitor,
+} from './modules/web/monitors';
 import { renderLanding } from './modules/web/landing';
 import { renderSampleReport } from './modules/web/sample-report';
 import { handleWaitlist } from './modules/web/waitlist';
@@ -45,6 +53,11 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/app', handleAppPage);
   app.get('/app/monitors/new', handleNewMonitorPage);
   app.post('/app/monitors', handleCreateMonitor);
+  app.get('/app/monitors/:id', handleMonitorDetail);
+  app.post('/app/monitors/:id', handleUpdateMonitor);
+  app.post('/app/monitors/:id/pause', handlePauseMonitor);
+  app.post('/app/monitors/:id/resume', handleResumeMonitor);
+  app.post('/app/monitors/:id/delete', handleDeleteMonitor);
 
   app.post('/waitlist', handleWaitlist);
 
