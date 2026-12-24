@@ -265,3 +265,25 @@ export async function deleteMonitor(
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }
+
+export async function getMonitorWebhookSecrets(
+  db: D1Database,
+  userId: string,
+  monitorId: string,
+): Promise<{
+  webhook_secret: string;
+  webhook_secret_previous: string | null;
+  webhook_secret_prev_expires_at: number | null;
+} | null> {
+  const row = await db
+    .prepare(
+      'SELECT webhook_secret, webhook_secret_previous, webhook_secret_prev_expires_at FROM monitors WHERE id = ? AND user_id = ?',
+    )
+    .bind(monitorId, userId)
+    .first<{
+      webhook_secret: string;
+      webhook_secret_previous: string | null;
+      webhook_secret_prev_expires_at: number | null;
+    }>();
+  return row ?? null;
+}

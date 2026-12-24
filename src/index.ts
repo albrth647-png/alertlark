@@ -1,3 +1,9 @@
 import { createApp } from './app';
+import { runScheduled } from './modules/checker';
 
-export default createApp();
+const app = createApp();
+
+export default {
+  fetch: app.fetch,
+  scheduled: runScheduled,
+};
