@@ -77,6 +77,18 @@ export async function createSession(
   return { token, expiresAt };
 }
 
+export async function revokeSession(
+  db: D1Database,
+  token: string,
+  now = Date.now(),
+): Promise<void> {
+  const tokenHash = await sha256Hex(token);
+  await db
+    .prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL')
+    .bind(now, tokenHash)
+    .run();
+}
+
 export async function getSessionUser(
   db: D1Database,
   token: string,

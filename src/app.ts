@@ -3,7 +3,7 @@ import type { AppEnv } from './modules/shared/env';
 import { jsonError, securityHeaders } from './modules/shared/http';
 import { log } from './modules/shared/log';
 import { realGitHubClient, type GitHubClient } from './modules/auth/github';
-import { beginGithubAuth, handleGithubCallback } from './modules/auth/routes';
+import { beginGithubAuth, handleGithubCallback, handleLogout } from './modules/auth/routes';
 import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
 import { handleAppPage } from './modules/web/dashboard';
 import { renderLanding } from './modules/web/landing';
@@ -40,6 +40,7 @@ export function createApp(dependencies: AppDependencies = {}) {
 
   app.get('/auth/github', beginGithubAuth);
   app.get('/auth/github/callback', (c) => handleGithubCallback(c, github));
+  app.post('/auth/logout', handleLogout);
   app.get('/app', handleAppPage);
 
   app.post('/waitlist', handleWaitlist);

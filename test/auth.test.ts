@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:test';
+import { env, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import type { GitHubClient, GitHubEmail, GitHubIdentity } from '../src/modules/auth/github';
@@ -451,6 +451,45 @@ describe('auth sign-in', () => {
       n: number;
     }>();
     expect(sessions?.n).toBe(2);
+  });
+
+  it('AUTH-10 logs out by revoking the session, clearing the cookie and redirecting to /', async () => {
+    const app = createApp({ github: makeGithub().client });
+    const { token } = await completeSignIn(app);
+
+    const response = await app.request(
+      'https://alertlark.test/auth/logout',
+      { method: 'POST', headers: { cookie: `${SESSION_COOKIE}=${token}` } },
+      makeEnv(),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/');
+    const cleared = setCookies(response).find((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`));
+    expect(cleared).toBeTruthy();
+    expect(cleared).toContain('Max-Age=0');
+
+    const session = await env.DB.prepare('SELECT revoked_at FROM sessions WHERE token_hash = ?')
+      .bind(await sha256Hex(token))
+      .first<{ revoked_at: number | null }>();
+    expect(session!.revoked_at).toBeTypeOf('number');
+
+    const afterLogout = await app.request(
+      'https://alertlark.test/app',
+      { headers: { cookie: `${SESSION_COOKIE}=${token}` } },
+      makeEnv(),
+    );
+    expect(afterLogout.status).toBe(302);
+    expect(afterLogout.headers.get('location')).toBe('/');
+  });
+
+  it('AUTH-14 links the landing Start with GitHub control to /auth/github', async () => {
+    const response = await SELF.fetch('https://alertlark.test/');
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('Start with GitHub');
+    expect(html).toContain('href="/auth/github"');
+    expect(html).not.toContain('beta soon');
+    expect(html).not.toContain('btn-inline-disabled');
   });
 
   it('AUTH-13 stores session tokens hashed and keeps tokens, codes, cookies and emails out of logs', async () => {

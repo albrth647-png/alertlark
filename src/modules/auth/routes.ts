@@ -4,12 +4,15 @@ import { escapeHtml } from '../shared/html';
 import { log } from '../shared/log';
 import { realGitHubClient, type GitHubClient, type GitHubIdentity } from './github';
 import {
+  clearSessionCookie,
   clearStateCookie,
   createSession,
   parseBetaAllowlist,
   readCookie,
+  revokeSession,
   setSessionCookie,
   setStateCookie,
+  SESSION_COOKIE,
   STATE_COOKIE,
   STATE_TTL_SECONDS,
 } from './session';
@@ -241,4 +244,13 @@ export async function handleGithubCallback(
 
   log('info', 'auth.login', { user_id: userId });
   return c.redirect('/app', 302);
+}
+
+export async function handleLogout(c: Context<AppEnv>): Promise<Response> {
+  const token = readCookie(c.req.header('cookie'), SESSION_COOKIE);
+  if (token) {
+    await revokeSession(c.env.DB, token);
+  }
+  clearSessionCookie(c);
+  return c.redirect('/', 302);
 }

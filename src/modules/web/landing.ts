@@ -121,8 +121,8 @@ export function renderLanding(options: LandingOptions = {}): string {
               <a class="btn btn-secondary" href="#waitlist">Join the waitlist</a>
             </div>
             <p class="hero-beta-note">
-              Beta is opening in small batches. GitHub sign-in opens with the beta —
-              <span class="btn-inline-disabled" aria-disabled="true">Start with GitHub — 2 minutes (beta soon)</span>
+              Beta is opening in small batches.
+              <a class="btn btn-secondary btn-sm" href="/auth/github">Start with GitHub — 2 minutes</a>
             </p>
             <ul class="proof-list" aria-label="Product principles">
               <li>${CHECK_ICON}<span>Verified change by re-check</span></li>
