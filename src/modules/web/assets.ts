@@ -262,6 +262,11 @@ code {
   color: var(--color-muted-foreground);
 }
 
+.inline-form {
+  display: inline-flex;
+  margin: 0;
+}
+
 /* Sections */
 .section {
   padding: 72px 0;

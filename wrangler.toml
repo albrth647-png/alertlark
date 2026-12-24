@@ -11,5 +11,6 @@ migrations_dir = "migrations"
 
 [vars]
 APP_NAME = "AlertLark"
+APP_URL = "https://alertlark.relvidra.workers.dev"
 BETA_MODE = "true"
 PAYMENTS_ENABLED = "false"

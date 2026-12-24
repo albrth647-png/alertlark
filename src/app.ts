@@ -2,10 +2,17 @@ import { Hono } from 'hono';
 import type { AppEnv } from './modules/shared/env';
 import { jsonError, securityHeaders } from './modules/shared/http';
 import { log } from './modules/shared/log';
+import { realGitHubClient, type GitHubClient } from './modules/auth/github';
+import { beginGithubAuth, handleGithubCallback } from './modules/auth/routes';
 import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
+import { handleAppPage } from './modules/web/dashboard';
 import { renderLanding } from './modules/web/landing';
 import { renderSampleReport } from './modules/web/sample-report';
 import { handleWaitlist } from './modules/web/waitlist';
+
+export interface AppDependencies {
+  github?: GitHubClient;
+}
 
 function sanitizeSource(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -13,7 +20,8 @@ function sanitizeSource(value: string | undefined): string | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
-export function createApp() {
+export function createApp(dependencies: AppDependencies = {}) {
+  const github = dependencies.github ?? realGitHubClient;
   const app = new Hono<AppEnv>();
 
   app.use('*', securityHeaders);
@@ -29,6 +37,10 @@ export function createApp() {
     c.header('Cache-Control', 'public, max-age=300');
     return c.html(renderSampleReport());
   });
+
+  app.get('/auth/github', beginGithubAuth);
+  app.get('/auth/github/callback', (c) => handleGithubCallback(c, github));
+  app.get('/app', handleAppPage);
 
   app.post('/waitlist', handleWaitlist);
 
