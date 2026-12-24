@@ -1,6 +1,6 @@
 # Phases — AlertLark
 
-> **Estado:** documentación actualizada con la investigación de mercado 2026 y las mejoras aprobadas M1–M8. **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`). Fases 1–5 siguen pendientes de cierre de Fase 0 y pedido explícito; [SCHEMA.md](SCHEMA.md) es el contrato objetivo a implementar en Fase 1.
+> **Estado:** documentación actualizada con la investigación de mercado 2026 y las mejoras aprobadas M1–M8. **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`). **Fase 1 completa en local el 2026-12-24** por pedido del fundador: `phase1-auth`, `phase1-monitors`, `phase1-api`, `phase1-checker` y `phase1-webhook-dx` con 94 tests en verde; incluye Webhook DX completo, rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard completo y deploy en CI. Pendiente operativo: migraciones `0002`/`0003` en D1 remota y secrets de deploy (requieren visto bueno). Estado en `phase1/README.md`. Fases 2–5 no iniciadas.
 
 ## Mapa de mejoras aprobadas
 
