@@ -1,0 +1,52 @@
+# Rules — AlertLark
+
+## Código
+
+- **Lenguaje y versión:** TypeScript estricto (`strict: true`), Node.js 26 LTS para tooling, Wrangler y Hono en versiones estables fijadas en `package.json`; runtime Cloudflare Workers. Versiones verificadas en npm el 2026-12-23: Hono 5.0.5, Wrangler 4.177.0, TypeScript 7.1.2, Zod 4.6.7; el entorno local tiene Node v26.15.0 y npm 11.21.3. **Corrección 2026-12-24:** se usa `@cloudflare/vitest-plugin@^1.13.2` (el paquete `@cloudflare/vitest-pool-workers` quedó deprecado y su `workerd` 1.20260815.1 daba Bus error en este entorno), con peer `vitest@^4.1.0` (Vitest 5.1.2 produce ERESOLVE) y `typescript-eslint@8.77.0` exige `typescript <6.1.0` (TypeScript 7.1.2 produce ERESOLVE); `package.json` fija `vitest@^4.1.0` y `typescript@^6.0.3`. Dependencias instaladas, `vitest.config.ts` limitado a `test/**/*.test.ts` y checks ejecutados.
+- **Formato y lint:** ESLint + Prettier; comandos `npm run lint` y `npm run format:check`.
+- **Typecheck:** `npm run typecheck` con `tsc --noEmit`.
+- **Estructura del proyecto:**
+  - `src/index.ts` y `src/app.ts` (router y handlers)
+  - `src/modules/{web,api,auth,monitors,scheduler,checker,notifier,evidence,billing,admin,shared}/`
+  - `migrations/` (SQL versionado)
+  - `test/` (unitarias e integración con Workers)
+  - `.github/workflows/ci.yml`
+  - `wrangler.toml` (bindings D1, Cron y variables no secretas)
+- **Convenciones distintas al default:** IDs con prefijo (`usr_`, `mon_`, `evt_`, `ord_`, `snap_`, `cand_`, `rule_`, `fb_`, `rep_`, `dlv_`, `key_`); fechas en D1 como epoch ms UTC y en API como ISO 8601 UTC; errores JSON con forma `{ error: { code, message } }`; imports relativos dentro de módulos y alias `@/` para `src/`.
+- **Dependencias:** mínimas; Hono, Zod y utilidades de test; cualquier dependencia nueva requiere justificación en el PR y pasar `npm audit --omit=dev`.
+- **Alcance del MVP:** seguir [PRD.md](PRD.md) y [MODULES.md](MODULES.md). No añadir LLM/IA, MCP, screenshots, navegador headless, canales nativos, white-label ni monitoreo Amazon sin decisión en [MEMORY.md](MEMORY.md).
+
+## Testing
+
+- **Comando:** `npm test` (Vitest con `@cloudflare/vitest-plugin`).
+- **Qué debe testearse:**
+  - `checker`: extracción por selector CSS, fallback a body, normalización, hash, diff, selector inexistente, extracción vacía/encogida, fallo de red/HTTP y JSON inválido (cuando aplique).
+  - `checker` verificación: cambio → candidato `pending` sin evento; re-chequeo coincidente → snapshot `verified_change` + `change.detected`; vuelta al baseline → `transient`; tercer valor → `superseded`; 3 fallos → `expired`; `verify_enabled=0` confirma en el primer chequeo.
+  - `checker` salud: transición `healthy→degraded` por fallo estructural/2 fallos de red, evento único, `degraded→healthy` con `monitor.recovered`, baseline intacto y `rebaseline` manual.
+  - `checker` Noise Guard: reglas literales y regex, preview, recálculo de baseline sin `change.detected`, límite de 20 reglas, rechazo de regex inválida/peligrosa para ReDoS y texto acotado.
+  - `shared`: `assertPublicUrl` rechaza localhost, IPs privadas, metadata cloud, esquemas no HTTP(S), credenciales en URL y redirects a destinos privados; `validateRulePattern`; `getPlanLimits`; `purgeExpiredData` conserva baseline vigente.
+  - `auth`: callback OAuth con `state` válido/inválido, creación de sesión, logout, API key hasheada y revocación.
+  - `monitors`: CRUD, `client_label`, `verify_enabled`/`verify_delay_seconds`, aislamiento por `user_id`, límites por plan, pausa/borrado, CRUD de reglas y feedback.
+  - `notifier`: firma HMAC-SHA256 sobre `${timestamp}.${rawBody}`, headers de timestamp/event id/kind, entrega 2xx, reintentos con backoff, estado `failed` tras 3 intentos, `webhook_deliveries`, test, replay con mismo `event_id` y rotación con doble firma 24 h.
+  - `evidence`: creación congelada, cuota por plan, token de 256 bits solo hasheado, expiración/revocación, `/r/:token` sin login con headers `noindex/no-store/no-referrer`, sin PII, render con 0 cambios y reporte válido aunque se purguen eventos; bajar a Free revoca links.
+  - `billing`: transiciones de orden, activación de plan, rechazo de pago duplicado o sin `tx_hash`, expiración y pausa de monitores sobrantes.
+  - `scheduler`: lotes pequeños, fallo de un monitor no detiene el lote, selección de candidatos/reintentos, doble ejecución sin duplicar snapshot/evento, purga diaria por retención.
+  - `PHASES`: carga básica de 100 monitores simulados y presupuesto de CPU/escrituras.
+- **Checks obligatorios antes de merge:** `npm ci`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npx wrangler deploy --dry-run`; CI debe pasar en verde.
+
+## Seguridad
+
+- **Manejo de secretos:** secretos solo en Cloudflare Worker Secrets y GitHub Actions Secrets; prohibido commitear `.dev.vars`, tokens, wallets o exports de D1; `.gitignore` cubre `.dev.vars`, `.wrangler/`, `node_modules/` y `*.sql` de exports locales.
+- **Datos personales en logs:** no registrar cookies, tokens, API keys, emails completos, URLs con tokens de evidencia ni contenido de páginas; usar IDs internos y logs estructurados.
+- **Validación de entrada:** Zod en todos los endpoints; límites de longitud; validación de URL pública antes de guardar o hacer fetch; validación de reglas de ruido contra ReDoS; consultas D1 siempre parametrizadas.
+- **Aislamiento:** toda consulta de usuario filtra por `user_id`; la única lectura pública de datos es `GET /r/:token` con token hasheado, vigente y no revocado; el payload público no incluye email, `github_login` ni IDs internos.
+- **Auditoría de dependencias:** `npm audit --omit=dev` en CI; no usar dependencias sin mantenimiento para auth, criptografía o HTTP.
+- **Cabeceras y cookies:** aplicar cabeceras de [SECURITY.md](SECURITY.md); cookies de sesión `HttpOnly`, `Secure`, `SameSite=Lax`; `/r/:token` con `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` y `Cache-Control: no-store`.
+
+## Cambios
+
+- **Ramas y merge:** rama por cambio con prefijo `feat/`, `fix/` o `docs/` y descripción corta en kebab-case; PR a `main`; `main` protegida con checks obligatorios; el fundador puede auto-aprobar en etapa solo-founder, pero sin saltar CI.
+- **Alcance del PR:** un objetivo por PR; no mezclar refactor amplio con feature; migraciones D1 incluidas en el mismo PR que las usa.
+- **Referencia a requisitos:** cada PR describe los IDs `FR-n`/`NFR-n` que implementa o modifica y cómo se verificó su criterio de aceptación.
+- **Definición de terminado:** criterio de aceptación cumplido con test o verificación manual documentada; CI verde; documentación afectada actualizada; sin secretos ni datos personales en diffs; deploy verificado en producción si aplica.
+- **Cuándo actualizar MEMORY:** al tomar una decisión de arquitectura, cambiar alcance/precio/pasarela, descubrir un problema bloqueante o resolver una pregunta abierta; registrar fecha, decisión y alternativa rechazada.

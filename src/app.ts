@@ -1,0 +1,94 @@
+import { Hono } from 'hono';
+import type { AppEnv } from './modules/shared/env';
+import { jsonError, securityHeaders } from './modules/shared/http';
+import { log } from './modules/shared/log';
+import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
+import { renderLanding } from './modules/web/landing';
+import { renderSampleReport } from './modules/web/sample-report';
+import { handleWaitlist } from './modules/web/waitlist';
+
+function sanitizeSource(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const cleaned = value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function createApp() {
+  const app = new Hono<AppEnv>();
+
+  app.use('*', securityHeaders);
+
+  app.get('/', (c) => {
+    const waitlistState = c.req.query('waitlist');
+    const source = sanitizeSource(c.req.query('source'));
+    c.header('Cache-Control', 'no-store');
+    return c.html(renderLanding({ waitlistState, source }));
+  });
+
+  app.get('/sample-report', (c) => {
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.html(renderSampleReport());
+  });
+
+  app.post('/waitlist', handleWaitlist);
+
+  app.get('/health', async (c) => {
+    try {
+      await c.env.DB.prepare('SELECT 1 AS ok').first();
+      c.header('Cache-Control', 'no-store');
+      return c.json({ ok: true, app: 'AlertLark', db: 'ok' });
+    } catch (error) {
+      log('error', 'health.db_failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      c.header('Cache-Control', 'no-store');
+      return c.json({ ok: false, app: 'AlertLark', db: 'error' }, 503);
+    }
+  });
+
+  app.get('/assets/app.css', (c) => {
+    c.header('Content-Type', 'text/css; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(APP_CSS);
+  });
+
+  app.get('/assets/app.js', (c) => {
+    c.header('Content-Type', 'text/javascript; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(APP_JS);
+  });
+
+  app.get('/favicon.svg', (c) => {
+    c.header('Content-Type', 'image/svg+xml; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=86400');
+    return c.body(FAVICON_SVG);
+  });
+
+  app.notFound((c) => {
+    if (c.req.path.startsWith('/api/')) {
+      return jsonError(c, 404, 'not_found', 'Resource not found.');
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.html(
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><main class="container section"><h1>Page not found</h1><p><a href="/">Back to AlertLark</a></p></main></body></html>',
+      404,
+    );
+  });
+
+  app.onError((error, c) => {
+    log('error', 'http.unhandled_error', {
+      error: error instanceof Error ? error.name : 'unknown',
+      path: c.req.path,
+    });
+    if (c.req.path.startsWith('/api/')) {
+      return jsonError(c, 500, 'internal_error', 'Something went wrong.');
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.html(
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Error — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><main class="container section"><h1>Something went wrong</h1><p><a href="/">Back to AlertLark</a></p></main></body></html>',
+      500,
+    );
+  });
+
+  return app;
+}

@@ -1,0 +1,141 @@
+# Phases — AlertLark
+
+> **Estado:** documentación actualizada con la investigación de mercado 2026 y las mejoras aprobadas M1–M8. **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`). Fases 1–5 siguen pendientes de cierre de Fase 0 y pedido explícito; [SCHEMA.md](SCHEMA.md) es el contrato objetivo a implementar en Fase 1.
+
+## Mapa de mejoras aprobadas
+
+| Mejora | Qué es | Requisitos | Fase |
+| --- | --- | --- | --- |
+| M1 Verified Change | Re-chequeo antes de alertar; un cambio dudoso no genera webhook ni avanza baseline. | FR-15 | Fase 1 |
+| M2 Monitor Health Watchdog | Detecta selector roto, extracción vacía/encogida y fallos repetidos; emite `monitor.degraded` / `monitor.recovered`. | FR-16 | Fase 1 |
+| M3 Noise Guard + feedback | Reglas por monitor, “Ignore this change”, preview y feedback `useful/noise`. | FR-17 | Fase 2 |
+| M4 Evidence Report | Reporte congelado con link read-only sin login, expirable y revocable. | FR-18 | Fase 2 |
+| M5 Webhook DX | Firma con timestamp, `event_id`, log de entregas, test, replay y rotación con gracia. | FR-5 | Fase 1 |
+| M6 Client labels | `client_label` y filtros/agrupación por cliente para agencias. | FR-2, FR-6, FR-18 | Fase 1–2 |
+| M7 Precios y retención sin créditos | Límites por monitores/intervalo; retención 7/90/365 días; reportes incluidos desde Starter; Agency queda para Fase 5. | FR-8 | Fase 2 |
+| M8 Playbooks + lead magnet | Plantillas de arranque y sample gratuito de Evidence Report para validar demanda. | FR-19, FR-10 | Fase 0 / Fase 2 |
+
+**MVP completo = Fase 1 + Fase 2.** El lanzamiento comercial ocurre en Fase 4, después del endurecimiento de Fase 3.
+
+## Fase 0: Validación de dolor y evidencia
+
+- **Objetivo:** validar que agencias pequeñas (5–25 clientes) y developers valoran verificación, salud y evidencia, y que el pago USD → USDC funciona, antes de construir el MVP completo.
+- **Requisitos cubiertos:** FR-10 (landing y waitlist), NFR-7.
+- **Entregables:**
+  - Landing pública en `workers.dev` con narrativa de dolor, posicionamiento “Know. Verify. Prove.”, tres pain cards, sample ilustrativo de Evidence Report, planes Free/$19/$49, FAQ honesta, formulario de waitlist calificada y CTA de sample. Sin features anunciadas que no existan.
+  - Tabla `waitlist` en D1 recibiendo email, rol, número de clientes, herramienta actual, dolor principal, disposición a pagar y consentimiento.
+  - Operación manual para producir hasta 10 samples de Evidence Report de una página pública (contenido: cobertura, cambios verificados, ruido descartado, salud y límites), con permiso y borrado de material.
+  - Outreach dirigido a 50 prospectos: 30 agencias de 5–25 clientes, 10 developers/freelancers y 10 de reserva; registro de respuestas y `source`.
+  - 5 entrevistas profundas documentadas con citas anonimizadas (guion en [GTM.md](GTM.md)).
+  - 3 compromisos de piloto/pre-venta por escrito (idealmente pagados) y 1 pago real de prueba de $5–$10 con PayGate.to a la wallet USDC Polygon.
+  - Decisión escrita en [MEMORY.md](MEMORY.md) sobre avanzar, ajustar o abandonar.
+- **Criterios de salida:**
+  - Landing responde 200, guarda waitlist calificada y no tiene errores de consola ni claims no verificables.
+  - ≥40 contactos calificados registrados (30 agencias + 10 developers/freelancers), ≥10 solicitudes de sample de Evidence Report, ≥5 entrevistas profundas y ≥3 compromisos de piloto/pre-venta.
+  - Al menos 1 agencia comparte un sample con un cliente/stakeholder (con permiso) o confirma que lo usaría.
+  - Al menos 1 pago real de prueba aparece en la wallet o, si no es posible, decisión documentada de cambiar a cripto-only antes de continuar.
+  - Criterio de abandono/pivote: menos de 2 agencias con interés real tras 40 contactos calificados, >30% de páginas propuestas requieren JavaScript/login, o nadie acepta pagar ni $19 ni $49 ni un piloto tras 10 entrevistas → revisar mensaje/nicho/precio antes de construir.
+- **Dependencias:** cuenta Cloudflare, cuenta GitHub, wallet USDC Polygon, acceso a una tarjeta para la prueba; guion y operación en [GTM.md](GTM.md).
+- **Fuera de esta fase:** construir el dashboard completo, verificación, Noise Guard, Evidence Reports automáticos o billing.
+
+## Fase 1: Fundación, verificación, salud y Webhook DX
+
+- **Objetivo:** tener un Worker desplegado donde un usuario inicie sesión, cree un monitor, y reciba una alerta **verificada** cuando una página cambie, además de avisos si el monitor deja de funcionar.
+- **Requisitos cubiertos:** FR-1, FR-2, FR-3, FR-4, FR-5, FR-6, FR-7, FR-15, FR-16; NFR-1, NFR-2, NFR-6, NFR-9.
+- **Mejoras incluidas:** M1, M2, M5 y modelo de `client_label` (M6).
+- **Entregables:**
+  - Proyecto TypeScript + Hono con D1, migración inicial actualizada al esquema objetivo (o `0002_verified_evidence.sql` si `0001` ya se aplicó en local) y `wrangler.toml`.
+  - GitHub OAuth, sesiones y API keys.
+  - CRUD de monitores con `client_label`, intervalo, webhook, `verify_enabled` y `verify_delay_seconds`; baseline inicial y reset al cambiar URL/selector.
+  - Cron + checker con HTMLRewriter, normalización, hash, diff y validación de integridad; snapshots solo de baseline y cambios verificados.
+  - `change_candidates` con re-chequeo, confirmación, transitorios, superseded y expirados; ningún webhook para cambios no confirmados.
+  - Salud del monitor: `healthy`/`degraded`, razones estructurales, fallos de red consecutivos, `monitor.degraded`/`monitor.recovered`, dashboard/API y `rebaseline` manual.
+  - Webhook DX: HMAC-SHA256 sobre `${timestamp}.${rawBody}`, headers de timestamp/event id/kind, reintentos, `webhook_deliveries`, test, replay y rotación con gracia de 24 h.
+  - API REST v1, dashboard mínimo, tests unitarios/integración y CI en GitHub Actions con deploy a Cloudflare.
+- **Criterios de salida:**
+  - Un usuario completa OAuth, crea un monitor y lo ve en el dashboard; no puede ver ni modificar monitores de otro.
+  - Al cambiar una página de prueba controlada, se crea un candidato `pending` sin webhook; tras el re-chequeo que coincide, se guarda snapshot `verified_change` y se entrega `change.detected` con firma válida.
+  - Un cambio que vuelve al baseline queda `transient` sin evento; un selector roto o extracción vacía deja el monitor `degraded` sin avanzar baseline; la recuperación emite `monitor.recovered`.
+  - Test/replay conserva el mismo `event_id`; la rotación firma con actual y anterior durante la gracia; cada intento queda en `webhook_deliveries`.
+  - `npm test`, lint y typecheck pasan en CI; deploy de producción responde `/health` 200.
+- **Dependencias:** Fase 0; registro de app OAuth de GitHub; secrets de Cloudflare configurados; `VERIFICATION_ENABLED=true`.
+
+## Fase 2: Ruido, evidencia y cobro antes de lanzar
+
+- **Objetivo:** completar el MVP vendible: reducir ruido, producir evidencia para clientes, aplicar planes/precios y operar una beta cerrada con cobro manual.
+- **Requisitos cubiertos:** FR-8, FR-9, FR-10, FR-17, FR-18, FR-19; NFR-4, NFR-7, NFR-8, NFR-9.
+- **Mejoras incluidas:** M3, M4, M7, M8 y filtros por `client_label` (M6).
+- **Entregables:**
+  - Noise Guard: reglas `ignore_line_contains` / `ignore_regex` (máx. 20 activas), validación anti-ReDoS, preview, “Ignore this change” y recálculo de baseline sin `change.detected`.
+  - Feedback `useful`/`noise` por evento y métricas en dashboard.
+  - Evidence Report congelado con token de 256 bits (solo hash), `/r/:token` sin login, expiración/revocación, headers `noindex/no-store/no-referrer`, sin PII y estilos de impresión; cuota Starter 10/Pro 50 por mes; sin reportes compartibles en Free.
+  - Planes Free/Starter/Pro en configuración central con límites aplicados en web, API y scheduler; retención 7/90/365 días y purga diaria que conserva el baseline vigente.
+  - Pantalla de billing, creación de orden y link PayGate.to; ruta admin para verificar pago on-chain y activar plan manualmente con `tx_hash`; job de expiración que pausa monitores sobrantes y revoca links activos al bajar a Free.
+  - Playbooks de arranque (Pricing Page, Terms/Policy, Client Critical Pages, Docs/Changelog).
+  - Actualización de la landing con estados reales, sample/evidence y planes; accesibilidad básica.
+  - 5 usuarios beta onboardeados manualmente.
+- **Criterios de salida:**
+  - Tests de FR-8 demuestran que Free, Starter y Pro bloquean monitores/reportes por encima de su límite (`plan_limit`, `report_limit`) y que la purga respeta retención conservando el baseline vigente.
+  - Un usuario Starter crea un Evidence Report con 0 cambios que muestra cobertura y valor; el link funciona sin login, no filtra PII, expira/revoca correctamente y no se puede crear desde Free.
+  - “Ignore this change” + preview crea una regla y ajusta el baseline sin emitir `change.detected`; una regex peligrosa se rechaza.
+  - Un admin activa una orden pagada y el usuario pasa a plan pago por 30 días; una segunda activación es rechazada; al expirar/bajar a Free se revocan links activos.
+  - `PAYMENTS_ENABLED=true` solo después de que M3 y M4 estén operativos y términos/privacidad/reembolso estén publicados.
+  - Al menos 1 orden pagada activada manualmente y 5 usuarios beta con monitor activo; cero violaciones críticas de axe en landing y dashboard.
+- **Dependencias:** Fase 1; pago de prueba de Fase 0; términos, privacidad y política de reembolso publicados antes de cobrar.
+
+## Fase 3: Calidad y endurecimiento
+
+- **Objetivo:** cerrar huecos de seguridad, fiabilidad, integridad de evidencia y observabilidad antes de abrir el registro.
+- **Requisitos cubiertos:** NFR-1, NFR-2, NFR-5, NFR-6, NFR-9; verificación adversarial de FR-5, FR-8, FR-9, FR-15, FR-16, FR-17, FR-18.
+- **Entregables:**
+  - Validación SSRF completa para URLs objetivo y webhooks, con tests de casos maliciosos y redirects.
+  - Pruebas adversariales de Noise Guard (ReDoS, reglas amplias), límites de extracción y fallos de sitios.
+  - Verificación de inmutabilidad de snapshots/eventos, cadena de hashes, congelamiento de Evidence Reports y ausencia de PII en `/r/:token`.
+  - Logs estructurados con redacción de datos sensibles; backoff y estado final de webhooks verificados; replay y rotación probados.
+  - Backups D1 antes de migración y export semanal como artefacto de CI.
+  - Documento de respuesta a incidentes aplicado y prueba de rollback de Worker.
+  - Medición de latencia, prueba de fallo aislado de un monitor y prueba de carga básica con candidatos.
+- **Criterios de salida:**
+  - Tests SSRF rechazan localhost, `127.0.0.1`, `10.x`, `169.254.169.254`, esquemas no HTTP(S) y redirects a destinos privados.
+  - Un monitor que falla no impide que los demás del lote se procesen; un fallo del re-chequeo no genera evento falso ni pierde el baseline.
+  - Un webhook que falla 2 veces y responde 200 al tercer intento termina `delivered`; uno que falla 3 veces termina `failed` y se puede reenviar con replay.
+  - Evidencia: un token expirado/revocado devuelve respuesta genérica; cambiar el payload en D1 no es posible desde la app; el HTML no contiene email ni `github_login`; headers de seguridad verificados.
+  - `p95` de API/dashboard y `/r/:token` <300 ms en logs de prueba; `/health` responde 200.
+  - Checklist de [SECURITY.md](SECURITY.md) revisado y sin hallazgos críticos abiertos; rollback de deployment probado.
+- **Dependencias:** Fase 2; datos de beta para probar reintentos, salud y ruido reales.
+
+## Fase 4: Preparación de lanzamiento
+
+- **Objetivo:** abrir el registro público con métricas, carga y operación verificadas.
+- **Requisitos cubiertos:** todos los FR del MVP (FR-1 a FR-10 y FR-15 a FR-19) y NFR-1 a NFR-9.
+- **Entregables:**
+  - Prueba de carga con 100 monitores a intervalo de 1 h (~2,400 chequeos/día) y revisión de límites de Workers/D1, incluyendo re-chequeos de candidatos.
+  - Landing final en inglés con propuesta “Know. Verify. Prove.”, precios, FAQ, política de privacidad, términos y contacto.
+  - Flujo de registro público habilitado (`BETA_MODE=false`) y monitoreo de métricas de activación.
+  - 3 clientes pagando y al menos un caso de uso documentado con permiso; al menos una agencia compartiendo un Evidence Report real con su cliente.
+  - Runbook de soporte para activar pagos, pausar pagos, rotar secretos y responder incidentes.
+- **Criterios de salida:**
+  - 100 monitores simulados completan chequeos dentro del presupuesto gratuito o existe decisión documentada de activar Workers Paid ($5/mes) financiado por ingresos.
+  - 3 clientes con orden `paid` y plan activo; MRR ≥$57.
+  - ≥1 Evidence Report compartido con `view_count > 0` por una agencia pagando (y ≥3 agencias distintas en los primeros 30 días del beta).
+  - Registro público habilitado y landing sin errores de consola; `/health` 200.
+  - Checklist de lanzamiento completo: backups, rollback, logs, términos, privacidad y reembolso.
+- **Dependencias:** Fase 3; 3 clientes beta convertidos; presupuesto para Workers Paid si la prueba de carga lo exige.
+
+## Fase 5: Crecimiento y evolución
+
+- **Objetivo:** crecer a 10+ clientes pagando y añadir funcionalidad solo cuando la demanda lo justifique.
+- **Requisitos cubiertos:** FR-11, FR-12, FR-13, FR-14; NFR-3 (escala más allá del plan gratuito).
+- **Entregables:**
+  - Extracción/diff de JSON (FR-11) con el mismo flujo de verificación/salud.
+  - Magic link por email y alertas/resúmenes por email (FR-12).
+  - Webhooks firmados de FlatCryptoPay y renovaciones automáticas (FR-13).
+  - Plan Agency con equipos, roles, white-label y precio/capacidad revisados frente a DiffHook Business y ChangeTower Business (FR-14).
+  - Contenido SEO/comparativas y campañas de outreach medibles.
+  - Upgrade a Workers Paid y/o FlatCryptoPay si los ingresos lo cubren.
+  - Evaluar con demanda validada: resúmenes con IA, MCP, screenshots y navegador real. Nada de esto se promete ni se construye por defecto.
+- **Criterios de salida:**
+  - 10 clientes pagando o MRR ≥$250; churn mensual ≤5% una vez superados los 10 clientes.
+  - Cada FR de la fase tiene test de aceptación y está desplegado en producción.
+  - Costo de infraestructura ≤10% del MRR mensual.
+- **Dependencias:** Fase 4; ingresos recurrentes; validación de demanda para cada feature antes de construirla y decisión registrada en [MEMORY.md](MEMORY.md).

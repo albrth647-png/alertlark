@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+dist/
+coverage/
+package-lock.json
+blueprint/
+design-system/
+.agents/
+.claude/
+skills/
+skills-lock.json
+AGENTS.md

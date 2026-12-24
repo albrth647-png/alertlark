@@ -1,0 +1,20 @@
+# Environment and build artifacts
+node_modules/
+.wrangler/
+dist/
+coverage/
+.env
+.dev.vars
+.dev.vars.*
+.d1-exports/
+*.log
+
+# Local agent tooling (not part of AlertLark)
+.agents/
+.claude/skills/
+skills/
+skills-lock.json
+
+# Python caches
+__pycache__/
+*.pyc

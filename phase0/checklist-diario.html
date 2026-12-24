@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AlertLark — Checklist diario Fase 0</title>
+    <style>
+      :root {
+        --ink: #16221d;
+        --muted: #5b6a62;
+        --line: #c7d3cc;
+        --accent: #125c43;
+        --soft: #f2f7f4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        color: var(--ink);
+        background: #e9efeb;
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          Arial,
+          sans-serif;
+        font-size: 9pt;
+        line-height: 1.32;
+      }
+      .page {
+        width: 210mm;
+        min-height: 297mm;
+        margin: 12px auto;
+        padding: 9mm 10mm;
+        background: #fff;
+        box-shadow: 0 8px 28px rgb(0 0 0 / 12%);
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 5mm;
+        border-bottom: 2px solid var(--ink);
+        padding-bottom: 2.2mm;
+        margin-bottom: 2.4mm;
+      }
+      h1 {
+        margin: 0;
+        font-size: 15.5pt;
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+      }
+      .subtitle {
+        margin: 0.7mm 0 0;
+        color: var(--muted);
+        font-size: 8.2pt;
+      }
+      .day {
+        text-align: right;
+        font-size: 8pt;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .day strong {
+        color: var(--ink);
+        font-size: 8.8pt;
+      }
+      .goalbar {
+        display: flex;
+        gap: 2mm;
+        margin-bottom: 2.6mm;
+      }
+      .goal {
+        flex: 1;
+        border: 1px solid var(--line);
+        border-radius: 1.5mm;
+        padding: 1.2mm 1.8mm;
+        background: var(--soft);
+        font-size: 7.7pt;
+        color: var(--muted);
+        line-height: 1.2;
+      }
+      .goal b {
+        display: block;
+        color: var(--ink);
+        font-size: 9.2pt;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 2.4mm 5mm;
+        flex: 1;
+      }
+      section {
+        break-inside: avoid;
+        margin-bottom: 2.6mm;
+      }
+      h2 {
+        margin: 0 0 1.2mm;
+        font-size: 9.4pt;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--accent);
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 0.7mm;
+      }
+      h2 .hint {
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 7.8pt;
+      }
+      .checklist {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .checklist li {
+        display: flex;
+        gap: 1.8mm;
+        align-items: flex-start;
+        margin: 0.9mm 0;
+      }
+      .checklist li .box {
+        width: 3.4mm;
+        height: 3.4mm;
+        flex: none;
+        margin-top: 0.5mm;
+        border: 1px solid var(--ink);
+        border-radius: 0.5mm;
+      }
+      .checklist li .n {
+        flex: none;
+        width: 4.2mm;
+        height: 4.2mm;
+        border-radius: 50%;
+        background: var(--accent);
+        color: #fff;
+        font-size: 7.2pt;
+        font-weight: 700;
+        line-height: 4.2mm;
+        text-align: center;
+        margin-top: 0.1mm;
+      }
+      .time {
+        color: var(--muted);
+        font-size: 8pt;
+        white-space: nowrap;
+      }
+      .rules {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .rules li {
+        position: relative;
+        padding-left: 3mm;
+        margin: 0.85mm 0;
+      }
+      .rules li::before {
+        content: '•';
+        position: absolute;
+        left: 0;
+        top: -0.3mm;
+        color: var(--accent);
+        font-weight: 700;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 7.8pt;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.85mm 1.2mm;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        font-size: 7.2pt;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        border-bottom: 1px solid var(--ink);
+      }
+      .response td:first-child {
+        width: 29%;
+        font-weight: 650;
+      }
+      .weekly {
+        table-layout: fixed;
+        font-size: 7.4pt;
+      }
+      .weekly th,
+      .weekly td {
+        padding: 0.55mm 1.1mm;
+      }
+      .weekly th {
+        font-size: 6.6pt;
+        letter-spacing: 0;
+        white-space: nowrap;
+      }
+      .weekly th:nth-child(1),
+      .weekly td:nth-child(1) {
+        width: 35%;
+      }
+      .weekly th:nth-child(2),
+      .weekly td:nth-child(2) {
+        width: 16%;
+      }
+      .weekly th:nth-child(3),
+      .weekly td:nth-child(3) {
+        width: 9%;
+        border-left: 1px solid var(--line);
+      }
+      .weekly th:nth-child(4),
+      .weekly td:nth-child(4) {
+        width: 11%;
+        border-left: 1px solid var(--line);
+      }
+      .weekly th:nth-child(5),
+      .weekly td:nth-child(5) {
+        width: 29%;
+        border-left: 1px solid var(--line);
+      }
+      .weekly td.empty {
+        height: 3.4mm;
+      }
+      .callout {
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--accent);
+        background: var(--soft);
+        border-radius: 1mm;
+        padding: 1.6mm 2mm;
+        font-size: 8pt;
+      }
+      .callout p {
+        margin: 0 0 0.8mm;
+      }
+      .callout p:last-child {
+        margin-bottom: 0;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.92em;
+      }
+      .two-checks {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0 4mm;
+      }
+      footer {
+        margin-top: auto;
+        padding-top: 2mm;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 7.2pt;
+        display: flex;
+        justify-content: space-between;
+        gap: 4mm;
+      }
+      footer a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      @media print {
+        @page {
+          size: A4;
+          margin: 8mm 9mm;
+        }
+        body {
+          background: #fff;
+          font-size: 8.8pt;
+        }
+        .page {
+          width: auto;
+          min-height: 0;
+          margin: 0;
+          padding: 0;
+          box-shadow: none;
+        }
+        a {
+          color: inherit;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <div>
+          <h1>AlertLark — Checklist diario</h1>
+          <p class="subtitle">
+            Fase 0 · validar dolor y precio antes de construir · 30–60 min al día
+          </p>
+        </div>
+        <div class="day">
+          <strong>Fecha:</strong> ______ / ______ / ______<br />
+          <strong>Día:</strong> L M X J V S D · <strong>Semana:</strong> ____
+        </div>
+      </header>
+
+      <div class="goalbar" aria-label="Metas de Fase 0">
+        <div class="goal"><b>50</b>prospectos registrados</div>
+        <div class="goal"><b>50</b>contactados (1:1)</div>
+        <div class="goal"><b>10</b>solicitudes de sample</div>
+        <div class="goal"><b>5</b>entrevistas hechas</div>
+        <div class="goal"><b>3</b>pilotos por escrito</div>
+        <div class="goal"><b>1</b>pago de prueba</div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <section>
+            <h2>Antes de empezar <span class="hint">(solo una vez)</span></h2>
+            <ul class="checklist">
+              <li>
+                <span class="box"></span
+                ><span>Revisé la landing y el sample; cargan y no tienen errores visibles.</span>
+              </li>
+              <li>
+                <span class="box"></span
+                ><span
+                  >Definí la oferta de piloto: plan, precio, inclusions, cupos y condiciones.</span
+                >
+              </li>
+              <li>
+                <span class="box"></span
+                ><span
+                  >Tengo una copia privada de <code>outreach-tracker.csv</code> y la guía
+                  abierta.</span
+                >
+              </li>
+              <li>
+                <span class="box"></span
+                ><span>Leí mensajes, guion de entrevista y proceso de samples.</span>
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>Rutina diaria <span class="hint">(30–60 minutos)</span></h2>
+            <ul class="checklist">
+              <li>
+                <span class="n">1</span
+                ><span
+                  ><strong>Revisar respuestas y waitlist</strong> en D1. Clasificar cada respuesta.
+                  <span class="time">10 min</span></span
+                >
+              </li>
+              <li>
+                <span class="n">2</span
+                ><span
+                  ><strong>Investigar 5–10 prospectos nuevos:</strong> empresa, contacto, señal real
+                  y <code>specific_hook</code>. <span class="time">15 min</span></span
+                >
+              </li>
+              <li>
+                <span class="n">3</span
+                ><span
+                  ><strong>Enviar 5–10 mensajes 1:1 personalizados</strong>
+                  (email o LinkedIn, no ambos el mismo día).
+                  <span class="time">15–20 min</span></span
+                >
+              </li>
+              <li>
+                <span class="n">4</span
+                ><span
+                  ><strong>Seguimiento único</strong> solo a quien lleva 4–5 días hábiles sin
+                  responder y no tiene <code>followup_sent=yes</code>.
+                  <span class="time">5 min</span></span
+                >
+              </li>
+              <li>
+                <span class="n">5</span
+                ><span
+                  ><strong>Actualizar el tracker el mismo día:</strong> estado, fechas,
+                  <code>source_channel</code>, notas. <span class="time">5 min</span></span
+                >
+              </li>
+              <li>
+                <span class="n">6</span
+                ><span
+                  ><strong>Cerrar el día:</strong> ningún sample pendiente de entregar o borrar;
+                  opt-outs registrados; mañana agendado.</span
+                >
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>Reglas que no se rompen</h2>
+            <ul class="rules">
+              <li>
+                Un canal por persona y <strong>máximo un seguimiento</strong>. Si pide opt-out,
+                nunca más escribir.
+              </li>
+              <li>
+                Personaliza la primera línea con un hecho real de su web o contenido; nada de
+                mensajes masivos.
+              </li>
+              <li>
+                Usa enlaces con atribución:
+                <code>?source=outreach_email</code> o <code>?source=linkedin_dm</code>.
+              </li>
+              <li>
+                Di siempre la verdad: Fase 0, sample manual, sin dashboard abierto, IA ni
+                screenshots.
+              </li>
+              <li>
+                Nunca guardes tarjeta, teléfono, dirección ni datos confidenciales de clientes
+                finales.
+              </li>
+              <li>
+                Samples solo de páginas públicas HTML/SSR con permiso; borra el material a los 30
+                días o al terminar.
+              </li>
+            </ul>
+          </section>
+
+          <section>
+            <h2>Cierre de hoy</h2>
+            <div class="two-checks">
+              <ul class="checklist">
+                <li>
+                  <span class="box"></span><span>Tracker y notas al día; sin estados viejos.</span>
+                </li>
+                <li>
+                  <span class="box"></span
+                  ><span>Samples: material temporal borrado o fecha anotada.</span>
+                </li>
+              </ul>
+              <ul class="checklist">
+                <li>
+                  <span class="box"></span
+                  ><span>Opt-outs respetados; nadie recibió más de un seguimiento.</span>
+                </li>
+                <li>
+                  <span class="box"></span
+                  ><span>Próximo bloque agendado: ____ / ____ a las ____.</span>
+                </li>
+              </ul>
+            </div>
+          </section>
+        </div>
+
+        <div>
+          <section>
+            <h2>Si te responde</h2>
+            <table class="response">
+              <thead>
+                <tr>
+                  <th>Respuesta</th>
+                  <th>Qué hacer</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Pide sample</td>
+                  <td>
+                    Pedir URL pública (1–2), etiqueta/periodo y permiso. Validar HTML/SSR. Entregar
+                    en 48 h hábiles.
+                    <code>sample_requested=yes</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Quiere hablar</td>
+                  <td>
+                    Proponer 2 horarios (20–25 min, sin pitch).
+                    <code>interview_scheduled</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Pregunta precio</td>
+                  <td>
+                    Planes previstos Free/$19/$49, sin créditos. Dashboard aún no abierto; invitar a
+                    entrevista o piloto.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Dice “not now”</td>
+                  <td>
+                    Agradecer, cerrar el ciclo y marcar
+                    <code>declined</code>. No insistir.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Pide no contacto</td>
+                  <td>
+                    Disculparse, confirmar que no volverás a escribir y marcar
+                    <code>opt_out=yes</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td>“Ya uso Visualping”</td>
+                  <td>
+                    Preguntar qué le gusta y qué le falta; ofrecer sample para comparar el formato
+                    de evidencia.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section>
+            <h2>Seguimiento único <span class="hint">(4–5 días hábiles)</span></h2>
+            <div class="callout">
+              <p>
+                <strong>Asunto:</strong>
+                <code>Re: Quick question about monitoring client pages</code>
+              </p>
+              <p>
+                “Hi [Name] — one follow-up and then I'll leave it. The free sample is a read-only
+                Evidence Report for one public page (coverage, verified changes, noise discarded,
+                monitor health). No signup needed. If you'd like one, reply with the public page or
+                say ‘not now’ and I'll close the loop.”
+              </p>
+              <p>
+                Luego marca <code>followup_sent=yes</code> y actualiza <code>last_contact_at</code>.
+                Si no responde, pasa a <code>no_response</code>.
+              </p>
+            </div>
+          </section>
+
+          <section>
+            <h2>Revisión semanal <span class="hint">(20 min)</span></h2>
+            <table class="weekly">
+              <thead>
+                <tr>
+                  <th>Métrica</th>
+                  <th>Meta</th>
+                  <th>Sem.</th>
+                  <th>Total</th>
+                  <th>Nota</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Prospectos registrados</td>
+                  <td>50</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Contactos calificados</td>
+                  <td>≥40</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Mensajes / seguimientos</td>
+                  <td>50 / ≤50</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Respuestas recibidas</td>
+                  <td>—</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Solicitudes de sample</td>
+                  <td>≥10 / ≤10</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Entrevistas completadas</td>
+                  <td>≥5</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Compromisos de piloto</td>
+                  <td>≥3</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Agencia compartió sample</td>
+                  <td>≥1</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Pago de prueba</td>
+                  <td>≥1</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+                <tr>
+                  <td>Opt-outs</td>
+                  <td>—</td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                  <td class="empty"></td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </div>
+      </div>
+
+      <footer>
+        <span
+          ><code>guia-paso-a-paso.md</code> · <code>outreach-tracker.csv</code> ·
+          <code>outreach-messages.md</code> · <code>interviews.md</code> ·
+          <code>sample-report-process.md</code></span
+        >
+        <span>alertlark.relvidra.workers.dev</span>
+      </footer>
+    </main>
+  </body>
+</html>
