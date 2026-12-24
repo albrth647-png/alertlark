@@ -133,7 +133,7 @@ export async function handleReportsPage(c: Context<AppEnv>): Promise<Response> {
         <h2 id="reports-title">Reports</h2>
         ${renderReportList(reports)}
       </section>
-      <p><a href="/app">Back to dashboard</a></p>
+      <p><a href="/app">Back to dashboard</a> · <a href="/app/settings">Settings</a> · <a href="/app/billing">Billing</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
     </main>
   </body>
 </html>`);

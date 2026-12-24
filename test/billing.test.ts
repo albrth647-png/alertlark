@@ -402,6 +402,90 @@ describe('BILL-11 and BILL-12 PayGate callback verification', () => {
       .first<{ status: string }>();
     expect(row?.status).toBe('pending');
   });
+
+  it('BILL-14 handles duplicate and post-payment callbacks idempotently', async () => {
+    const user = await seedUser('free');
+    const order = await createProOrder(user);
+    const url = callbackUrl(order);
+    const signature = await signPayGateUrl(url);
+    const headers = { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v1' };
+
+    const first = await app.request(url, { headers }, makeEnv());
+    expect(first.status).toBe(200);
+    const duplicate = await app.request(url, { headers }, makeEnv());
+    expect(duplicate.status).toBe(200);
+    const callbackAuditCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM audit_logs WHERE target_id = ? AND action = 'order.callback_received'",
+    )
+      .bind(order.id)
+      .first<{ total: number }>();
+    expect(callbackAuditCount?.total).toBe(1);
+
+    const activate = await app.request(
+      `https://alertlark.test/api/v1/admin/orders/${order.id}/activate`,
+      {
+        method: 'POST',
+        headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
+        body: JSON.stringify({ tx_hash: VALID_TX_HASH }),
+      },
+      makeEnv(),
+    );
+    expect(activate.status).toBe(200);
+    const postPaid = await app.request(url, { headers }, makeEnv());
+    expect(postPaid.status).toBe(200);
+    const row = await env.DB.prepare('SELECT status, tx_hash FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ status: string; tx_hash: string }>();
+    expect(row?.status).toBe('paid');
+    expect(row?.tx_hash).toBe(VALID_TX_HASH);
+    const userRow = await env.DB.prepare('SELECT plan FROM users WHERE id = ?')
+      .bind(user.userId)
+      .first<{ plan: string }>();
+    expect(userRow?.plan).toBe('pro');
+    const secondCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM audit_logs WHERE target_id = ? AND action = 'order.callback_received'",
+    )
+      .bind(order.id)
+      .first<{ total: number }>();
+    expect(secondCount?.total).toBe(1);
+  });
+
+  it('BILL-15 rejects unknown orders and missing order ids after signature verification', async () => {
+    const user = await seedUser('free');
+    const order = await createProOrder(user);
+
+    const unknownUrl = callbackUrl(order).replace(order.id, 'ord_unknown');
+    const unknown = await app.request(
+      unknownUrl,
+      {
+        headers: {
+          'x-paygate-signature': await signPayGateUrl(unknownUrl),
+          'x-paygate-key-id': 'v1',
+        },
+      },
+      makeEnv(),
+    );
+    expect(unknown.status).toBe(404);
+
+    const missingIdUrl =
+      'https://alertlark.test/billing/paygate/callback?value_coin=49.00&coin=usdc';
+    const missing = await app.request(
+      missingIdUrl,
+      {
+        headers: {
+          'x-paygate-signature': await signPayGateUrl(missingIdUrl),
+          'x-paygate-key-id': 'v1',
+        },
+      },
+      makeEnv(),
+    );
+    expect(missing.status).toBe(400);
+
+    const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ status: string }>();
+    expect(row?.status).toBe('pending');
+  });
 });
 
 describe('BILL-06 expiry', () => {

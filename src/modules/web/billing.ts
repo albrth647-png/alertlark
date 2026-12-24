@@ -132,7 +132,7 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
             : '<p class="report-meta">No orders yet.</p>'
         }
       </section>
-      <p><a href="/app">Back to dashboard</a> · <a href="/app/playbooks">Playbooks</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund-policy">Refund policy</a></p>
+      <p><a href="/app">Back to dashboard</a> · <a href="/app/playbooks">Playbooks</a> · <a href="/app/settings">Settings</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund-policy">Refund policy</a></p>
     </main>
   </body>
 </html>`);

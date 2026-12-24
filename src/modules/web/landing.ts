@@ -40,7 +40,7 @@ function renderPlanCard(plan: PlanLimits): string {
               <ul class="plan-features">
                 ${features.map((feature) => `<li>${CHECK_ICON}<span>${feature}</span></li>`).join('\n                ')}
               </ul>
-              <a class="btn ${featured ? 'btn-primary' : 'btn-secondary'}" href="#waitlist" aria-label="Join the beta waitlist for the ${plan.name} plan">Join the beta</a>
+              <a class="btn ${featured ? 'btn-primary' : 'btn-secondary'}" href="/auth/github" aria-label="Start with GitHub on the ${plan.name} plan">Start with GitHub</a>
             </article>`;
 }
 
@@ -101,7 +101,7 @@ export function renderLanding(options: LandingOptions = {}): string {
           <a href="#pricing">Pricing</a>
           <a href="#faq">FAQ</a>
         </nav>
-        <a class="btn btn-primary btn-sm" href="#waitlist" data-sample-cta>Get a free sample</a>
+        <a class="btn btn-primary btn-sm" href="/auth/github">Sign in with GitHub</a>
       </div>
     </header>
 
@@ -109,7 +109,7 @@ export function renderLanding(options: LandingOptions = {}): string {
       <section class="hero" aria-labelledby="hero-title">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Know. Verify. Prove. · Phase 0 validation</p>
+            <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Know. Verify. Prove. · Private beta</p>
             <h1 id="hero-title">Know before your <span class="text-accent">client asks.</span></h1>
             <p class="hero-lead">
               AlertLark watches the pages that matter, filters the noise, verifies the change, and
@@ -117,12 +117,12 @@ export function renderLanding(options: LandingOptions = {}): string {
               you'll know that too.
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary" href="#waitlist" data-sample-cta>Get a free sample Evidence Report</a>
-              <a class="btn btn-secondary" href="#waitlist">Join the waitlist</a>
+              <a class="btn btn-primary" href="/auth/github">Start with GitHub — free plan</a>
+              <a class="btn btn-secondary" href="#waitlist" data-sample-cta>Get a free sample Evidence Report</a>
             </div>
             <p class="hero-beta-note">
-              Beta is opening in small batches.
-              <a class="btn btn-secondary btn-sm" href="/auth/github">Start with GitHub — 2 minutes</a>
+              Private beta opens in small batches.
+              <a href="#waitlist">Join the waitlist</a> if your GitHub account is not on the invite list yet.
             </p>
             <ul class="proof-list" aria-label="Product principles">
               <li>${CHECK_ICON}<span>Verified change by re-check</span></li>
@@ -293,8 +293,8 @@ export function renderLanding(options: LandingOptions = {}): string {
                 </p>
               </div>
               <p class="report-footnote">
-                This is an illustrative sample, not live data. During Phase 0, free samples are
-                prepared manually for one public page.
+                This is an illustrative sample, not live data. We also prepare free samples
+                manually for one public page while the beta is small.
                 <a href="/sample-report">Open the full sample report →</a>
               </p>
             </div>
@@ -320,11 +320,12 @@ export function renderLanding(options: LandingOptions = {}): string {
           <div class="honesty" role="note">
             <h2 id="honesty-title">What AlertLark is (and isn't) today.</h2>
             <p>
-              AlertLark is in validation today: the dashboard is not open yet, and the free sample
-              Evidence Report is prepared manually. The planned MVP is text-first monitoring for
-              public, server-rendered pages. No screenshots of logged-in portals, no JavaScript-only
-              rendering, no AI credits in the MVP. Just verified changes, monitor health, signed
-              webhooks and evidence you can share.
+              AlertLark is in a small private beta: invited users can sign in with GitHub and use
+              the dashboard, verified checks, Noise Guard, signed webhooks and Evidence Reports
+              today. Free sample Evidence Reports are still prepared manually for prospects. The
+              product is text-first monitoring for public, server-rendered pages. No screenshots of
+              logged-in portals, no JavaScript-only rendering, no AI credits. Just verified changes,
+              monitor health, signed webhooks and evidence you can share.
             </p>
           </div>
         </div>
@@ -333,11 +334,11 @@ export function renderLanding(options: LandingOptions = {}): string {
       <section class="section" id="pricing" aria-labelledby="pricing-title">
         <div class="container">
           <div class="section-header">
-            <span class="eyebrow">Planned pricing</span>
+            <span class="eyebrow">Beta pricing</span>
             <h2 id="pricing-title">Simple plans. No credits. No surprise overage.</h2>
             <p class="section-lead">
-              Prices are in USD. Plans are planned for the beta; join the waitlist to get access
-              when seats are ready. No card required to join.
+              Prices are in USD. Free accounts can start now; paid plans are activated during the
+              private beta after payment verification. No card required to start.
             </p>
           </div>
           <div class="pricing-grid">
@@ -370,8 +371,8 @@ export function renderLanding(options: LandingOptions = {}): string {
             <details>
               <summary>Does AlertLark use AI or credits?</summary>
               <p>
-                No. The planned MVP has no LLM, no AI summaries and no credit counter. Verification
-                is deterministic: a candidate change is re-checked before alerting. Plan limits are
+                No. AlertLark has no LLM, no AI summaries and no credit counter. Verification is
+                deterministic: a candidate change is re-checked before alerting. Plan limits are
                 monitors and check intervals.
               </p>
             </details>
@@ -395,18 +396,18 @@ export function renderLanding(options: LandingOptions = {}): string {
             <details>
               <summary>How does Noise Guard work?</summary>
               <p>
-                Planned per-monitor ignore rules (literal line contains or safe regex), with a
-                preview before saving and an “Ignore this change” action that adjusts the baseline
-                without firing a change alert. Every event also accepts useful/noise feedback.
+                Each monitor supports up to 20 ignore rules (literal line contains or safe regex),
+                with a preview before saving and an “Ignore this change” action that adjusts the
+                baseline without firing a change alert. Every event also accepts useful/noise
+                feedback.
               </p>
             </details>
             <details>
               <summary>How is the Evidence Report shared?</summary>
               <p>
-                Planned as a frozen, read-only link at <code>/r/&lt;token&gt;</code> with no login.
-                The link expires after 30 days by default (max 90), can be revoked, and contains no
-                account PII. During Phase 0, samples are prepared manually and shared as simple
-                HTML/PDF files.
+                Evidence Reports are frozen, read-only links at <code>/r/&lt;token&gt;</code> with
+                no login. Links expire after 30 days by default (max 90), can be revoked, and
+                contain no account PII. Free samples are still prepared manually on request.
               </p>
             </details>
             <details>
@@ -421,9 +422,10 @@ export function renderLanding(options: LandingOptions = {}): string {
             <details>
               <summary>Is the dashboard available today?</summary>
               <p>
-                Not yet. AlertLark is in Phase 0 validation. Join the waitlist, request a free sample
-                Evidence Report, or talk to us in a short interview. Beta seats are opening in small
-                batches.
+                Yes, for invited beta accounts. Sign in with GitHub to create monitors, set Noise
+                Guard rules, receive verified webhooks and create Evidence Reports on Starter or Pro.
+                If your GitHub email is not on the beta list yet, join the waitlist and we will open
+                seats in small batches.
               </p>
             </details>
             <details>
@@ -585,14 +587,17 @@ export function renderLanding(options: LandingOptions = {}): string {
         </div>
         <nav class="footer-nav" aria-label="Footer">
           <a href="#how-it-works">How it works</a>
-          <a href="#evidence">Evidence Report</a>
           <a href="/sample-report">Sample report</a>
           <a href="#pricing">Pricing</a>
           <a href="#faq">FAQ</a>
-          <a href="#waitlist">Waitlist</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/refund-policy">Refund policy</a>
+          <a href="mailto:support@alertlark.com">Contact</a>
         </nav>
         <p class="footer-meta">
-          © 2026 AlertLark · No cookies or third-party trackers on this page.
+          © 2026 AlertLark · Questions? <a href="mailto:support@alertlark.com">support@alertlark.com</a>
+          · No cookies or third-party trackers on this page.
         </p>
       </div>
     </footer>

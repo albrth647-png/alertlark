@@ -251,6 +251,12 @@ export function renderDashboardPage(
           ${BRAND_MARK}
           <span>AlertLark</span>
         </a>
+        <nav class="site-nav" aria-label="Dashboard sections">
+          <a href="/app/reports">Reports</a>
+          <a href="/app/billing">Billing</a>
+          <a href="/app/playbooks">Playbooks</a>
+          <a href="/app/settings">Settings</a>
+        </nav>
         <form class="inline-form" method="post" action="/auth/logout">
           <button class="btn btn-secondary btn-sm" type="submit">Sign out</button>
         </form>
@@ -278,6 +284,11 @@ export function renderDashboardPage(
       ${renderEventsSection(events)}
       ${renderDeliveriesSection(deliveries)}
     </main>
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p class="footer-meta">© 2026 AlertLark · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund-policy">Refund policy</a> · <a href="mailto:support@alertlark.com">Contact</a></p>
+      </div>
+    </footer>
   </body>
 </html>`;
 }

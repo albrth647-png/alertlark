@@ -111,11 +111,211 @@ async function loadOrdersWithCallbacks(
   }));
 }
 
+interface AdminDiagnostics {
+  attentionMonitors: Array<{
+    id: string;
+    name: string;
+    health_status: string;
+    health_reason: string | null;
+    next_check_at: number | null;
+    last_checked_at: number | null;
+    github_login: string | null;
+  }>;
+  stuckCandidates: Array<{
+    id: string;
+    monitor_id: string;
+    name: string;
+    detected_at: number;
+    verify_after: number;
+    verify_attempts: number;
+  }>;
+  failedEvents: Array<{
+    id: string;
+    monitor_id: string;
+    name: string;
+    type: string;
+    attempts: number;
+    created_at: number;
+  }>;
+  activeReports: Array<{
+    id: string;
+    title: string;
+    client_label: string | null;
+    user_id: string;
+    expires_at: number;
+    view_count: number;
+    created_at: number;
+  }>;
+  maintenance: Array<{
+    action: string;
+    actor_type: string;
+    target_id: string | null;
+    metadata: string | null;
+    created_at: number;
+  }>;
+}
+
+function formatAdminTime(ms: number | null): string {
+  if (!ms) return '—';
+  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+async function loadDiagnostics(c: Context<AppEnv>): Promise<AdminDiagnostics> {
+  const now = Date.now();
+  const [monitors, candidates, events, reports, maintenance] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT m.id, m.name, m.health_status, m.health_reason, m.next_check_at, m.last_checked_at,
+              u.github_login
+         FROM monitors m
+         LEFT JOIN users u ON u.id = m.user_id
+        WHERE m.health_status = 'degraded'
+           OR (m.active = 1 AND m.next_check_at IS NOT NULL
+               AND m.next_check_at + (m.interval_minutes * 60000) + 300000 < ?)
+        ORDER BY m.updated_at DESC
+        LIMIT 50`,
+    )
+      .bind(now)
+      .all<AdminDiagnostics['attentionMonitors'][number]>(),
+    c.env.DB.prepare(
+      `SELECT c.id, c.monitor_id, m.name, c.detected_at, c.verify_after, c.verify_attempts
+         FROM change_candidates c
+         JOIN monitors m ON m.id = c.monitor_id
+        WHERE c.status = 'pending'
+          AND (c.verify_attempts >= 2 OR c.verify_after < ?)
+        ORDER BY c.detected_at ASC
+        LIMIT 50`,
+    )
+      .bind(now - 3600000)
+      .all<AdminDiagnostics['stuckCandidates'][number]>(),
+    c.env.DB.prepare(
+      `SELECT e.id, e.monitor_id, m.name, e.type, e.attempts, e.created_at
+         FROM events e
+         JOIN monitors m ON m.id = e.monitor_id
+        WHERE e.status = 'failed'
+        ORDER BY e.created_at DESC
+        LIMIT 50`,
+    ).all<AdminDiagnostics['failedEvents'][number]>(),
+    c.env.DB.prepare(
+      `SELECT id, title, client_label, user_id, expires_at, view_count, created_at
+         FROM evidence_reports
+        WHERE revoked_at IS NULL AND expires_at > ?
+        ORDER BY created_at DESC
+        LIMIT 50`,
+    )
+      .bind(now)
+      .all<AdminDiagnostics['activeReports'][number]>(),
+    c.env.DB.prepare(
+      `SELECT action, actor_type, target_id, metadata, created_at
+         FROM audit_logs
+        WHERE action IN ('maintenance.purge', 'account.delete')
+        ORDER BY created_at DESC
+        LIMIT 20`,
+    ).all<AdminDiagnostics['maintenance'][number]>(),
+  ]);
+  return {
+    attentionMonitors: monitors.results,
+    stuckCandidates: candidates.results,
+    failedEvents: events.results,
+    activeReports: reports.results,
+    maintenance: maintenance.results,
+  };
+}
+
+function renderDiagnostics(diagnostics: AdminDiagnostics): string {
+  const monitorRows = diagnostics.attentionMonitors
+    .map(
+      (row) => `<tr>
+        <td><code>${escapeHtml(row.id)}</code></td>
+        <td>${escapeHtml(row.name)}<br><span class="report-meta">${escapeHtml(row.github_login ?? 'deleted user')}</span></td>
+        <td>${escapeHtml(row.health_status)}${row.health_reason ? ` <span class="report-meta">(${escapeHtml(row.health_reason)})</span>` : ''}</td>
+        <td>${formatAdminTime(row.last_checked_at)}</td>
+        <td>${formatAdminTime(row.next_check_at)}</td>
+      </tr>`,
+    )
+    .join('');
+  const candidateRows = diagnostics.stuckCandidates
+    .map(
+      (row) => `<tr>
+        <td><code>${escapeHtml(row.id)}</code></td>
+        <td>${escapeHtml(row.name)} <span class="report-meta">${escapeHtml(row.monitor_id)}</span></td>
+        <td>${row.verify_attempts}</td>
+        <td>${formatAdminTime(row.detected_at)}</td>
+        <td>${formatAdminTime(row.verify_after)}</td>
+      </tr>`,
+    )
+    .join('');
+  const eventRows = diagnostics.failedEvents
+    .map(
+      (row) => `<tr>
+        <td><code>${escapeHtml(row.id)}</code></td>
+        <td>${escapeHtml(row.name)} <span class="report-meta">${escapeHtml(row.monitor_id)}</span></td>
+        <td>${escapeHtml(row.type)}</td>
+        <td>${row.attempts}</td>
+        <td>${formatAdminTime(row.created_at)}</td>
+      </tr>`,
+    )
+    .join('');
+  const reportRows = diagnostics.activeReports
+    .map(
+      (row) => `<tr>
+        <td><code>${escapeHtml(row.id)}</code></td>
+        <td>${escapeHtml(row.title)}${row.client_label ? ` <span class="report-meta">(${escapeHtml(row.client_label)})</span>` : ''}</td>
+        <td><span class="report-meta">${escapeHtml(row.user_id)}</span></td>
+        <td>${row.view_count}</td>
+        <td>${formatAdminTime(row.expires_at)}</td>
+      </tr>`,
+    )
+    .join('');
+  const maintenanceRows = diagnostics.maintenance
+    .map(
+      (row) => `<tr>
+        <td>${escapeHtml(row.action)}</td>
+        <td>${escapeHtml(row.actor_type)}</td>
+        <td>${formatAdminTime(row.created_at)}</td>
+        <td><code>${escapeHtml(row.metadata ?? '{}')}</code></td>
+      </tr>`,
+    )
+    .join('');
+  return `<section class="report-window" aria-labelledby="diagnostics-title">
+      <h2 id="diagnostics-title">Diagnostics</h2>
+      <h3>Degraded or overdue monitors (${diagnostics.attentionMonitors.length})</h3>
+      ${
+        monitorRows
+          ? `<div class="table-wrap"><table class="report-table"><thead><tr><th>Monitor</th><th>Owner</th><th>Health / reason</th><th>Last check</th><th>Next check</th></tr></thead><tbody>${monitorRows}</tbody></table></div>`
+          : '<p class="report-meta">None.</p>'
+      }
+      <h3>Stuck pending candidates (${diagnostics.stuckCandidates.length})</h3>
+      ${
+        candidateRows
+          ? `<div class="table-wrap"><table class="report-table"><thead><tr><th>Candidate</th><th>Monitor</th><th>Verify attempts</th><th>Detected</th><th>Verify after</th></tr></thead><tbody>${candidateRows}</tbody></table></div>`
+          : '<p class="report-meta">None.</p>'
+      }
+      <h3>Failed events (${diagnostics.failedEvents.length})</h3>
+      ${
+        eventRows
+          ? `<div class="table-wrap"><table class="report-table"><thead><tr><th>Event</th><th>Monitor</th><th>Type</th><th>Attempts</th><th>Created</th></tr></thead><tbody>${eventRows}</tbody></table></div>`
+          : '<p class="report-meta">None.</p>'
+      }
+      <h3>Active Evidence Reports (${diagnostics.activeReports.length})</h3>
+      ${
+        reportRows
+          ? `<div class="table-wrap"><table class="report-table"><thead><tr><th>Report</th><th>Title / client</th><th>User</th><th>Views</th><th>Expires</th></tr></thead><tbody>${reportRows}</tbody></table></div>`
+          : '<p class="report-meta">None.</p>'
+      }
+      <h3>Recent purge and deletion logs (${diagnostics.maintenance.length})</h3>
+      ${
+        maintenanceRows
+          ? `<div class="table-wrap"><table class="report-table"><thead><tr><th>Action</th><th>Actor</th><th>When</th><th>Metadata</th></tr></thead><tbody>${maintenanceRows}</tbody></table></div>`
+          : '<p class="report-meta">None.</p>'
+      }
+    </section>`;
+}
+
 async function renderAdminDashboard(
   c: Context<AppEnv>,
   options: { notice?: string; error?: string } = {},
 ): Promise<string> {
-  const rows = await loadOrdersWithCallbacks(c);
+  const [rows, diagnostics] = await Promise.all([loadOrdersWithCallbacks(c), loadDiagnostics(c)]);
   const bodyRows = rows
     .map(({ order, callback }) => {
       const activate =
@@ -169,6 +369,7 @@ async function renderAdminDashboard(
           : '<p class="report-meta">No orders yet.</p>'
       }
     </section>
+    ${renderDiagnostics(diagnostics)}
     <p><a href="/admin">Refresh</a> · <a href="/">AlertLark</a></p>`;
   return layout('Orders', content);
 }

@@ -71,6 +71,13 @@ describe('landing page', () => {
     expect(html).toContain('$49');
     expect(html).toContain('Evidence Reports');
     expect(html).toContain('No credits');
+    expect(html).toContain('Private beta');
+    expect(html).not.toContain('Phase 0 validation');
+    expect(html).toContain('href="/auth/github"');
+    expect(html).toContain('href="/terms"');
+    expect(html).toContain('href="/privacy"');
+    expect(html).toContain('href="/refund-policy"');
+    expect(html).toContain('support@alertlark.com');
 
     for (const name of [
       'email',

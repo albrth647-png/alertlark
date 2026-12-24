@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { resetAdminLoginLimiter } from '../src/modules/admin/auth';
+import { createMonitor } from '../src/modules/monitors/service';
 import type { Env } from '../src/modules/shared/env';
 
 const VALID_TX_HASH = `0x${'12'.repeat(32)}`;
@@ -70,7 +71,15 @@ async function adminCookie(): Promise<string> {
 beforeEach(async () => {
   resetAdminLoginLimiter();
   await env.DB.prepare('DELETE FROM audit_logs').run();
+  await env.DB.prepare('DELETE FROM evidence_reports').run();
   await env.DB.prepare('DELETE FROM orders').run();
+  await env.DB.prepare('DELETE FROM webhook_deliveries').run();
+  await env.DB.prepare('DELETE FROM events').run();
+  await env.DB.prepare('DELETE FROM change_candidates').run();
+  await env.DB.prepare('DELETE FROM monitor_rules').run();
+  await env.DB.prepare('DELETE FROM snapshots').run();
+  await env.DB.prepare('DELETE FROM monitor_daily_stats').run();
+  await env.DB.prepare('DELETE FROM monitors').run();
   await env.DB.prepare('DELETE FROM users').run();
 });
 
@@ -260,5 +269,91 @@ describe('ADMIN-05 order activation UI', () => {
       .bind(orderId, userId)
       .all<{ action: string }>();
     expect(audits.results.map((row) => row.action)).toEqual(['order.activate', 'plan.change']);
+  });
+});
+
+describe('ADMIN-06 diagnostics', () => {
+  it('ADMIN-06 shows degraded/overdue monitors, stuck candidates, failed events, active reports and purge logs', async () => {
+    const { userId } = await seedOrder();
+    const now = Date.now();
+    const create = (name: string, url: string) =>
+      createMonitor(
+        env.DB,
+        userId,
+        'free',
+        {
+          name,
+          url,
+          selector: null,
+          client_label: null,
+          interval_minutes: 360,
+          webhook_url: 'https://hooks.example/alertlark',
+          verify_enabled: 1,
+          verify_delay_seconds: 30,
+        },
+        now,
+      );
+    const degraded = await create('Degraded pricing', 'https://example.com/a');
+    const overdue = await create('Overdue docs', 'https://example.com/b');
+    await env.DB.prepare(
+      "UPDATE monitors SET health_status = 'degraded', health_reason = 'selector_not_found' WHERE id = ?",
+    )
+      .bind(degraded.id)
+      .run();
+    await env.DB.prepare('UPDATE monitors SET next_check_at = ? WHERE id = ?')
+      .bind(now - 30_000_000, overdue.id)
+      .run();
+
+    const candidateId = `cand_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      `INSERT INTO change_candidates (
+         id, monitor_id, candidate_content, candidate_hash, candidate_raw_content,
+         candidate_raw_hash, diff, detected_at, verify_after, status, verify_attempts, created_at
+       ) VALUES (?, ?, 'new', 'hash', 'new', 'rawhash', '+ new', ?, ?, 'pending', 2, ?)`,
+    )
+      .bind(candidateId, degraded.id, now - 7200000, now - 3600000, now - 7200000)
+      .run();
+
+    const eventId = `evt_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      `INSERT INTO events (id, monitor_id, type, status, attempts, created_at)
+       VALUES (?, ?, 'change.detected', 'failed', 3, ?)`,
+    )
+      .bind(eventId, degraded.id, now - 5000)
+      .run();
+
+    const reportId = `rep_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      `INSERT INTO evidence_reports (
+         id, user_id, title, client_label, period_start, period_end, monitor_ids,
+         payload, token_hash, expires_at, created_at, view_count
+       ) VALUES (?, ?, 'Active client report', 'Acme', ?, ?, '[]', '{}', ?, ?, ?, 2)`,
+    )
+      .bind(reportId, userId, now - 1000, now, `tok_${crypto.randomUUID()}`, now + 86400000, now)
+      .run();
+
+    await env.DB.prepare(
+      `INSERT INTO audit_logs (id, actor_user_id, actor_type, action, target_type, target_id, metadata, created_at)
+       VALUES (?, NULL, 'system', 'maintenance.purge', 'system', 'purge', '{"events":4}', ?)`,
+    )
+      .bind(`aud_${crypto.randomUUID()}`, now - 1000)
+      .run();
+
+    const cookie = await adminCookie();
+    const page = await app.request(
+      'https://alertlark.test/admin',
+      { headers: { cookie } },
+      makeEnv(),
+    );
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('Diagnostics');
+    expect(html).toContain('Degraded pricing');
+    expect(html).toContain('selector_not_found');
+    expect(html).toContain('Overdue docs');
+    expect(html).toContain(candidateId);
+    expect(html).toContain(eventId);
+    expect(html).toContain('Active client report');
+    expect(html).toContain('maintenance.purge');
   });
 });
