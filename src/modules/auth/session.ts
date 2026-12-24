@@ -111,6 +111,14 @@ export async function getSessionUser(
   return row ?? null;
 }
 
+export async function getRequestUser(
+  c: Context<AppEnv>,
+  now = Date.now(),
+): Promise<SessionUser | null> {
+  const token = readCookie(c.req.header('cookie'), SESSION_COOKIE);
+  return token ? getSessionUser(c.env.DB, token, now) : null;
+}
+
 export function parseBetaAllowlist(value: string | undefined): string[] {
   return (value ?? '')
     .split(',')

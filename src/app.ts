@@ -6,6 +6,7 @@ import { realGitHubClient, type GitHubClient } from './modules/auth/github';
 import { beginGithubAuth, handleGithubCallback, handleLogout } from './modules/auth/routes';
 import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
 import { handleAppPage } from './modules/web/dashboard';
+import { handleCreateMonitor, handleNewMonitorPage } from './modules/web/monitors';
 import { renderLanding } from './modules/web/landing';
 import { renderSampleReport } from './modules/web/sample-report';
 import { handleWaitlist } from './modules/web/waitlist';
@@ -42,6 +43,8 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/auth/github/callback', (c) => handleGithubCallback(c, github));
   app.post('/auth/logout', handleLogout);
   app.get('/app', handleAppPage);
+  app.get('/app/monitors/new', handleNewMonitorPage);
+  app.post('/app/monitors', handleCreateMonitor);
 
   app.post('/waitlist', handleWaitlist);
 
