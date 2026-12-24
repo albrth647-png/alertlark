@@ -15,4 +15,8 @@ export interface Env {
 
 export type AppEnv = {
   Bindings: Env;
+  Variables: {
+    apiUserId?: string;
+    apiKeyId?: string;
+  };
 };

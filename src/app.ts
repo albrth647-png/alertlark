@@ -6,6 +6,18 @@ import { realGitHubClient, type GitHubClient } from './modules/auth/github';
 import { beginGithubAuth, handleGithubCallback, handleLogout } from './modules/auth/routes';
 import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
 import { handleAppPage } from './modules/web/dashboard';
+import { requireApiKey, requireSession } from './modules/api/middleware';
+import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from './modules/api/api-keys';
+import {
+  handleCreateMonitorApi,
+  handleDeleteMonitorApi,
+  handleGetMonitorApi,
+  handleListEventsApi,
+  handleListMonitorsApi,
+  handlePauseMonitorApi,
+  handleResumeMonitorApi,
+  handleUpdateMonitorApi,
+} from './modules/api/monitors';
 import {
   handleCreateMonitor,
   handleDeleteMonitor,
@@ -60,6 +72,19 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/monitors/:id/delete', handleDeleteMonitor);
 
   app.post('/waitlist', handleWaitlist);
+
+  app.get('/api/v1/api-keys', requireSession, handleListApiKeys);
+  app.post('/api/v1/api-keys', requireSession, handleCreateApiKey);
+  app.delete('/api/v1/api-keys/:id', requireSession, handleRevokeApiKey);
+
+  app.get('/api/v1/monitors', requireApiKey, handleListMonitorsApi);
+  app.post('/api/v1/monitors', requireApiKey, handleCreateMonitorApi);
+  app.get('/api/v1/monitors/:id', requireApiKey, handleGetMonitorApi);
+  app.patch('/api/v1/monitors/:id', requireApiKey, handleUpdateMonitorApi);
+  app.post('/api/v1/monitors/:id/pause', requireApiKey, handlePauseMonitorApi);
+  app.post('/api/v1/monitors/:id/resume', requireApiKey, handleResumeMonitorApi);
+  app.delete('/api/v1/monitors/:id', requireApiKey, handleDeleteMonitorApi);
+  app.get('/api/v1/events', requireApiKey, handleListEventsApi);
 
   app.get('/health', async (c) => {
     try {
