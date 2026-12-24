@@ -1,6 +1,10 @@
 # Phases — AlertLark
 
-> **Estado:** documentación actualizada con la investigación de mercado 2026 y las mejoras aprobadas M1–M8. **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`). **Fase 1 completa en local el 2026-12-24** por pedido del fundador: `phase1-auth`, `phase1-monitors`, `phase1-api`, `phase1-checker` y `phase1-webhook-dx` con 94 tests en verde; incluye Webhook DX completo, rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard completo y deploy en CI. Pendiente operativo: migraciones `0002`/`0003` en D1 remota y secrets de deploy (requieren visto bueno). Estado en `phase1/README.md`. Fases 2–5 no iniciadas.
+> **Estado:** documentación actualizada con la investigación de mercado 2026 y las mejoras aprobadas M1–M8. **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`). **Fase 1 completa en local el 2026-12-24** por pedido del fundador: `phase1-auth`, `phase1-monitors`, `phase1-api`, `phase1-checker` y `phase1-webhook-dx` con 94 tests en verde; incluye Webhook DX completo, rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard completo y deploy en CI. Migraciones `0002`/`0003` aplicadas en D1 remota y Worker desplegado. Estado en `phase1/README.md`.
+
+**Fase 2 completa en local desde el 2026-12-24:** Noise Guard, feedback, Evidence Reports, billing manual PayGate.to con callback RSA y admin, purga, páginas legales, `/app/settings`, eliminación de cuenta, auditoría, playbooks y landing actualizada; **181 tests en verde (15 archivos)**. `PAYMENTS_ENABLED` sigue en `false`; pendiente onboarding beta, axe en navegador y secretos operativos. Estado en `phase2/README.md`.
+
+**Fase 3 en local:** endurecimiento SSRF/ReDoS/logs/request-id, inmutabilidad D1 (`0004_phase3_integrity.sql`), diagnóstico admin, pruebas adversariales, latencia/load y CI con backup D1; runbooks en `phase3/`. Pendiente aplicar `0004` en remoto, deploy y prueba real de rollback. Fases 4–5 no iniciadas.
 
 ## Mapa de mejoras aprobadas
 

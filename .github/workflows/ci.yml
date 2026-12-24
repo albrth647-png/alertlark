@@ -3,7 +3,11 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [master]
+  schedule:
+    # Weekly D1 export as a CI artifact (Sundays 03:00 UTC).
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
 
 jobs:
   checks:
@@ -22,9 +26,8 @@ jobs:
       - run: npm run audit:prod
       - run: npx wrangler deploy --dry-run
 
-  deploy:
-    needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  d1-backup:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -34,6 +37,47 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - name: Export D1 backup
+        run: |
+          mkdir -p backups
+          npx wrangler d1 export alertlark-db --remote --output "backups/alertlark-$(date -u +%Y%m%dT%H%M%SZ).sql"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Upload D1 backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-backup-${{ github.run_id }}
+          path: backups/*.sql
+          retention-days: 30
+          if-no-files-found: error
+
+  deploy:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Backup D1 before deploy
+        run: |
+          mkdir -p backups
+          npx wrangler d1 export alertlark-db --remote --output "backups/alertlark-pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).sql"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Upload pre-deploy D1 backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-pre-deploy-${{ github.run_id }}
+          path: backups/*.sql
+          retention-days: 30
+          if-no-files-found: error
       - name: Deploy Worker to Cloudflare
         run: npx wrangler deploy
         env:
