@@ -58,7 +58,7 @@ Revisión de código contra `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprin
 6. **API REST v1 (FR-5/FR-7):** endpoints de test, replay (por monitor y por evento), rotación, entregas y rebaseline.
 7. **CI/CD:** `.github/workflows/ci.yml` añade job `deploy` a Cloudflare en push a `main` (requiere secrets `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`) con smoke test de `/health`.
 
-Pendiente operativo: aplicar `0002` y `0003` en D1 remota y configurar los secrets de deploy (requieren visto bueno). No hay pantalla `/app/settings` para gestionar API keys; los endpoints con sesión sí existen.
+Operativo completado el 2026-12-24: `0002` y `0003` aplicadas en D1 remota y Worker desplegado en https://alertlark.relvidra.workers.dev (health OK). Pendiente solo los secrets de GitHub Actions (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) si se usa el job `deploy` del CI. No hay pantalla `/app/settings` para gestionar API keys; los endpoints con sesión sí existen.
 
 ## Correcciones aplicadas el 2026-12-24
 
@@ -72,7 +72,7 @@ Pendiente operativo: aplicar `0002` y `0003` en D1 remota y configurar los secre
 
 - No se probó un login real con GitHub OAuth (no hay app OAuth ni credenciales reales); el flujo se probó con cliente fake.
 - No se hizo browser walk del dashboard ni de `/app/monitors/new`.
-- No se desplegó ni se aplicaron migraciones en D1 remota (requiere aprobación).
+- Se desplegó y se aplicaron migraciones `0002`/`0003` en D1 remota el 2026-12-24 (health OK).
 - El cliente HTTP real de GitHub en `src/modules/auth/github.ts` no se llamó contra GitHub.
 
 ## Próximo paso
