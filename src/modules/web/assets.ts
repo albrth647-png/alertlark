@@ -240,6 +240,48 @@ code {
   border-color: var(--color-muted-foreground);
 }
 
+.btn-danger {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+.btn-danger:hover {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: #f87171;
+}
+
+.report-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.report-facts dt {
+  color: var(--color-muted-foreground);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.report-facts dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+
+.legal-page {
+  max-width: 860px;
+}
+
+.legal-page section {
+  margin: 22px 0;
+}
+
+.legal-page ul {
+  padding-left: 20px;
+}
+
 .btn-sm {
   min-height: 38px;
   padding: 7px 14px;

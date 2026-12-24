@@ -5,7 +5,31 @@ import { createMonitor } from '../src/modules/monitors/service';
 import { sha256Hex } from '../src/modules/auth/tokens';
 import { SESSION_COOKIE } from '../src/modules/auth/session';
 import { expirePlans, purgeExpiredData } from '../src/modules/billing/service';
+import type { Fetcher } from '../src/modules/checker/fetch';
 import type { Env } from '../src/modules/shared/env';
+import {
+  signPayGateUrl,
+  TEST_PAYGATE_PUBLIC_KEY_PEM,
+  TEST_PAYGATE_WALLET,
+} from './paygate-fixtures';
+
+let paygateCallCount = 0;
+const paygateCalls: string[] = [];
+const paygateFetcher: Fetcher = async (url) => {
+  paygateCalls.push(url);
+  paygateCallCount += 1;
+  const addressByte = (paygateCallCount + 1).toString(16).padStart(2, '0').slice(-2);
+  const polygonByte = (paygateCallCount + 64).toString(16).padStart(2, '0').slice(-2);
+  return new Response(
+    JSON.stringify({
+      address_in: `0x${addressByte.repeat(20)}`,
+      polygon_address_in: `0x${polygonByte.repeat(20)}`,
+      callback_url: new URL(url).searchParams.get('callback'),
+      ipn_token: 'test-ipn-token',
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+};
 
 function makeEnv(overrides: Partial<Env> = {}): Env {
   return {
@@ -16,9 +40,16 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     BETA_MODE: 'false',
     ADMIN_TOKEN: 'admin-secret',
     PAYMENTS_ENABLED: 'true',
+    PAYGATE_API_ENDPOINT: 'https://api.paygate.test',
+    PAYGATE_CHECKOUT_DOMAIN: 'https://checkout.paygate.test',
+    PAYGATE_WALLET_ADDRESS: TEST_PAYGATE_WALLET,
+    PAYGATE_PUBLIC_KEY: TEST_PAYGATE_PUBLIC_KEY_PEM,
     ...overrides,
   };
 }
+
+const VALID_TX_HASH = `0x${'ab'.repeat(32)}`;
+const SECOND_TX_HASH = `0x${'cd'.repeat(32)}`;
 
 interface SeededUser {
   userId: string;
@@ -62,7 +93,7 @@ async function seedUser(plan = 'starter'): Promise<SeededUser> {
   return { userId, cookie: `${SESSION_COOKIE}=${token}`, apiKey: keyBody.data.key, plan };
 }
 
-const app = createApp();
+const app = createApp({ paygateFetcher });
 
 beforeEach(async () => {
   await env.DB.prepare('DELETE FROM audit_logs').run();
@@ -120,14 +151,38 @@ describe('BILL-02 and BILL-03 create order', () => {
     );
     expect(response.status).toBe(303);
     const row = await env.DB.prepare(
-      'SELECT status, plan, amount_usd_cents, checkout_url FROM orders WHERE user_id = ?',
+      'SELECT id, status, plan, amount_usd_cents, checkout_url, provider_order_id FROM orders WHERE user_id = ?',
     )
       .bind(user.userId)
-      .first<{ status: string; plan: string; amount_usd_cents: number; checkout_url: string }>();
+      .first<{
+        id: string;
+        status: string;
+        plan: string;
+        amount_usd_cents: number;
+        checkout_url: string;
+        provider_order_id: string | null;
+      }>();
     expect(row?.status).toBe('pending');
     expect(row?.plan).toBe('starter');
     expect(row?.amount_usd_cents).toBe(1900);
-    expect(row?.checkout_url).toContain('/checkout/');
+    expect(row?.provider_order_id).toMatch(/^0x[a-f0-9]{40}$/);
+    const checkout = new URL(row!.checkout_url!);
+    expect(checkout.origin).toBe('https://checkout.paygate.test');
+    expect(checkout.pathname).toBe('/pay.php');
+    expect(checkout.searchParams.get('address')).toMatch(/^0x[a-f0-9]{40}$/);
+    expect(checkout.searchParams.get('amount')).toBe('19.00');
+    expect(checkout.searchParams.get('currency')).toBe('USD');
+    expect(checkout.searchParams.get('domain')).toBe('checkout.paygate.test');
+    expect(checkout.searchParams.get('email')).toContain('@example.com');
+
+    const walletCall = new URL(paygateCalls.at(-1)!);
+    expect(`${walletCall.origin}${walletCall.pathname}`).toBe(
+      'https://api.paygate.test/control/wallet.php',
+    );
+    expect(walletCall.searchParams.get('address')).toBe(TEST_PAYGATE_WALLET);
+    expect(walletCall.searchParams.get('callback')).toBe(
+      `https://alertlark.test/billing/paygate/callback?order_id=${encodeURIComponent(row!.id)}`,
+    );
   });
 
   it('BILL-03 billing page shows checkout link', async () => {
@@ -171,7 +226,7 @@ describe('BILL-04 and BILL-05 activation', () => {
       {
         method: 'POST',
         headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
-        body: JSON.stringify({ tx_hash: '0xabc' }),
+        body: JSON.stringify({ tx_hash: VALID_TX_HASH }),
       },
       makeEnv(),
     );
@@ -202,7 +257,7 @@ describe('BILL-04 and BILL-05 activation', () => {
       {
         method: 'POST',
         headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
-        body: JSON.stringify({ tx_hash: '0xabc' }),
+        body: JSON.stringify({ tx_hash: VALID_TX_HASH }),
       },
       makeEnv(),
     );
@@ -211,11 +266,141 @@ describe('BILL-04 and BILL-05 activation', () => {
       {
         method: 'POST',
         headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
-        body: JSON.stringify({ tx_hash: '0xdef' }),
+        body: JSON.stringify({ tx_hash: SECOND_TX_HASH }),
       },
       makeEnv(),
     );
     expect(second.status).toBe(409);
+  });
+});
+
+describe('BILL-11 and BILL-12 PayGate callback verification', () => {
+  async function createProOrder(
+    user: SeededUser,
+  ): Promise<{ id: string; provider_order_id: string }> {
+    await app.request(
+      'https://alertlark.test/app/billing',
+      {
+        method: 'POST',
+        headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'plan=pro',
+      },
+      makeEnv(),
+    );
+    const order = await env.DB.prepare('SELECT id, provider_order_id FROM orders WHERE user_id = ?')
+      .bind(user.userId)
+      .first<{ id: string; provider_order_id: string }>();
+    expect(order).not.toBeNull();
+    return order!;
+  }
+
+  function callbackUrl(order: { id: string; provider_order_id: string }): string {
+    const query = new URLSearchParams({
+      order_id: order.id,
+      value_coin: '49.00',
+      coin: 'usdc',
+      txid_in: VALID_TX_HASH,
+      txid_out: SECOND_TX_HASH,
+      address_in: order.provider_order_id,
+      value_forwarded_coin: '48.50',
+    });
+    return `https://alertlark.test/billing/paygate/callback?${query.toString()}`;
+  }
+
+  it('BILL-11 marks callback_received only with a valid RSA signature and never activates', async () => {
+    const user = await seedUser('free');
+    const order = await createProOrder(user);
+    const url = callbackUrl(order);
+    const signature = await signPayGateUrl(url);
+    const response = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v1' } },
+      makeEnv(),
+    );
+    expect(response.status).toBe(200);
+    const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ status: string }>();
+    expect(row?.status).toBe('callback_received');
+    const userRow = await env.DB.prepare('SELECT plan FROM users WHERE id = ?')
+      .bind(user.userId)
+      .first<{ plan: string }>();
+    expect(userRow?.plan).toBe('free');
+    const audit = await env.DB.prepare(
+      "SELECT action FROM audit_logs WHERE target_id = ? AND action = 'order.callback_received'",
+    )
+      .bind(order.id)
+      .first<{ action: string }>();
+    expect(audit?.action).toBe('order.callback_received');
+  });
+
+  it('BILL-12 rejects invalid signatures, missing key ids and mismatched addresses', async () => {
+    const user = await seedUser('free');
+    const order = await createProOrder(user);
+    const url = callbackUrl(order);
+    const signature = await signPayGateUrl(url);
+
+    const badSignature = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': 'AAAA', 'x-paygate-key-id': 'v1' } },
+      makeEnv(),
+    );
+    expect(badSignature.status).toBe(403);
+
+    const badKeyId = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v2' } },
+      makeEnv(),
+    );
+    expect(badKeyId.status).toBe(403);
+
+    const tamperedUrl = `${url}&extra=tampered`;
+    const tampered = await app.request(
+      tamperedUrl,
+      { headers: { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v1' } },
+      makeEnv(),
+    );
+    expect(tampered.status).toBe(403);
+
+    const mismatchUrl = callbackUrl({
+      id: order.id,
+      provider_order_id: `0x${'99'.repeat(20)}`,
+    });
+    const mismatchSignature = await signPayGateUrl(mismatchUrl);
+    const mismatch = await app.request(
+      mismatchUrl,
+      { headers: { 'x-paygate-signature': mismatchSignature, 'x-paygate-key-id': 'v1' } },
+      makeEnv(),
+    );
+    expect(mismatch.status).toBe(400);
+
+    const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ status: string }>();
+    expect(row?.status).toBe('pending');
+    const userRow = await env.DB.prepare('SELECT plan FROM users WHERE id = ?')
+      .bind(user.userId)
+      .first<{ plan: string }>();
+    expect(userRow?.plan).toBe('free');
+  });
+
+  it('BILL-13 rejects invalid transaction hashes during activation', async () => {
+    const user = await seedUser('free');
+    const order = await createProOrder(user);
+    const response = await app.request(
+      `https://alertlark.test/api/v1/admin/orders/${order.id}/activate`,
+      {
+        method: 'POST',
+        headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
+        body: JSON.stringify({ tx_hash: '0xabc' }),
+      },
+      makeEnv(),
+    );
+    expect(response.status).toBe(400);
+    const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ status: string }>();
+    expect(row?.status).toBe('pending');
   });
 });
 

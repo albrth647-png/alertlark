@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { AppEnv } from '../shared/env';
 import { escapeHtml } from '../shared/html';
+import { writeAuditLog } from '../shared/audit';
 import { log } from '../shared/log';
 import { realGitHubClient, type GitHubClient, type GitHubIdentity } from './github';
 import {
@@ -241,6 +242,16 @@ export async function handleGithubCallback(
     });
     return respondWithPage(c, 500, 'Something went wrong', 'Could not start your session.');
   }
+
+  await writeAuditLog(c.env.DB, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'auth.login',
+    targetType: 'user',
+    targetId: userId,
+    metadata: { provider: 'github' },
+    now,
+  });
 
   log('info', 'auth.login', { user_id: userId });
   return c.redirect('/app', 302);

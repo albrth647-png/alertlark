@@ -1,4 +1,5 @@
 import { DomainError } from '../shared/errors';
+import { writeAuditLog } from '../shared/audit';
 import { getPlanLimits, type PlanId } from '../shared/plans';
 import { getUserPlan } from '../auth/api-keys';
 
@@ -19,6 +20,15 @@ export interface OrderRow {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_DURATION_MS = 30 * DAY_MS;
+const TX_HASH_PATTERN = /^0x[a-fA-F0-9]{64}$/;
+
+export function newOrderId(): string {
+  return `ord_${crypto.randomUUID()}`;
+}
+
+export function isValidTxHash(value: string): boolean {
+  return TX_HASH_PATTERN.test(value);
+}
 
 export function paymentsEnabled(envValue: string | undefined): boolean {
   return envValue === 'true';
@@ -54,19 +64,28 @@ export async function createOrder(
   plan: string,
   checkoutUrl: string | null,
   now = Date.now(),
+  options: { id?: string; providerOrderId?: string | null } = {},
 ): Promise<OrderRow> {
   if (plan !== 'starter' && plan !== 'pro') {
     throw new DomainError(400, 'invalid_plan', 'Only Starter or Pro can be purchased.');
   }
   const limits = getPlanLimits(plan as PlanId);
-  const id = `ord_${crypto.randomUUID()}`;
+  const id = options.id ?? newOrderId();
   await db
     .prepare(
       `INSERT INTO orders (
-         id, user_id, plan, amount_usd_cents, provider, checkout_url, status, created_at
-       ) VALUES (?, ?, ?, ?, 'paygate.to', ?, 'pending', ?)`,
+         id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, created_at
+       ) VALUES (?, ?, ?, ?, 'paygate.to', ?, ?, 'pending', ?)`,
     )
-    .bind(id, userId, plan, limits.priceUsd * 100, checkoutUrl, now)
+    .bind(
+      id,
+      userId,
+      plan,
+      limits.priceUsd * 100,
+      options.providerOrderId ?? null,
+      checkoutUrl,
+      now,
+    )
     .run();
 
   const created = await db
@@ -76,7 +95,109 @@ export async function createOrder(
     .bind(id)
     .first<OrderRow>();
   if (!created) throw new Error('Order was not stored');
+  await writeAuditLog(db, {
+    actorType: 'user',
+    actorUserId: userId,
+    action: 'order.create',
+    targetType: 'order',
+    targetId: id,
+    metadata: {
+      plan,
+      amount_usd_cents: limits.priceUsd * 100,
+      provider_order_id: options.providerOrderId ?? null,
+    },
+    now,
+  });
   return created;
+}
+
+export interface PayGateCallbackSummary {
+  valueCoin: string | null;
+  coin: string | null;
+  txidIn: string | null;
+  txidOut: string | null;
+  addressIn: string | null;
+}
+
+function compactCallbackField(value: string | null | undefined, max = 200): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.slice(0, max);
+}
+
+export async function markOrderCallbackReceived(
+  db: D1Database,
+  orderId: string,
+  callback: PayGateCallbackSummary,
+  now = Date.now(),
+): Promise<{ order: OrderRow | null; transitioned: boolean }> {
+  const order = await db
+    .prepare(
+      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
+    )
+    .bind(orderId)
+    .first<OrderRow>();
+  if (!order) return { order: null, transitioned: false };
+
+  const callbackAddress = compactCallbackField(callback.addressIn, 100);
+  if (
+    order.provider_order_id &&
+    callbackAddress &&
+    order.provider_order_id.toLowerCase() !== callbackAddress.toLowerCase()
+  ) {
+    throw new DomainError(
+      400,
+      'address_mismatch',
+      'The callback address does not match this order.',
+    );
+  }
+
+  if (order.status !== 'pending') {
+    return { order, transitioned: false };
+  }
+
+  const result = await db
+    .prepare("UPDATE orders SET status = 'callback_received' WHERE id = ? AND status = 'pending'")
+    .bind(orderId)
+    .run();
+  if ((result.meta?.changes ?? 0) === 0) {
+    const current = await db
+      .prepare(
+        'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
+      )
+      .bind(orderId)
+      .first<OrderRow>();
+    return { order: current, transitioned: false };
+  }
+
+  await writeAuditLog(db, {
+    actorType: 'system',
+    actorUserId: null,
+    action: 'order.callback_received',
+    targetType: 'order',
+    targetId: order.id,
+    metadata: {
+      user_id: order.user_id,
+      plan: order.plan,
+      amount_usd_cents: order.amount_usd_cents,
+      value_coin: compactCallbackField(callback.valueCoin, 40),
+      coin: compactCallbackField(callback.coin, 40),
+      txid_in: compactCallbackField(callback.txidIn, 100),
+      txid_out: compactCallbackField(callback.txidOut, 100),
+      address_in: compactCallbackField(callback.addressIn, 100),
+      provider_order_id: order.provider_order_id,
+    },
+    now,
+  });
+
+  const updated = await db
+    .prepare(
+      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
+    )
+    .bind(orderId)
+    .first<OrderRow>();
+  return { order: updated ?? { ...order, status: 'callback_received' }, transitioned: true };
 }
 
 export async function activateOrder(
@@ -85,9 +206,16 @@ export async function activateOrder(
   txHash: string,
   now = Date.now(),
 ): Promise<OrderRow> {
-  const trimmed = (txHash ?? '').trim();
+  const trimmed = (txHash ?? '').trim().toLowerCase();
   if (trimmed.length === 0) {
     throw new DomainError(400, 'invalid_tx_hash', 'A transaction hash is required.');
+  }
+  if (!TX_HASH_PATTERN.test(trimmed)) {
+    throw new DomainError(
+      400,
+      'invalid_tx_hash',
+      'A Polygon transaction hash must be 0x followed by 64 hexadecimal characters.',
+    );
   }
 
   const order = await db
@@ -106,31 +234,71 @@ export async function activateOrder(
     throw new DomainError(409, 'invalid_status', 'Order cannot be activated.');
   }
 
+  const user = await db
+    .prepare('SELECT plan FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(order.user_id)
+    .first<{ plan: string }>();
+  if (!user) {
+    throw new DomainError(409, 'account_deleted', 'The account for this order is not active.');
+  }
+
   const expiresAt = now + PLAN_DURATION_MS;
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare(
         "UPDATE orders SET status = 'paid', tx_hash = ?, paid_at = ?, expires_at = ? WHERE id = ? AND status IN ('pending','callback_received')",
       )
       .bind(trimmed, now, expiresAt, orderId),
     db
-      .prepare('UPDATE users SET plan = ?, plan_expires_at = ?, updated_at = ? WHERE id = ?')
-      .bind(order.plan, expiresAt, now, order.user_id),
+      .prepare(
+        `UPDATE users
+            SET plan = ?, plan_expires_at = ?, updated_at = ?
+          WHERE id = ? AND deleted_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM orders WHERE id = ? AND status = 'paid' AND paid_at = ? AND tx_hash = ?
+            )`,
+      )
+      .bind(order.plan, expiresAt, now, order.user_id, orderId, now, trimmed),
   ]);
+  if ((results[0]?.meta?.changes ?? 0) === 0) {
+    const current = await db
+      .prepare('SELECT status FROM orders WHERE id = ?')
+      .bind(orderId)
+      .first<{ status: string }>();
+    if (current?.status === 'paid') {
+      throw new DomainError(409, 'already_paid', 'Order is already paid.');
+    }
+    throw new DomainError(409, 'invalid_status', 'Order cannot be activated.');
+  }
 
-  await db
-    .prepare(
-      `INSERT INTO audit_logs (id, actor_user_id, actor_type, action, target_type, target_id, metadata, created_at)
-       VALUES (?, ?, 'admin', 'order.activate', 'order', ?, ?, ?)`,
-    )
-    .bind(
-      `aud_${crypto.randomUUID()}`,
-      null,
-      orderId,
-      JSON.stringify({ user_id: order.user_id, plan: order.plan, tx_hash: trimmed }),
-      now,
-    )
-    .run();
+  await writeAuditLog(db, {
+    actorType: 'admin',
+    actorUserId: null,
+    action: 'order.activate',
+    targetType: 'order',
+    targetId: orderId,
+    metadata: {
+      user_id: order.user_id,
+      plan: order.plan,
+      amount_usd_cents: order.amount_usd_cents,
+      tx_hash: trimmed,
+    },
+    now,
+  });
+  await writeAuditLog(db, {
+    actorType: 'admin',
+    actorUserId: null,
+    action: 'plan.change',
+    targetType: 'user',
+    targetId: order.user_id,
+    metadata: {
+      previous_plan: user.plan,
+      plan: order.plan,
+      expires_at: expiresAt,
+      order_id: orderId,
+    },
+    now,
+  });
 
   const updated = await db
     .prepare(
@@ -182,6 +350,21 @@ export async function expirePlans(
       .bind(now, user.id, now)
       .run();
     revokedReports += revoked.meta?.changes ?? 0;
+
+    await writeAuditLog(db, {
+      actorType: 'system',
+      actorUserId: null,
+      action: 'plan.expire',
+      targetType: 'user',
+      targetId: user.id,
+      metadata: {
+        previous_plan: user.plan,
+        plan: 'free',
+        paused_monitors: toPause.length,
+        revoked_reports: revoked.meta?.changes ?? 0,
+      },
+      now,
+    });
   }
 
   return { expiredUsers: rows.results.length, pausedMonitors, revokedReports };

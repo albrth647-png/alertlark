@@ -16,6 +16,7 @@ import {
 } from '../monitors/service';
 import { rebaselineMonitor } from '../checker';
 import { createRule, deleteRule, listRules } from '../monitors/rules';
+import { findPlaybook } from './playbooks';
 import { feedbackCountsForMonitor, setEventFeedback } from '../notifier/feedback';
 import type { Fetcher } from '../checker/fetch';
 import {
@@ -57,6 +58,25 @@ async function parseFormBody(c: Context<AppEnv>): Promise<Record<string, string>
   return data;
 }
 
+async function parseCreateFormBody(
+  c: Context<AppEnv>,
+): Promise<{ form: Record<string, string>; rules: string[] } | null> {
+  const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+  if (!contentType.includes('application/x-www-form-urlencoded')) return null;
+  const raw = await c.req.text();
+  if (raw.length > MAX_FORM_BYTES) return null;
+  const params = new URLSearchParams(raw);
+  const data: Record<string, string> = {};
+  for (const [key, value] of params) {
+    if (!(key in data)) data[key] = value;
+  }
+  const rules = params
+    .getAll('rule')
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
+  return { form: data, rules };
+}
+
 export function renderMonitorForm(options: {
   action: string;
   submitLabel: string;
@@ -71,8 +91,25 @@ export function renderMonitorForm(options: {
     verify_enabled: number;
     verify_delay_seconds: number;
   };
+  suggestedRules?: string[];
 }): string {
   const { values } = options;
+  const suggestedRules = options.suggestedRules ?? [];
+  const rulesFieldset =
+    suggestedRules.length > 0
+      ? `<fieldset class="form-field">
+      <legend>Suggested Noise Guard rules (optional)</legend>
+      <p class="form-hint">Literal line-contains rules applied before hashing. Only the rules you check are created.</p>
+      ${suggestedRules
+        .map(
+          (rule, index) => `<label class="checkbox-field" for="monitor-rule-${index}">
+        <input id="monitor-rule-${index}" type="checkbox" name="rule" value="${escapeHtml(rule)}" checked />
+        <span>Ignore lines containing <code>${escapeHtml(rule)}</code></span>
+      </label>`,
+        )
+        .join('\n      ')}
+    </fieldset>`
+      : '';
   return `<form method="post" action="${escapeHtml(options.action)}" class="waitlist-form">
     <div class="form-field">
       <label for="monitor-name">Name <span aria-hidden="true">*</span></label>
@@ -113,6 +150,7 @@ export function renderMonitorForm(options: {
         <option value="0"${values.verify_enabled === 0 ? ' selected' : ''}>Disabled</option>
       </select>
     </div>
+    ${rulesFieldset}
     <button class="btn btn-primary" type="submit">${escapeHtml(options.submitLabel)}</button>
   </form>`;
 }
@@ -121,6 +159,37 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
   const limits = planLimitsForPlan(user.plan);
+  const playbook = findPlaybook(c.req.query('playbook'));
+  const values = playbook
+    ? {
+        name: playbook.suggestedName,
+        client_label: '',
+        url: '',
+        selector: playbook.suggestedSelector,
+        interval_minutes: Math.max(playbook.recommendedIntervalMinutes, limits.minIntervalMinutes),
+        webhook_url: '',
+        verify_enabled: playbook.verifyEnabled,
+        verify_delay_seconds: playbook.verifyDelaySeconds,
+      }
+    : {
+        name: '',
+        client_label: '',
+        url: '',
+        selector: '',
+        interval_minutes: limits.minIntervalMinutes,
+        webhook_url: '',
+        verify_enabled: 1,
+        verify_delay_seconds: 60,
+      };
+  const playbookSection = playbook
+    ? `<section class="report-window" aria-labelledby="playbook-title">
+        <h2 id="playbook-title">${escapeHtml(playbook.title)} playbook</h2>
+        <p>${escapeHtml(playbook.description)} The form below is prefilled and fully editable. Nothing is created until you submit.</p>
+        <h3>Checklist: what to watch</h3>
+        <ul>${playbook.checklist.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+        <p class="form-hint">Suggested rules are listed as checkboxes in the form. Uncheck any you do not want.</p>
+      </section>`
+    : '';
   c.header('Cache-Control', 'no-store');
   return c.html(`<!doctype html>
 <html lang="en">
@@ -136,24 +205,18 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
       <p class="eyebrow">Dashboard</p>
       <h1>New monitor</h1>
       <p class="section-lead">Point AlertLark at a public page. Interval minimum for your plan: ${limits.minIntervalMinutes} minutes.</p>
-      <section class="report-window">
+      ${playbookSection}
+      <section class="report-window" aria-labelledby="monitor-form-title">
+        <h2 id="monitor-form-title">Monitor settings</h2>
         ${renderMonitorForm({
           action: '/app/monitors',
           submitLabel: 'Create monitor',
           minInterval: limits.minIntervalMinutes,
-          values: {
-            name: '',
-            client_label: '',
-            url: '',
-            selector: '',
-            interval_minutes: limits.minIntervalMinutes,
-            webhook_url: '',
-            verify_enabled: 1,
-            verify_delay_seconds: 60,
-          },
+          values,
+          suggestedRules: playbook?.suggestedRules,
         })}
       </section>
-      <p><a href="/app">Back to dashboard</a></p>
+      <p><a href="/app/playbooks">Playbooks</a> · <a href="/app">Back to dashboard</a></p>
     </main>
   </body>
 </html>`);
@@ -163,26 +226,63 @@ export async function handleCreateMonitor(c: Context<AppEnv>): Promise<Response>
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
 
-  const form = await parseFormBody(c);
-  if (!form) {
+  const parsedForm = await parseCreateFormBody(c);
+  if (!parsedForm) {
     return errorPage(c, 415, 'Invalid form', 'Submit the monitor form as form data.', {
       href: '/app/monitors/new',
       label: 'Back to form',
     });
   }
-  const parsed = parseMonitorCreate(form);
+  const parsed = parseMonitorCreate(parsedForm.form);
   if (!parsed.ok) {
     return errorPage(c, 400, 'Monitor not created', parsed.message, {
       href: '/app/monitors/new',
       label: 'Back to form',
     });
   }
+  const rules = Array.from(new Set(parsedForm.rules));
+  if (rules.length > 20) {
+    return errorPage(c, 400, 'Monitor not created', 'At most 20 suggested rules can be created.', {
+      href: '/app/monitors/new',
+      label: 'Back to form',
+    });
+  }
+  if (rules.some((rule) => rule.length > 500)) {
+    return errorPage(
+      c,
+      400,
+      'Monitor not created',
+      'Each suggested rule must be at most 500 characters.',
+      { href: '/app/monitors/new', label: 'Back to form' },
+    );
+  }
 
+  let monitorId: string;
   try {
-    await createMonitor(c.env.DB, user.id, user.plan, parsed.value);
+    const monitor = await createMonitor(c.env.DB, user.id, user.plan, parsed.value);
+    monitorId = monitor.id;
   } catch (error) {
     if (error instanceof DomainError) {
       return errorPage(c, error.status === 403 ? 403 : 400, 'Monitor not created', error.message, {
+        href: '/app/monitors/new',
+        label: 'Back to form',
+      });
+    }
+    throw error;
+  }
+
+  try {
+    for (const rule of rules) {
+      await createRule(c.env.DB, user.id, monitorId, {
+        type: 'ignore_line_contains',
+        pattern: rule,
+        active: 1,
+      });
+    }
+  } catch (error) {
+    await deleteMonitor(c.env.DB, user.id, monitorId);
+    if (error instanceof DomainError) {
+      return errorPage(c, 400, 'Monitor not created', error.message, {
         href: '/app/monitors/new',
         label: 'Back to form',
       });

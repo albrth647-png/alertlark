@@ -1,21 +1,46 @@
 import type { Context } from 'hono';
 import type { AppEnv } from '../shared/env';
+import type { Fetcher } from '../checker/fetch';
 import { DomainError } from '../shared/errors';
 import { escapeHtml } from '../shared/html';
 import { getRequestUser } from '../auth/session';
 import { renderAuthPage } from '../auth/routes';
-import { paymentsEnabled, listOrders, createOrder } from '../billing/service';
+import {
+  createOrder,
+  listOrders,
+  markOrderCallbackReceived,
+  newOrderId,
+  paymentsEnabled,
+} from '../billing/service';
+import { createPayGateCheckout, getPayGateConfig } from '../billing/paygate';
 import { getUserPlan } from '../auth/api-keys';
+import { getPlanLimits, type PlanId } from '../shared/plans';
 import { planLimitsForPlan } from '../monitors/service';
+import { parsePayGatePublicKey, verifyPayGateSignature } from '../billing/paygate';
 
 const MAX_FORM_BYTES = 16 * 1024;
+const DEFAULT_APP_URL = 'https://alertlark.relvidra.workers.dev';
 
-function errorPage(c: Context<AppEnv>, title: string, message: string): Response {
+function errorPage(
+  c: Context<AppEnv>,
+  title: string,
+  message: string,
+  status: 400 | 403 | 422 | 502 | 503 = 400,
+): Response {
   c.header('Cache-Control', 'no-store');
   return c.html(
     renderAuthPage({ title, message, action: { href: '/app/billing', label: 'Back to billing' } }),
-    400,
+    status,
   );
+}
+
+function appOrigin(c: Context<AppEnv>): string {
+  const configured = c.env.APP_URL ?? DEFAULT_APP_URL;
+  try {
+    return new URL(configured).origin;
+  } catch {
+    return new URL(c.req.url).origin;
+  }
 }
 
 async function parseFormBody(c: Context<AppEnv>): Promise<Record<string, string> | null> {
@@ -38,6 +63,7 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
   const orders = await listOrders(c.env.DB, user.id);
   const plan = await getUserPlan(c.env.DB, user.id);
   const limits = planLimitsForPlan(plan);
+  const notice = c.req.query('notice');
   c.header('Cache-Control', 'no-store');
 
   const orderRows = orders
@@ -72,6 +98,11 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
       <h1>Billing</h1>
       <p class="section-lead">Current plan: ${escapeHtml(limits.name)} (${escapeHtml(plan)}).</p>
       ${
+        notice === 'order-created'
+          ? '<p class="sample-banner" role="status">Order created. Open the PayGate checkout link below to pay by card. Your plan is activated after payment is verified on-chain.</p>'
+          : ''
+      }
+      ${
         enabled
           ? ''
           : '<p class="report-meta" role="status">Payments are disabled in this environment. No orders can be created.</p>'
@@ -80,6 +111,7 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
         enabled
           ? `<section class="report-window" aria-labelledby="create-order-title">
               <h2 id="create-order-title">Create order</h2>
+              <p class="report-meta">Checkout is hosted by PayGate.to. AlertLark never receives or stores card details. Plans are activated manually after on-chain verification and last 30 days.</p>
               <form method="post" action="/app/billing" class="stack-form">
                 <label class="field"><span>Plan</span>
                   <select name="plan">
@@ -87,7 +119,7 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
                     <option value="pro">Pro — $49/month</option>
                   </select>
                 </label>
-                <button class="btn btn-primary" type="submit">Create order</button>
+                <button class="btn btn-primary" type="submit">Create order and open checkout</button>
               </form>
             </section>`
           : ''
@@ -100,36 +132,128 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
             : '<p class="report-meta">No orders yet.</p>'
         }
       </section>
-      <p><a href="/app">Back to dashboard</a> · <a href="/app/playbooks">Playbooks</a></p>
+      <p><a href="/app">Back to dashboard</a> · <a href="/app/playbooks">Playbooks</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund-policy">Refund policy</a></p>
     </main>
   </body>
 </html>`);
 }
 
-export async function handleCreateOrder(c: Context<AppEnv>): Promise<Response> {
+export async function handleCreateOrder(
+  c: Context<AppEnv>,
+  paygateFetcher: Fetcher = fetch,
+): Promise<Response> {
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
   if (!paymentsEnabled(c.env.PAYMENTS_ENABLED)) {
     return errorPage(c, 'Payments disabled', 'Payments are disabled in this environment.');
+  }
+  const config = getPayGateConfig(c.env);
+  if (!config) {
+    return errorPage(
+      c,
+      'Payments unavailable',
+      'Payments are not configured in this environment.',
+      503,
+    );
   }
   const form = await parseFormBody(c);
   if (!form) {
     return errorPage(c, 'Invalid form', 'Submit the billing form as form data.');
   }
   const plan = (form.plan ?? '').trim();
-  const checkoutBase = c.env.PAYGATE_API_BASE ?? 'https://paygate.to';
-  const tempId = `ord_pending`;
-  const checkoutUrl = `${checkoutBase.replace(/\/$/, '')}/checkout/${tempId}`;
+  if (plan !== 'starter' && plan !== 'pro') {
+    return errorPage(c, 'Order not created', 'Choose Starter or Pro.');
+  }
+  if (!user.email) {
+    return errorPage(
+      c,
+      'Email required',
+      'A verified email is required before creating a payment order.',
+      422,
+    );
+  }
+  const limits = getPlanLimits(plan as PlanId);
+  const orderId = newOrderId();
+  const callbackUrl = `${appOrigin(c)}/billing/paygate/callback?order_id=${encodeURIComponent(orderId)}`;
+  const now = Date.now();
   try {
-    const order = await createOrder(c.env.DB, user.id, plan, checkoutUrl, Date.now());
-    // Fix checkout URL to include real order id.
-    await c.env.DB.prepare('UPDATE orders SET checkout_url = ? WHERE id = ?')
-      .bind(`${checkoutBase.replace(/\/$/, '')}/checkout/${order.id}`, order.id)
-      .run();
-    return c.redirect('/app/billing', 303);
+    const checkout = await createPayGateCheckout(
+      config,
+      {
+        orderId,
+        amountCents: limits.priceUsd * 100,
+        email: user.email,
+        callbackUrl,
+      },
+      paygateFetcher,
+    );
+    await createOrder(c.env.DB, user.id, plan, checkout.checkoutUrl, now, {
+      id: orderId,
+      providerOrderId: checkout.providerOrderId,
+    });
+    return c.redirect('/app/billing?notice=order-created', 303);
   } catch (error) {
     if (error instanceof DomainError) {
-      return errorPage(c, 'Order not created', error.message);
+      const status =
+        error.status === 502 || error.status === 503
+          ? error.status
+          : error.status === 422
+            ? 422
+            : 400;
+      return errorPage(c, 'Order not created', error.message, status);
+    }
+    throw error;
+  }
+}
+
+export async function handlePayGateCallback(c: Context<AppEnv>): Promise<Response> {
+  c.header('Cache-Control', 'no-store');
+  const config = getPayGateConfig(c.env);
+  if (!config) {
+    return c.text('Forbidden', 403);
+  }
+
+  const rawUrl = c.req.raw.url;
+  const queryIndex = rawUrl.indexOf('?');
+  const rawQuery = queryIndex >= 0 ? rawUrl.slice(queryIndex + 1) : '';
+  const signature = c.req.header('x-paygate-signature') ?? '';
+  const keyId = c.req.header('x-paygate-key-id');
+  const signedUrl = `${appOrigin(c)}/billing/paygate/callback${rawQuery ? `?${rawQuery}` : ''}`;
+  const valid = await verifyPayGateSignature(
+    parsePayGatePublicKey(config.publicKeyPem),
+    signedUrl,
+    signature,
+    keyId,
+  );
+  if (!valid) {
+    return c.text('Forbidden', 403);
+  }
+
+  const orderId = (c.req.query('order_id') ?? '').trim();
+  if (!orderId || orderId.length > 100) {
+    return c.text('Invalid order', 400);
+  }
+
+  try {
+    const result = await markOrderCallbackReceived(
+      c.env.DB,
+      orderId,
+      {
+        valueCoin: c.req.query('value_coin') ?? null,
+        coin: c.req.query('coin') ?? null,
+        txidIn: c.req.query('txid_in') ?? null,
+        txidOut: c.req.query('txid_out') ?? null,
+        addressIn: c.req.query('address_in') ?? null,
+      },
+      Date.now(),
+    );
+    if (!result.order) {
+      return c.text('Order not found', 404);
+    }
+    return c.text('ok', 200);
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return c.text(error.message, error.status === 400 ? 400 : 500);
     }
     throw error;
   }

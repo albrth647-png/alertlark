@@ -1,4 +1,5 @@
 import { DomainError } from '../shared/errors';
+import { writeAuditLog } from '../shared/audit';
 import { validateRulePattern, type RuleType } from '../shared/validation';
 import { getMonitor, type MonitorRow } from './service';
 
@@ -124,6 +125,20 @@ export async function createRule(
     .bind(id)
     .first<RuleRow>();
   if (!created) throw new Error('Rule was not stored');
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'rule.create',
+    targetType: 'monitor_rule',
+    targetId: id,
+    metadata: {
+      monitor_id: monitorId,
+      rule_type: type,
+      active,
+      from_event_id: input.created_from_event_id ?? null,
+    },
+    now,
+  });
   return created;
 }
 
@@ -199,7 +214,22 @@ export async function updateRule(
     .prepare(`SELECT ${RULE_COLUMNS} FROM monitor_rules WHERE id = ?`)
     .bind(ruleId)
     .first<RuleRow>();
-  return updated ?? null;
+  if (!updated) return null;
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'rule.update',
+    targetType: 'monitor_rule',
+    targetId: ruleId,
+    metadata: {
+      monitor_id: monitorId,
+      rule_type: nextType,
+      active: nextActive,
+      changed_fields: Object.keys(patch),
+    },
+    now,
+  });
+  return updated;
 }
 
 export async function deleteRule(
@@ -227,6 +257,16 @@ export async function deleteRule(
     const { recalculateBaseline } = await import('../checker');
     await recalculateBaseline(db, userId, monitorId, now);
   }
+
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'rule.delete',
+    targetType: 'monitor_rule',
+    targetId: ruleId,
+    metadata: { monitor_id: monitorId, was_active: existing.active },
+    now,
+  });
 
   return true;
 }

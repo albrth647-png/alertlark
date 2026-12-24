@@ -1,4 +1,5 @@
 import { DomainError } from '../shared/errors';
+import { writeAuditLog } from '../shared/audit';
 import { sha256Hex } from '../shared/tokens';
 
 export interface ApiKeyRecord {
@@ -30,6 +31,15 @@ export async function createApiKey(
     )
     .bind(id, userId, 'al_live_', keyHash, label, now)
     .run();
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'api_key.create',
+    targetType: 'api_key',
+    targetId: id,
+    metadata: { prefix: 'al_live_', label },
+    now,
+  });
   return {
     id,
     prefix: 'al_live_',
@@ -58,15 +68,24 @@ export async function revokeApiKey(
   now = Date.now(),
 ): Promise<boolean> {
   const existing = await db
-    .prepare('SELECT id, revoked_at FROM api_keys WHERE id = ? AND user_id = ?')
+    .prepare('SELECT id, prefix, label, revoked_at FROM api_keys WHERE id = ? AND user_id = ?')
     .bind(keyId, userId)
-    .first<{ id: string; revoked_at: number | null }>();
+    .first<{ id: string; prefix: string; label: string | null; revoked_at: number | null }>();
   if (!existing) return false;
   if (existing.revoked_at === null) {
     await db
       .prepare('UPDATE api_keys SET revoked_at = ? WHERE id = ? AND user_id = ?')
       .bind(now, keyId, userId)
       .run();
+    await writeAuditLog(db, {
+      actorUserId: userId,
+      actorType: 'user',
+      action: 'api_key.revoke',
+      targetType: 'api_key',
+      targetId: keyId,
+      metadata: { prefix: existing.prefix, label: existing.label },
+      now,
+    });
   }
   return true;
 }

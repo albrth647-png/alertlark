@@ -1,29 +1,102 @@
 import type { Context } from 'hono';
 import type { AppEnv } from '../shared/env';
+import { escapeHtml } from '../shared/html';
 import { getRequestUser } from '../auth/session';
 
-import { escapeHtml } from '../shared/html';
+export interface Playbook {
+  id: string;
+  title: string;
+  description: string;
+  suggestedName: string;
+  recommendedIntervalMinutes: number;
+  suggestedSelector: string;
+  verifyEnabled: 0 | 1;
+  verifyDelaySeconds: number;
+  suggestedRules: string[];
+  checklist: string[];
+}
 
-const PLAYBOOKS = [
+export const PLAYBOOKS: readonly Playbook[] = [
   {
+    id: 'pricing',
+    title: 'Pricing Page',
+    description:
+      'Watch a client or competitor pricing page for price, plan, and packaging changes.',
+    suggestedName: 'Client pricing page',
+    recommendedIntervalMinutes: 60,
+    suggestedSelector: '.pricing',
+    verifyEnabled: 1,
+    verifyDelaySeconds: 60,
+    suggestedRules: ['Billed annually', 'Save up to', 'Per month'],
+    checklist: [
+      'Plan names and included features',
+      'Price amounts and currency',
+      'Trial or money-back terms',
+      'Promotional banners and discounts',
+      'Pricing FAQ answers',
+    ],
+  },
+  {
+    id: 'terms',
+    title: 'Terms/Policy',
+    description:
+      'Track legal and policy pages for changes to terms, privacy, refunds, or data processing.',
+    suggestedName: 'Terms / Policy page',
+    recommendedIntervalMinutes: 360,
+    suggestedSelector: 'main',
+    verifyEnabled: 1,
+    verifyDelaySeconds: 60,
+    suggestedRules: ['Last updated', 'Effective date', 'Print this page'],
+    checklist: [
+      'Effective or last-updated date',
+      'Data collection and sharing language',
+      'Cancellation, refund, or renewal terms',
+      'Arbitration, liability, or governing-law changes',
+      'New subprocessors or third parties',
+    ],
+  },
+  {
+    id: 'client-critical',
     title: 'Client Critical Pages',
-    description: 'Monitor pricing, status, changelog and legal pages for one client.',
-    monitor:
-      'Name: Client pricing\nURL: https://example.com/pricing\nSelector: .pricing\nInterval: 60 minutes',
+    description: 'Monitor the handful of public pages that matter most to a client relationship.',
+    suggestedName: 'Client critical page',
+    recommendedIntervalMinutes: 60,
+    suggestedSelector: 'main',
+    verifyEnabled: 1,
+    verifyDelaySeconds: 60,
+    suggestedRules: ['Cookie banner', 'Newsletter signup', 'Social proof carousel'],
+    checklist: [
+      'Homepage headline, offer, and calls to action',
+      'Service or product descriptions',
+      'Contact details and office locations',
+      'Announcement or status banners',
+      'Unexpected content removal or layout collapse',
+    ],
   },
   {
-    title: 'Competitor Watch',
-    description: 'Track competitor pricing and feature pages with noise rules.',
-    monitor:
-      'Name: Competitor pricing\nURL: https://competitor.example/pricing\nSelector: .price\nInterval: 360 minutes',
-  },
-  {
-    title: 'Docs and Changelog',
-    description: 'Watch documentation and release notes for changes.',
-    monitor:
-      'Name: Product changelog\nURL: https://example.com/changelog\nSelector: main\nInterval: 1440 minutes',
+    id: 'docs',
+    title: 'Docs/Changelog',
+    description: 'Watch documentation and release notes for version, API, and breaking changes.',
+    suggestedName: 'Docs / Changelog',
+    recommendedIntervalMinutes: 360,
+    suggestedSelector: 'main',
+    verifyEnabled: 1,
+    verifyDelaySeconds: 60,
+    suggestedRules: ['Last updated', 'Edit this page', 'Table of contents'],
+    checklist: [
+      'Release notes and version numbers',
+      'API reference and SDK changes',
+      'Deprecation and breaking-change notices',
+      'Code sample updates',
+      'Changelog dates and links',
+    ],
   },
 ];
+
+export function findPlaybook(id: string | undefined): Playbook | null {
+  if (!id) return null;
+  return PLAYBOOKS.find((playbook) => playbook.id === id) ?? null;
+}
 
 export async function handlePlaybooksPage(c: Context<AppEnv>): Promise<Response> {
   const user = await getRequestUser(c);
@@ -32,7 +105,15 @@ export async function handlePlaybooksPage(c: Context<AppEnv>): Promise<Response>
     (playbook) => `<article class="report-window">
       <h2>${escapeHtml(playbook.title)}</h2>
       <p class="section-lead">${escapeHtml(playbook.description)}</p>
-      <pre class="diff-snippet">${escapeHtml(playbook.monitor)}</pre>
+      <dl class="report-facts">
+        <div><dt>Suggested name</dt><dd>${escapeHtml(playbook.suggestedName)}</dd></div>
+        <div><dt>Recommended interval</dt><dd>${playbook.recommendedIntervalMinutes} minutes</dd></div>
+        <div><dt>Suggested selector</dt><dd><code>${escapeHtml(playbook.suggestedSelector)}</code></dd></div>
+        <div><dt>Verification</dt><dd>Enabled · ${playbook.verifyDelaySeconds}s re-check</dd></div>
+      </dl>
+      <h3>What to watch</h3>
+      <ul>${playbook.checklist.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+      <p><a class="btn btn-primary btn-sm" href="/app/monitors/new?playbook=${encodeURIComponent(playbook.id)}">Use this playbook</a></p>
     </article>`,
   ).join('');
   c.header('Cache-Control', 'no-store');
@@ -41,15 +122,30 @@ export async function handlePlaybooksPage(c: Context<AppEnv>): Promise<Response>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#020617" />
     <title>Playbooks — AlertLark</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="/app" aria-label="AlertLark dashboard">
+          <span>AlertLark</span>
+        </a>
+        <nav class="site-nav" aria-label="Dashboard sections">
+          <a href="/app">Dashboard</a>
+          <a href="/app/reports">Reports</a>
+          <a href="/app/billing">Billing</a>
+          <a href="/app/settings">Settings</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Starter playbooks</h1>
-      <p class="section-lead">Copy these monitor templates into the new monitor form.</p>
+      <p class="section-lead">Pick a starter template, then edit the name, URL, selector, interval, verification delay, and optional noise rules before saving. Playbooks never create hidden monitors or rules.</p>
       ${cards}
       <p><a href="/app/monitors/new">New monitor</a> · <a href="/app">Dashboard</a></p>
     </main>

@@ -1,0 +1,224 @@
+import type { Env } from '../shared/env';
+import { DomainError } from '../shared/errors';
+import type { Fetcher } from '../checker/fetch';
+
+export const PAYGATE_TIMEOUT_MS = 10_000;
+const EVM_ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/;
+const SAFE_ADDRESS_IN_PATTERN = /^[A-Za-z0-9%._~+/=-]+$/;
+
+export interface PayGateConfig {
+  apiEndpoint: string;
+  checkoutDomain: string;
+  walletAddress: string;
+  publicKeyPem: string;
+}
+
+export interface PayGateCheckoutRequest {
+  orderId: string;
+  amountCents: number;
+  email: string;
+  callbackUrl: string;
+}
+
+export interface PayGateCheckout {
+  checkoutUrl: string;
+  providerOrderId: string | null;
+}
+
+function normalizeBaseUrl(value: string, label: string): string {
+  let url: URL;
+  try {
+    url = new URL(value.includes('://') ? value : `https://${value}`);
+  } catch {
+    throw new DomainError(503, 'payments_unconfigured', `${label} is not a valid URL.`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new DomainError(503, 'payments_unconfigured', `${label} must use http or https.`);
+  }
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+}
+
+export function parsePayGatePublicKey(value: string | undefined): string {
+  let normalized = (value ?? '').trim();
+  if (
+    (normalized.startsWith('"') && normalized.endsWith('"')) ||
+    (normalized.startsWith("'") && normalized.endsWith("'"))
+  ) {
+    normalized = normalized.slice(1, -1);
+  }
+  return normalized.replace(/\\n/g, '\n').trim();
+}
+
+export function getPayGateConfig(
+  env: Pick<
+    Env,
+    | 'PAYGATE_API_ENDPOINT'
+    | 'PAYGATE_API_BASE'
+    | 'PAYGATE_CHECKOUT_DOMAIN'
+    | 'PAYGATE_WALLET_ADDRESS'
+    | 'PAYGATE_WALLET'
+    | 'PAYGATE_PUBLIC_KEY'
+  >,
+): PayGateConfig | null {
+  const apiEndpointRaw = env.PAYGATE_API_ENDPOINT ?? env.PAYGATE_API_BASE ?? '';
+  const checkoutDomainRaw = env.PAYGATE_CHECKOUT_DOMAIN ?? '';
+  const walletAddress = (env.PAYGATE_WALLET_ADDRESS ?? env.PAYGATE_WALLET ?? '').trim();
+  const publicKeyPem = parsePayGatePublicKey(env.PAYGATE_PUBLIC_KEY);
+  if (!apiEndpointRaw || !checkoutDomainRaw || !walletAddress || !publicKeyPem) return null;
+  if (!EVM_ADDRESS_PATTERN.test(walletAddress)) return null;
+  try {
+    return {
+      apiEndpoint: normalizeBaseUrl(apiEndpointRaw, 'PayGate API endpoint'),
+      checkoutDomain: normalizeBaseUrl(checkoutDomainRaw, 'PayGate checkout domain'),
+      walletAddress,
+      publicKeyPem,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function decodeBase64(value: string): Uint8Array | null {
+  try {
+    const binary = atob(value.replace(/\s+/g, ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function pemToDer(pem: string): Uint8Array | null {
+  const body = pem
+    .replace(/-----BEGIN PUBLIC KEY-----/g, '')
+    .replace(/-----END PUBLIC KEY-----/g, '')
+    .replace(/\s+/g, '');
+  if (body.length === 0) return null;
+  return decodeBase64(body);
+}
+
+export async function verifyPayGateSignature(
+  publicKeyPem: string,
+  signedUrl: string,
+  signatureBase64: string,
+  keyId: string | undefined,
+): Promise<boolean> {
+  if (!keyId || keyId.trim() !== 'v1') return false;
+  if (!signatureBase64 || signatureBase64.length > 4096) return false;
+  const der = pemToDer(publicKeyPem);
+  const signature = decodeBase64(signatureBase64);
+  if (!der || !signature) return false;
+  try {
+    const key = await crypto.subtle.importKey(
+      'spki',
+      der.buffer.slice(der.byteOffset, der.byteOffset + der.byteLength) as ArrayBuffer,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    return await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5',
+      key,
+      signature.buffer.slice(
+        signature.byteOffset,
+        signature.byteOffset + signature.byteLength,
+      ) as ArrayBuffer,
+      new TextEncoder().encode(signedUrl),
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function createPayGateCheckout(
+  config: PayGateConfig,
+  request: PayGateCheckoutRequest,
+  fetcher: Fetcher = fetch,
+): Promise<PayGateCheckout> {
+  if (!Number.isInteger(request.amountCents) || request.amountCents <= 0) {
+    throw new DomainError(400, 'invalid_amount', 'The order amount is not valid.');
+  }
+  const email = request.email.trim();
+  if (email.length === 0) {
+    throw new DomainError(
+      422,
+      'email_required',
+      'A verified email is required before creating a payment order.',
+    );
+  }
+
+  const walletUrl = new URL(`${config.apiEndpoint}/control/wallet.php`);
+  walletUrl.searchParams.set('address', config.walletAddress);
+  walletUrl.searchParams.set('callback', request.callbackUrl);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PAYGATE_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetcher(walletUrl.toString(), {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } catch {
+    throw new DomainError(
+      502,
+      'paygate_unavailable',
+      'Could not reach the payment provider. Please try again.',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    throw new DomainError(
+      502,
+      'paygate_error',
+      'The payment provider could not create a checkout link. Please try again.',
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new DomainError(
+      502,
+      'paygate_error',
+      'The payment provider returned an invalid response.',
+    );
+  }
+  const data =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : {};
+  const addressIn = typeof data.address_in === 'string' ? data.address_in.trim() : '';
+  if (
+    addressIn.length === 0 ||
+    addressIn.length > 4096 ||
+    !SAFE_ADDRESS_IN_PATTERN.test(addressIn)
+  ) {
+    throw new DomainError(
+      502,
+      'paygate_error',
+      'The payment provider returned an invalid checkout address.',
+    );
+  }
+  const polygonAddressIn =
+    typeof data.polygon_address_in === 'string' ? data.polygon_address_in.trim() : '';
+  const providerOrderId = EVM_ADDRESS_PATTERN.test(polygonAddressIn) ? polygonAddressIn : null;
+
+  const checkoutHost = new URL(config.checkoutDomain).host;
+  const amount = (request.amountCents / 100).toFixed(2);
+  const checkoutUrl =
+    `${config.checkoutDomain}/pay.php?address=${addressIn}` +
+    `&amount=${amount}` +
+    `&email=${encodeURIComponent(email)}` +
+    `&currency=USD` +
+    `&domain=${encodeURIComponent(checkoutHost)}`;
+
+  return { checkoutUrl, providerOrderId };
+}

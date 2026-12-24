@@ -1,4 +1,5 @@
 import { DomainError } from '../shared/errors';
+import { writeAuditLog } from '../shared/audit';
 import { getPlanLimits, type PlanId, type PlanLimits } from '../shared/plans';
 import { generateToken } from '../shared/tokens';
 import { validatePublicUrl } from '../shared/url';
@@ -134,6 +135,19 @@ export async function createMonitor(
 
   const created = await getMonitor(db, userId, id);
   if (!created) throw new Error('Monitor was not stored');
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'monitor.create',
+    targetType: 'monitor',
+    targetId: id,
+    metadata: {
+      interval_minutes: input.interval_minutes,
+      verify_enabled: input.verify_enabled,
+      has_selector: Boolean(input.selector),
+    },
+    now,
+  });
   return created;
 }
 
@@ -206,6 +220,18 @@ export async function updateMonitor(
 
   const updated = await getMonitor(db, userId, monitorId);
   if (!updated) throw new Error('Monitor was not updated');
+  const changedFields = (Object.keys(patch) as Array<keyof MonitorUpdateInput>).filter(
+    (key) => patch[key] !== undefined,
+  );
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'monitor.update',
+    targetType: 'monitor',
+    targetId: monitorId,
+    metadata: { changed_fields: changedFields, baseline_reset: resetBaseline },
+    now,
+  });
   return updated;
 }
 
@@ -220,6 +246,15 @@ export async function pauseMonitor(
     .bind(now, monitorId, userId)
     .run();
   if ((result.meta?.changes ?? 0) === 0) return null;
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'monitor.pause',
+    targetType: 'monitor',
+    targetId: monitorId,
+    metadata: {},
+    now,
+  });
   return getMonitor(db, userId, monitorId);
 }
 
@@ -251,6 +286,15 @@ export async function resumeMonitor(
       `Your plan allows ${limits.maxMonitors} active monitors. Pause or delete one first.`,
     );
   }
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'monitor.resume',
+    targetType: 'monitor',
+    targetId: monitorId,
+    metadata: {},
+    now,
+  });
   return getMonitor(db, userId, monitorId);
 }
 
@@ -258,12 +302,23 @@ export async function deleteMonitor(
   db: D1Database,
   userId: string,
   monitorId: string,
+  now = Date.now(),
 ): Promise<boolean> {
   const result = await db
     .prepare('DELETE FROM monitors WHERE id = ? AND user_id = ?')
     .bind(monitorId, userId)
     .run();
-  return (result.meta?.changes ?? 0) > 0;
+  if ((result.meta?.changes ?? 0) === 0) return false;
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'monitor.delete',
+    targetType: 'monitor',
+    targetId: monitorId,
+    metadata: {},
+    now,
+  });
+  return true;
 }
 
 export async function getMonitorWebhookSecrets(

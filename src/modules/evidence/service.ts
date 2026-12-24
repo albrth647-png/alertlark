@@ -1,4 +1,5 @@
 import { DomainError } from '../shared/errors';
+import { writeAuditLog } from '../shared/audit';
 import { sha256Hex, generateToken } from '../shared/tokens';
 import { getPlanLimits, type PlanId } from '../shared/plans';
 import { getUserPlan } from '../auth/api-keys';
@@ -432,6 +433,20 @@ export async function createReport(
     .first<ReportRow>();
   if (!report) throw new Error('Report was not stored');
 
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'report.create',
+    targetType: 'evidence_report',
+    targetId: id,
+    metadata: {
+      plan: resolvedPlan,
+      monitor_count: monitorIds.length,
+      expires_at: expiresAt,
+    },
+    now,
+  });
+
   return { report, token };
 }
 
@@ -480,7 +495,19 @@ export async function revokeReport(
     )
     .bind(now, reportId, userId)
     .run();
-  return (result.meta?.changes ?? 0) > 0;
+  const revoked = (result.meta?.changes ?? 0) > 0;
+  if (revoked) {
+    await writeAuditLog(db, {
+      actorUserId: userId,
+      actorType: 'user',
+      action: 'report.revoke',
+      targetType: 'evidence_report',
+      targetId: reportId,
+      metadata: {},
+      now,
+    });
+  }
+  return revoked;
 }
 
 export async function regenerateReport(
@@ -547,6 +574,17 @@ export async function regenerateReport(
     .bind(newId)
     .first<ReportRow>();
   if (!report) throw new Error('Report was not stored');
+
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    actorType: 'user',
+    action: 'report.regenerate',
+    targetType: 'evidence_report',
+    targetId: newId,
+    metadata: { previous_report_id: reportId, plan: resolvedPlan, expires_at: expiresAt },
+    now,
+  });
+
   return { report, token };
 }
 

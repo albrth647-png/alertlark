@@ -1,5 +1,6 @@
 import { log } from '../shared/log';
 import { generateToken } from '../shared/tokens';
+import { writeAuditLog } from '../shared/audit';
 import { getMonitor, getMonitorWebhookSecrets, type MonitorRow } from '../monitors/service';
 import type { Fetcher } from '../checker/fetch';
 
@@ -209,33 +210,7 @@ async function insertDelivery(
   return id;
 }
 
-export async function writeAuditLog(
-  db: D1Database,
-  input: {
-    actorUserId: string;
-    action: string;
-    targetType: string;
-    targetId: string;
-    metadata?: Record<string, unknown>;
-    now: number;
-  },
-): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO audit_logs (id, actor_user_id, actor_type, action, target_type, target_id, metadata, created_at)
-       VALUES (?, ?, 'user', ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      `aud_${crypto.randomUUID()}`,
-      input.actorUserId,
-      input.action,
-      input.targetType,
-      input.targetId,
-      JSON.stringify(input.metadata ?? {}),
-      input.now,
-    )
-    .run();
-}
+export { writeAuditLog } from '../shared/audit';
 
 export async function deliverEventWebhook(
   db: D1Database,

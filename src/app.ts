@@ -64,13 +64,28 @@ import {
   handleRegenerateReport,
   handlePublicReport,
 } from './modules/web/reports';
-import { handleBillingPage, handleCreateOrder } from './modules/web/billing';
+import { handleBillingPage, handleCreateOrder, handlePayGateCallback } from './modules/web/billing';
 import { handlePlaybooksPage } from './modules/web/playbooks';
-import { handleActivateOrderApi } from './modules/api/billing';
+import { handlePrivacyPage, handleRefundPolicyPage, handleTermsPage } from './modules/web/legal';
+import {
+  handleCreateApiKeyWeb,
+  handleDeleteAccountWeb,
+  handleRevokeApiKeyWeb,
+  handleSettingsPage,
+} from './modules/web/settings';
+import {
+  handleAdminActivateOrder,
+  handleAdminLogin,
+  handleAdminLoginPage,
+  handleAdminLogout,
+  handleAdminPage,
+} from './modules/web/admin';
+import { handleActivateOrderApi, handleListOrdersApi } from './modules/api/billing';
 
 export interface AppDependencies {
   github?: GitHubClient;
   fetcher?: Fetcher;
+  paygateFetcher?: Fetcher;
 }
 
 function sanitizeSource(value: string | undefined): string | undefined {
@@ -82,6 +97,7 @@ function sanitizeSource(value: string | undefined): string | undefined {
 export function createApp(dependencies: AppDependencies = {}) {
   const github = dependencies.github ?? realGitHubClient;
   const webhookFetcher: Fetcher = dependencies.fetcher ?? ((url, init) => fetch(url, init));
+  const paygateFetcher: Fetcher = dependencies.paygateFetcher ?? ((url, init) => fetch(url, init));
   const app = new Hono<AppEnv>();
 
   app.use('*', securityHeaders);
@@ -99,6 +115,9 @@ export function createApp(dependencies: AppDependencies = {}) {
     return c.html(renderSampleReport());
   });
 
+  app.get('/terms', handleTermsPage);
+  app.get('/privacy', handlePrivacyPage);
+  app.get('/refund-policy', handleRefundPolicyPage);
   app.get('/auth/github', beginGithubAuth);
   app.get('/auth/github/callback', (c) => handleGithubCallback(c, github));
   app.post('/auth/logout', handleLogout);
@@ -124,9 +143,20 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/reports/:id/revoke', handleRevokeReport);
   app.post('/app/reports/:id/regenerate', handleRegenerateReport);
   app.get('/app/billing', handleBillingPage);
-  app.post('/app/billing', handleCreateOrder);
+  app.post('/app/billing', (c) => handleCreateOrder(c, paygateFetcher));
   app.get('/app/playbooks', handlePlaybooksPage);
+  app.get('/app/settings', handleSettingsPage);
+  app.post('/app/settings/api-keys', handleCreateApiKeyWeb);
+  app.post('/app/settings/api-keys/:id/revoke', handleRevokeApiKeyWeb);
+  app.post('/app/settings/account/delete', handleDeleteAccountWeb);
   app.get('/r/:token', handlePublicReport);
+  app.get('/billing/paygate/callback', handlePayGateCallback);
+
+  app.get('/admin', handleAdminPage);
+  app.get('/admin/login', handleAdminLoginPage);
+  app.post('/admin/login', handleAdminLogin);
+  app.post('/admin/logout', handleAdminLogout);
+  app.post('/admin/orders/:id/activate', handleAdminActivateOrder);
 
   app.post('/waitlist', handleWaitlist);
 
@@ -163,6 +193,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/api/v1/events/:id/feedback', requireApiKey, handleSetEventFeedbackApi);
   app.delete('/api/v1/monitors/:id', requireApiKey, handleDeleteMonitorApi);
   app.get('/api/v1/events', requireApiKey, handleListEventsApi);
+  app.get('/api/v1/orders', requireApiKey, handleListOrdersApi);
   app.get('/api/v1/reports', requireApiKey, handleListReportsApi);
   app.post('/api/v1/reports', requireApiKey, handleCreateReportApi);
   app.post('/api/v1/reports/:id/revoke', requireApiKey, handleRevokeReportApi);

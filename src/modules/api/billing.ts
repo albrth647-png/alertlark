@@ -3,6 +3,7 @@ import type { AppEnv } from '../shared/env';
 import { DomainError } from '../shared/errors';
 import { jsonError } from '../shared/http';
 import { activateOrder, listOrders } from '../billing/service';
+import { verifyAdminToken } from '../admin/auth';
 
 async function parseJsonBody(c: Context<AppEnv>): Promise<unknown | null> {
   try {
@@ -34,8 +35,12 @@ export async function handleListOrdersApi(c: Context<AppEnv>): Promise<Response>
 }
 
 export async function handleActivateOrderApi(c: Context<AppEnv>): Promise<Response> {
+  if (!c.env.ADMIN_TOKEN) {
+    return jsonError(c, 503, 'admin_unavailable', 'Admin access is not configured.');
+  }
   const adminToken = c.req.header('x-admin-token');
-  if (!adminToken || adminToken !== c.env.ADMIN_TOKEN) {
+  const valid = await verifyAdminToken(adminToken, c.env.ADMIN_TOKEN);
+  if (!valid) {
     return jsonError(c, 401, 'unauthorized', 'Admin token is required.');
   }
   const orderId = c.req.param('id') ?? '';
