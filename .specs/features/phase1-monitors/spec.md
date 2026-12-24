@@ -81,6 +81,9 @@ None - this feature uses no third-party service; it reads and writes D1 only.
 **Run monitors**: `npx vitest run test/monitors.test.ts --reporter=verbose 2>&1`
 **Build**: `npm run typecheck; npm run lint; npm run format:check; npm test`
 
+**Run monitors**: `npx vitest run test/monitors.test.ts --reporter=verbose 2>&1`
+**Build**: `npm run typecheck; npm run lint; npm run format:check; npm test`
+
 ## Differences from the source
 
 No binding source; no differences.
