@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import type { AppEnv } from './env';
+import { log } from './log';
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -14,9 +15,28 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
-  await next();
+function safeLogPath(path: string): string {
+  // Evidence Report tokens are credentials and must never be written to logs.
+  if (path.startsWith('/r/')) return '/r/[redacted]';
+  return path.slice(0, 300);
+}
 
+export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const requestId = crypto.randomUUID();
+  c.set('requestId', requestId);
+  const startedAt = Date.now();
+  await next();
+  const durationMs = Date.now() - startedAt;
+
+  log('info', 'http.request', {
+    request_id: requestId,
+    method: c.req.method,
+    path: safeLogPath(c.req.path),
+    status: c.res.status,
+    duration_ms: durationMs,
+  });
+
+  c.header('X-Request-Id', requestId);
   c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');

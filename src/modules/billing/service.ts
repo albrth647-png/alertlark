@@ -376,6 +376,10 @@ export async function purgeExpiredData(
 ): Promise<{ deletedEvents: number }> {
   const plans: PlanId[] = ['free', 'starter', 'pro'];
   let deletedEvents = 0;
+  let deletedStats = 0;
+  let deletedCandidates = 0;
+  let deletedDeliveries = 0;
+  let deletedSnapshots = 0;
 
   for (const plan of plans) {
     const limits = getPlanLimits(plan);
@@ -402,28 +406,31 @@ export async function purgeExpiredData(
         .run();
       deletedEvents += ev.meta?.changes ?? 0;
 
-      await db
+      const stats = await db
         .prepare(
           `DELETE FROM monitor_daily_stats WHERE monitor_id IN (${placeholders}) AND day_start_at < ?`,
         )
         .bind(...monitorIds, cutoff)
         .run();
+      deletedStats += stats.meta?.changes ?? 0;
 
       // Candidate retention: resolved candidates are purged 7 days after resolved_at.
       const resolvedCutoff = now - 7 * DAY_MS;
-      await db
+      const candidates = await db
         .prepare(
           `DELETE FROM change_candidates WHERE monitor_id IN (${placeholders}) AND status IN ('confirmed','transient','superseded','expired') AND resolved_at IS NOT NULL AND resolved_at < ?`,
         )
         .bind(...monitorIds, resolvedCutoff)
         .run();
+      deletedCandidates += candidates.meta?.changes ?? 0;
 
-      await db
+      const deliveries = await db
         .prepare(
           `DELETE FROM webhook_deliveries WHERE monitor_id IN (${placeholders}) AND attempted_at < ?`,
         )
         .bind(...monitorIds, cutoff)
         .run();
+      deletedDeliveries += deliveries.meta?.changes ?? 0;
 
       // Delete snapshots older than retention, except the active baseline.
       const baselineRows = await db
@@ -441,43 +448,101 @@ export async function purgeExpiredData(
         .all<{ id: string }>();
       for (const snapshot of oldSnapshots.results) {
         if (baselines.has(snapshot.id)) continue;
-        await db.prepare('DELETE FROM snapshots WHERE id = ?').bind(snapshot.id).run();
+        const deleted = await db
+          .prepare('DELETE FROM snapshots WHERE id = ?')
+          .bind(snapshot.id)
+          .run();
+        deletedSnapshots += deleted.meta?.changes ?? 0;
       }
     }
   }
 
   // Evidence reports: revoke+90 or expired+90.
   const reportCutoff = now - 90 * DAY_MS;
-  await db
+  const reports = await db
     .prepare(
       'DELETE FROM evidence_reports WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at < ?)',
     )
     .bind(reportCutoff, reportCutoff)
     .run();
+  const deletedReports = reports.meta?.changes ?? 0;
 
   // Sessions: 7 days after expiry or revocation.
   const sessionCutoff = now - 7 * DAY_MS;
-  await db
+  const sessions = await db
     .prepare(
       'DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at < ?)',
     )
     .bind(sessionCutoff, sessionCutoff)
     .run();
+  const deletedSessions = sessions.meta?.changes ?? 0;
 
   // API keys: 30 days after revocation.
   const apiKeyCutoff = now - 30 * DAY_MS;
-  await db
+  const apiKeys = await db
     .prepare('DELETE FROM api_keys WHERE revoked_at IS NOT NULL AND revoked_at < ?')
     .bind(apiKeyCutoff)
     .run();
+  const deletedApiKeys = apiKeys.meta?.changes ?? 0;
 
   // Waitlist: 90 days after capture unless the user asked for earlier deletion.
   const waitlistCutoff = now - 90 * DAY_MS;
-  await db.prepare('DELETE FROM waitlist WHERE created_at < ?').bind(waitlistCutoff).run();
+  const waitlist = await db
+    .prepare('DELETE FROM waitlist WHERE created_at < ?')
+    .bind(waitlistCutoff)
+    .run();
+  const deletedWaitlist = waitlist.meta?.changes ?? 0;
+
+  // Soft-deleted accounts: remove the anonymized user row after 30 days when no
+  // order must be preserved for accounting/legal obligations.
+  const deletedUserRows = await db
+    .prepare(
+      `DELETE FROM users
+        WHERE deleted_at IS NOT NULL
+          AND deleted_at < ?
+          AND NOT EXISTS (SELECT 1 FROM orders WHERE orders.user_id = users.id)`,
+    )
+    .bind(now - 30 * DAY_MS)
+    .run();
+  const deletedUsers = deletedUserRows.meta?.changes ?? 0;
 
   // Audit logs 180 days.
   const auditCutoff = now - 180 * DAY_MS;
   await db.prepare('DELETE FROM audit_logs WHERE created_at < ?').bind(auditCutoff).run();
+
+  const purgedTotal =
+    deletedEvents +
+    deletedStats +
+    deletedCandidates +
+    deletedDeliveries +
+    deletedSnapshots +
+    deletedReports +
+    deletedSessions +
+    deletedApiKeys +
+    deletedWaitlist +
+    deletedUsers;
+  if (purgedTotal > 0) {
+    await writeAuditLog(db, {
+      actorUserId: null,
+      actorType: 'system',
+      action: 'maintenance.purge',
+      targetType: 'system',
+      targetId: 'purge',
+      metadata: {
+        events: deletedEvents,
+        stats: deletedStats,
+        candidates: deletedCandidates,
+        deliveries: deletedDeliveries,
+        snapshots: deletedSnapshots,
+        reports: deletedReports,
+        sessions: deletedSessions,
+        api_keys: deletedApiKeys,
+        waitlist: deletedWaitlist,
+        deleted_users: deletedUsers,
+      },
+      now,
+    });
+  }
 
   return { deletedEvents };
 }

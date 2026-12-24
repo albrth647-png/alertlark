@@ -921,7 +921,8 @@ export async function recalculateBaseline(
 
   const rawContent = baseline?.raw_content ?? monitor.last_raw_hash ?? '';
   const filtered = applyNoiseRules(rawContent, rules.results);
-  const contentHash = await sha256Hex(filtered.text);
+  const fallbackContent = filtered.text.length > 0 ? filtered.text : rawContent;
+  const contentHash = await sha256Hex(fallbackContent);
   const rawHash = await sha256Hex(rawContent);
   const snapshotId = `snap_${crypto.randomUUID()}`;
 
@@ -935,7 +936,7 @@ export async function recalculateBaseline(
     .bind(
       snapshotId,
       monitor.id,
-      filtered.text,
+      fallbackContent,
       contentHash,
       rawContent,
       rawHash,

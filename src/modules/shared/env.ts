@@ -34,5 +34,6 @@ export type AppEnv = {
   Variables: {
     apiUserId?: string;
     apiKeyId?: string;
+    requestId?: string;
   };
 };

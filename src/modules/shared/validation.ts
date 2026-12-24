@@ -71,11 +71,107 @@ export const rulePatternLimits = {
 
 export function isDangerousRegex(pattern: string): boolean {
   // Backreferences can force exponential work in some engines.
-  if (/\\[1-9]/.test(pattern)) return true;
-  // Nested quantifiers such as (a+)+ or (a*)*.
-  if (/\([^)]*[*+{][^)]*\)[*+{]/.test(pattern)) return true;
-  // Adjacent quantifiers such as a++ or a**.
-  if (/[*+?]\s*[*+?]/.test(pattern)) return true;
+  if (/\\[1-9]/.test(pattern) || /\\k</.test(pattern)) return true;
+  // Reject lookbehinds, lookaheads and named groups; keep the supported surface small.
+  if (/\(\?/.test(pattern) && !/\(\?:/.test(pattern)) return true;
+  if (/\(\?<[=!A-Za-z]/.test(pattern)) return true;
+
+  let inClass = false;
+  let prevWasQuantifier = false;
+  let prevWasQuantifiedGroup = false;
+  let wildcardQuantifiers = 0;
+  const stack: Array<{ quantifier: boolean; alternation: boolean }> = [];
+
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index]!;
+    if (char === '\\') {
+      index += 1;
+      prevWasQuantifier = false;
+      prevWasQuantifiedGroup = false;
+      continue;
+    }
+    if (inClass) {
+      if (char === ']') inClass = false;
+      continue;
+    }
+    if (char === '[') {
+      inClass = true;
+      prevWasQuantifier = false;
+      prevWasQuantifiedGroup = false;
+      continue;
+    }
+    if (char === '(') {
+      if (pattern[index + 1] === '?') {
+        if (pattern[index + 2] !== ':') return true;
+        stack.push({ quantifier: false, alternation: false });
+        index += 2;
+      } else {
+        stack.push({ quantifier: false, alternation: false });
+      }
+      prevWasQuantifier = false;
+      prevWasQuantifiedGroup = false;
+      continue;
+    }
+    if (char === ')') {
+      const group = stack.pop();
+      const dangerous = Boolean(group && (group.quantifier || group.alternation));
+      if (dangerous && stack.length > 0) {
+        stack[stack.length - 1]!.quantifier = true;
+      }
+      prevWasQuantifiedGroup = dangerous;
+      prevWasQuantifier = false;
+      continue;
+    }
+    if (char === '|') {
+      if (stack.length > 0) stack[stack.length - 1]!.alternation = true;
+      prevWasQuantifier = false;
+      prevWasQuantifiedGroup = false;
+      continue;
+    }
+    if (char === '*' || char === '+' || char === '?') {
+      if (prevWasQuantifier) {
+        if (char === '?') {
+          // Lazy modifier such as a+? or a*?.
+          continue;
+        }
+        return true;
+      }
+      if (prevWasQuantifiedGroup) return true;
+      if (char !== '?' && pattern[index - 1] === '.') {
+        wildcardQuantifiers += 1;
+        if (wildcardQuantifiers > 1) return true;
+      }
+      prevWasQuantifier = true;
+      prevWasQuantifiedGroup = false;
+      if (stack.length > 0) stack[stack.length - 1]!.quantifier = true;
+      continue;
+    }
+    if (char === '{') {
+      const match = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(index));
+      if (match) {
+        if (prevWasQuantifier || prevWasQuantifiedGroup) return true;
+        const min = Number(match[1]);
+        const max =
+          match[2] === undefined
+            ? min
+            : match[2] === ''
+              ? Number.POSITIVE_INFINITY
+              : Number(match[2]);
+        if (!Number.isFinite(min) || min > 500 || max > 500 || max < min) return true;
+        if (pattern[index - 1] === '.') {
+          wildcardQuantifiers += 1;
+          if (wildcardQuantifiers > 1) return true;
+        }
+        prevWasQuantifier = true;
+        prevWasQuantifiedGroup = false;
+        if (stack.length > 0) stack[stack.length - 1]!.quantifier = true;
+        index += match[0].length - 1;
+        continue;
+      }
+    }
+    prevWasQuantifier = false;
+    prevWasQuantifiedGroup = false;
+  }
   return false;
 }
 

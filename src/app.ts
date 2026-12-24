@@ -207,6 +207,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       return c.json({ ok: true, app: 'AlertLark', db: 'ok' });
     } catch (error) {
       log('error', 'health.db_failed', {
+        request_id: c.get('requestId'),
         error: error instanceof Error ? error.name : 'unknown',
       });
       c.header('Cache-Control', 'no-store');
@@ -245,8 +246,9 @@ export function createApp(dependencies: AppDependencies = {}) {
 
   app.onError((error, c) => {
     log('error', 'http.unhandled_error', {
+      request_id: c.get('requestId'),
       error: error instanceof Error ? error.name : 'unknown',
-      path: c.req.path,
+      path: c.req.path.startsWith('/r/') ? '/r/[redacted]' : c.req.path,
     });
     if (c.req.path.startsWith('/api/')) {
       return jsonError(c, 500, 'internal_error', 'Something went wrong.');

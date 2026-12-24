@@ -1,5 +1,3 @@
-const SEGMENT_PATTERN = /[^.!?]+[.!?]*\s*/g;
-
 export interface NoiseRuleInput {
   type: 'ignore_line_contains' | 'ignore_regex';
   pattern: string;
@@ -12,9 +10,10 @@ export interface NoiseApplyResult {
 }
 
 export function splitNoiseSegments(text: string): string[] {
-  const matches = text.match(SEGMENT_PATTERN);
-  if (!matches) return text.trim().length > 0 ? [text.trim()] : [];
-  return matches.map((segment) => segment.trim()).filter((segment) => segment.length > 0);
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
 }
 
 function containsLiteral(segment: string, pattern: string): boolean {
@@ -46,20 +45,31 @@ export function applyNoiseRules(text: string, rules: NoiseRuleInput[]): NoiseApp
     return { text, removedLines: 0 };
   }
 
-  const segments = splitNoiseSegments(text);
-  if (segments.length === 0) {
+  const lines = splitNoiseSegments(text);
+  if (lines.length === 0) {
     return { text, removedLines: 0 };
   }
 
   let removedLines = 0;
   const kept: string[] = [];
 
-  for (const segment of segments) {
-    const removed = rules.some((rule) => isNoiseLine(segment, rule));
+  for (const line of lines) {
+    let removed = false;
+    for (const rule of rules) {
+      try {
+        if (isNoiseLine(line, rule)) {
+          removed = true;
+          break;
+        }
+      } catch {
+        // Runtime rule failures must never abort the monitor check.
+        continue;
+      }
+    }
     if (removed) {
       removedLines += 1;
     } else {
-      kept.push(segment);
+      kept.push(line);
     }
   }
 
@@ -67,8 +77,7 @@ export function applyNoiseRules(text: string, rules: NoiseRuleInput[]): NoiseApp
     return { text, removedLines: 0 };
   }
 
-  const filtered = kept.join(' ').replace(/\s+/g, ' ').trim();
-  return { text: filtered.length > 0 ? filtered : '', removedLines };
+  return { text: kept.join('\n').trim(), removedLines };
 }
 
 export function previewNoiseRules(

@@ -193,7 +193,7 @@ describe('NG-09 recalculation', () => {
     // seed a baseline by running checker
     const { runScheduledTick } = await import('../src/modules/checker');
     const fetcher = async () =>
-      new Response('<html><body>Price changed today. Noise line here.</body></html>', {
+      new Response('<html><body><p>Price changed today.</p><p>Noise line here.</p></body></html>', {
         status: 200,
       });
     await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
@@ -215,11 +215,12 @@ describe('NG-09 recalculation', () => {
     expect(createResponse.status).toBe(201);
 
     const snapshot = await env.DB.prepare(
-      'SELECT reason FROM snapshots WHERE monitor_id = ? ORDER BY captured_at DESC LIMIT 1',
+      'SELECT reason, content FROM snapshots WHERE monitor_id = ? ORDER BY captured_at DESC LIMIT 1',
     )
       .bind(monitor.id)
-      .first<{ reason: string }>();
+      .first<{ reason: string; content: string }>();
     expect(snapshot?.reason).toBe('noise_rule');
+    expect(snapshot?.content).toBe('Price changed today.');
 
     const afterEvents = await env.DB.prepare('SELECT COUNT(*) AS total FROM events').first<{
       total: number;
@@ -231,7 +232,7 @@ describe('NG-09 recalculation', () => {
 describe('NG-10 application', () => {
   it('NG-10 removes matching segments from filtered content', async () => {
     const { applyNoiseRules } = await import('../src/modules/checker');
-    const result = applyNoiseRules('Price changed today. Noise line here.', [
+    const result = applyNoiseRules('Price changed today.\nNoise line here.', [
       { type: 'ignore_line_contains', pattern: 'Noise line here.', active: 1 },
     ]);
     expect(result.removedLines).toBe(1);
@@ -249,7 +250,7 @@ describe('NG-12 preview', () => {
         method: 'POST',
         headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
         body: JSON.stringify({
-          text: 'Price changed today. Noise line here.',
+          text: 'Price changed today.\nNoise line here.',
           rules: [{ type: 'ignore_line_contains', pattern: 'Noise line here.' }],
         }),
       },
@@ -418,9 +419,12 @@ describe('NG-14 noise stats', () => {
       env.DB,
       Date.now(),
       async () =>
-        new Response('<html><body>Price changed today. Noise line here.</body></html>', {
-          status: 200,
-        }),
+        new Response(
+          '<html><body><p>Price changed today.</p><p>Noise line here.</p></body></html>',
+          {
+            status: 200,
+          },
+        ),
     );
     // second check to exercise no-change path with noise filtered
     await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
@@ -428,9 +432,12 @@ describe('NG-14 noise stats', () => {
       env.DB,
       Date.now(),
       async () =>
-        new Response('<html><body>Price changed today. Noise line here.</body></html>', {
-          status: 200,
-        }),
+        new Response(
+          '<html><body><p>Price changed today.</p><p>Noise line here.</p></body></html>',
+          {
+            status: 200,
+          },
+        ),
     );
     const stats = await env.DB.prepare(
       'SELECT checks_noise_filtered FROM monitor_daily_stats WHERE monitor_id = ?',

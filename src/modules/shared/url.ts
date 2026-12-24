@@ -32,29 +32,117 @@ function isPrivateIpv4(host: string): boolean {
   return false;
 }
 
-function isPrivateIpv6(host: string): boolean {
-  const value = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!value.includes(':')) return false;
-  if (
-    value === '::' ||
-    value === '::1' ||
-    value === '0:0:0:0:0:0:0:0' ||
-    value === '0:0:0:0:0:0:0:1'
-  ) {
-    return true;
+function ipv4ToHextets(parts: number[]): string[] {
+  return [((parts[0]! << 8) | parts[1]!).toString(16), ((parts[2]! << 8) | parts[3]!).toString(16)];
+}
+
+/**
+ * Parses an IPv6 literal (without brackets) into eight 16-bit pieces.
+ * Returns null when the value is not a valid IPv6 address.
+ */
+function parseIpv6(host: string): number[] | null {
+  let value = host.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!value.includes(':')) return null;
+  if (value.includes('%')) return null;
+
+  const lastColon = value.lastIndexOf(':');
+  const tail = value.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const ipv4 = parseIpv4(tail);
+    if (!ipv4) return null;
+    const hextets = ipv4ToHextets(ipv4);
+    value = `${value.slice(0, lastColon + 1)}${hextets[0]}:${hextets[1]}`;
   }
-  if (value.startsWith('::ffff:')) return true;
-  if (/^f[cd][0-9a-f]{0,2}:/.test(value)) return true;
-  if (/^fe[89ab][0-9a-f]?:/.test(value)) return true;
-  if (/^ff[0-9a-f]{0,2}:/.test(value)) return true;
+
+  const doubleIndex = value.indexOf('::');
+  if (doubleIndex !== -1 && value.indexOf('::', doubleIndex + 1) !== -1) return null;
+
+  let left: string[];
+  let right: string[];
+  if (doubleIndex === -1) {
+    left = value.split(':');
+    right = [];
+    if (left.length !== 8) return null;
+  } else {
+    const leftRaw = value.slice(0, doubleIndex);
+    const rightRaw = value.slice(doubleIndex + 2);
+    left = leftRaw.length > 0 ? leftRaw.split(':') : [];
+    right = rightRaw.length > 0 ? rightRaw.split(':') : [];
+    if (left.length + right.length > 7) return null;
+  }
+
+  const parseGroup = (group: string): number | null => {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    return Number.parseInt(group, 16);
+  };
+
+  const groups: number[] = [];
+  for (const group of left) {
+    const parsed = parseGroup(group);
+    if (parsed === null) return null;
+    groups.push(parsed);
+  }
+  if (doubleIndex !== -1) {
+    const missing = 8 - left.length - right.length;
+    for (let index = 0; index < missing; index += 1) groups.push(0);
+  }
+  for (const group of right) {
+    const parsed = parseGroup(group);
+    if (parsed === null) return null;
+    groups.push(parsed);
+  }
+  return groups.length === 8 ? groups : null;
+}
+
+function isPrivateIpv6(host: string): boolean {
+  if (!host.includes(':')) return false;
+  const groups = parseIpv6(host);
+  if (!groups) return true;
+  const [first, second, third, fourth, fifth] = groups as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    ...number[],
+  ];
+
+  // ::/96 (unspecified, loopback, IPv4-compatible) and IPv4-mapped/translated prefixes.
+  if (first === 0 && second === 0 && third === 0 && fourth === 0) {
+    if (fifth === 0 || fifth === 0xffff) return true;
+  }
+  // fc00::/7 unique local.
+  if ((first & 0xfe00) === 0xfc00) return true;
+  // fe80::/10 link-local and fec0::/10 site-local.
+  if ((first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0) return true;
+  // ff00::/8 multicast.
+  if ((first & 0xff00) === 0xff00) return true;
+  // 64:ff9b::/96 and 64:ff9b:1::/48 NAT64 prefixes.
+  if (first === 0x0064 && second === 0xff9b) return true;
+  // 2002::/16 6to4 relays.
+  if (first === 0x2002) return true;
+  // 100::/64 discard-only prefix.
+  if (first === 0x0100 && second === 0 && third === 0 && fourth === 0) return true;
   return false;
 }
+
+const BLOCKED_HOST_SUFFIXES = [
+  '.localhost',
+  '.local',
+  '.localdomain',
+  '.internal',
+  '.home.arpa',
+  '.lan',
+  '.corp',
+  '.svc',
+  '.cluster.local',
+];
 
 function isPrivateHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '');
   if (!host) return true;
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host.endsWith('.local') || host.endsWith('.internal')) return true;
+  if (host === 'localhost') return true;
+  if (BLOCKED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
   if (isPrivateIpv4(host)) return true;
   if (isPrivateIpv6(host)) return true;
   if (!host.includes('.') && !host.includes(':')) return true;

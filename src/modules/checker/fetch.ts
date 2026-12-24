@@ -14,9 +14,49 @@ export type FetchOutcome =
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 const EXCLUDED_TAGS = ['script', 'style', 'noscript', 'template'];
+const BLOCK_TAGS = [
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'dd',
+  'details',
+  'div',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'summary',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+];
 export const MAX_EXTRACTION_BYTES = 200 * 1024;
+export const MAX_RESPONSE_BYTES = 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 10_000;
-const MAX_REDIRECTS = 5;
+const MAX_REDIRECTS = 3;
 
 async function readCappedText(response: Response, maxBytes: number): Promise<string> {
   const body = response.body;
@@ -57,10 +97,23 @@ async function readCappedText(response: Response, maxBytes: number): Promise<str
 async function extractText(html: string, selector: string | null): Promise<FetchOutcome> {
   let selectorFound = true;
   let collected = '';
-
-  const rewriter = new HTMLRewriter();
   // Track when the parser is inside non-content elements so their text is skipped.
   let excludedDepth = 0;
+  let selectorDepth = selector ? 0 : 1;
+
+  const collecting = () => (selector ? selectorDepth > 0 : true);
+  const appendText = (text: string) => {
+    if (excludedDepth === 0 && collecting()) {
+      collected += text.replace(/[ \t\r\n\f]+/g, ' ');
+    }
+  };
+  const appendBoundary = () => {
+    if (excludedDepth === 0 && collecting()) {
+      collected += '\n';
+    }
+  };
+
+  const rewriter = new HTMLRewriter();
   for (const tag of EXCLUDED_TAGS) {
     rewriter.on(tag, {
       element(element) {
@@ -72,14 +125,36 @@ async function extractText(html: string, selector: string | null): Promise<Fetch
     });
   }
 
+  // Preserve block boundaries as lines so Noise Guard rules operate on readable lines.
+  for (const tag of BLOCK_TAGS) {
+    rewriter.on(tag, {
+      element(element) {
+        element.onEndTag(() => {
+          appendBoundary();
+        });
+      },
+    });
+  }
+  for (const tag of ['br', 'hr']) {
+    rewriter.on(tag, {
+      element() {
+        appendBoundary();
+      },
+    });
+  }
+
   if (selector && selector.trim().length > 0) {
     let found = false;
     rewriter.on(selector, {
-      element() {
+      element(element) {
         found = true;
+        selectorDepth += 1;
+        element.onEndTag(() => {
+          selectorDepth = Math.max(0, selectorDepth - 1);
+        });
       },
       text(chunk) {
-        if (excludedDepth === 0) collected += chunk.text;
+        appendText(chunk.text);
       },
     });
     const rewritten = rewriter.transform(new Response(html));
@@ -91,14 +166,18 @@ async function extractText(html: string, selector: string | null): Promise<Fetch
   } else {
     rewriter.on('body', {
       text(chunk) {
-        if (excludedDepth === 0) collected += chunk.text;
+        appendText(chunk.text);
       },
     });
     const rewritten = rewriter.transform(new Response(html));
     await rewritten.text();
   }
 
-  const normalized = collected.replace(/\s+/g, ' ').trim();
+  const lines = collected
+    .split(/\r?\n/)
+    .map((line) => line.replace(/ +/g, ' ').trim())
+    .filter((line) => line.length > 0);
+  const normalized = lines.join('\n');
   if (normalized.length === 0) {
     return { ok: false, kind: 'structural', reason: 'content_empty' };
   }
@@ -173,13 +252,13 @@ export async function fetchPage(
         return { ok: false, kind: 'http', reason: 'http_error', status: response.status };
       }
 
-      const html = await readCappedText(response, MAX_EXTRACTION_BYTES);
+      const html = await readCappedText(response, MAX_RESPONSE_BYTES);
       const extracted = await extractText(html, selector);
       if (!extracted.ok) {
         // extractText returns page status 200 only; propagate status on success below.
         return extracted;
       }
-      const normalized = extracted.page.content;
+      const normalized = extracted.page.content.slice(0, MAX_EXTRACTION_BYTES).trim();
       const status = response.status;
       if (baselineRawLength >= 200 && normalized.length < baselineRawLength * 0.5) {
         return { ok: false, kind: 'structural', reason: 'content_shrunk' };

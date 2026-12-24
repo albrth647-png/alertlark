@@ -1,0 +1,55 @@
+# Fase 3 — Calidad y endurecimiento
+
+> Documentado el 2026-12-24. Esta fase cierra huecos de seguridad, fiabilidad, integridad de evidencia y observabilidad antes de abrir el registro público (Fase 4).
+
+## Alcance implementado
+
+| Área                              | Implementación                                                                                                                                                                                                                                                                                                                 | Pruebas                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| SSRF de URLs objetivo y webhooks  | `validatePublicUrl` rechaza esquemas no HTTP(S), credenciales, `localhost`, sufijos internos, IPv4/IPv6 privadas/reservadas (incluidas formas decimales, octales, hex y IPv4-mapped). Cada redirección se valida con `redirect: 'manual'` y máximo de saltos. El envío de webhooks revalida la URL y no sigue redirecciones.   | `test/hardening.test.ts` (`SSRF-01`, `SSRF-02`)                               |
+| Noise Guard adversarial           | Reglas por línea real (la extracción conserva límites de bloques HTML), validación anti-ReDoS ampliada (cuantificadores anidados, alternancia cuantificada, wildcards repetidos, lookarounds, backreferences, límites de repetición), fallo de regla aislado y fallback al texto sin filtrar si una regla amplia elimina todo. | `test/noise-guard.test.ts`, `test/hardening.test.ts` (`REDOS-01`, `LIMIT-01`) |
+| Integridad de evidencia           | Snapshots y campos núcleo de eventos son inmutables mediante triggers de D1 (`0004_phase3_integrity.sql`); el contenido de Evidence Reports no puede modificarse por UPDATE; `/r/:token` sirve payload congelado sin PII con `no-store`, `noindex` y `no-referrer`.                                                            | `test/hardening.test.ts` (`EVID-01`), `test/evidence.test.ts`                 |
+| Observabilidad                    | Logs JSON estructurados con `request_id`, método, ruta redactada, estado y `duration_ms`; redacción recursiva de tokens, cookies, emails, secretos y contenido; `/r/:token` se registra como `/r/[redacted]`.                                                                                                                  | `test/hardening.test.ts` (`LOG-01` y prueba de request id)                    |
+| Webhooks                          | Backoff 1 min / 5 min hasta 3 intentos, estado final `delivered`/`failed`, replay con `event_id` preservado, rotación con gracia de 24 h y revalidación de URL en cada envío.                                                                                                                                                  | `test/checker.test.ts`, `test/webhook-dx.test.ts`                             |
+| Backups y CI                      | Workflow en rama `master`; export D1 antes de cada deploy y export semanal programado como artefacto de GitHub Actions.                                                                                                                                                                                                        | `.github/workflows/ci.yml`                                                    |
+| Respuesta a incidentes y rollback | Runbooks en `phase3/incident-response.md` y `phase3/rollback.md`.                                                                                                                                                                                                                                                              | Revisión operativa                                                            |
+| Aislamiento y carga               | Un monitor que falla no detiene el lote; prueba de fallo aislado y medición de latencia de endpoints.                                                                                                                                                                                                                          | `test/checker.test.ts` (`CHECK-01`), `test/performance.test.ts`               |
+
+## Migración nueva
+
+`migrations/0004_phase3_integrity.sql` añade solo triggers de integridad (no cambia tablas ni datos). Antes de aplicarla en remoto:
+
+```bash
+mkdir -p backups
+npx wrangler d1 export alertlark-db --remote --output "backups/alertlark-pre-0004-$(date -u +%Y%m%dT%H%M%SZ).sql"
+npx wrangler d1 migrations apply alertlark-db --remote
+```
+
+## Verificación (2026-12-24)
+
+| Comando                         | Resultado                    |
+| ------------------------------- | ---------------------------- |
+| `npm run typecheck`             | Pasa (exit 0)                |
+| `npm run lint`                  | Pasa (exit 0)                |
+| `npm run format:check`          | Pasa (exit 0)                |
+| `npm test`                      | Pasa: 15 archivos, 181 tests |
+| `npx wrangler deploy --dry-run` | Pasa (exit 0)                |
+
+## Revisión contra `blueprint/SECURITY.md`
+
+- SSRF en URL objetivo y webhooks, redirects manuales máximo 3, 1 MB de respuesta máxima y 200 KB de texto extraído: cubierto y probado.
+- Reglas Noise Guard: máximo 20 activas, validación anti-ReDoS ampliada, fallo de regla aislado, fallback si se filtra todo y prueba de 200 KB.
+- Evidencia: triggers de inmutabilidad (`0004`), token hasheado, headers `no-store`/`noindex`/`no-referrer`, ausencia de PII y monitores pausados incluidos en reportes.
+- Logs: JSON con `request_id`, ruta redactada y latencia; redacción de tokens, cookies, emails y secretos.
+- Webhooks: HMAC, reintentos 1/5 min hasta 3 intentos, estado final, replay, rotación con gracia y revalidación de URL sin redirects.
+- Operación: runbooks de incidente y rollback, backup D1 pre-deploy y export semanal en CI, rama `master`.
+- Hallazgos abiertos: ninguno crítico en código local; la prueba real de rollback y la publicación legal definitiva quedan como tareas operativas pendientes.
+
+## Pendiente operativo
+
+- Subir secretos de Worker que falten (`ADMIN_TOKEN` y configuración PayGate) sin imprimir valores.
+- Configurar `PAYGATE_CHECKOUT_DOMAIN` y registrar la callback URL de la OAuth App de GitHub.
+- Ejecutar backup, aplicar `0004_phase3_integrity.sql` en D1 remota y desplegar.
+- Probar rollback de Worker en producción y registrar el resultado en `phase3/rollback.md`.
+- Revisión legal final de `/terms`, `/privacy` y `/refund-policy`.
+- `PAYMENTS_ENABLED` sigue en `false` hasta completar la revisión legal y un pago real de prueba.

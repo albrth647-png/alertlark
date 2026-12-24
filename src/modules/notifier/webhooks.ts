@@ -1,6 +1,7 @@
 import { log } from '../shared/log';
 import { generateToken } from '../shared/tokens';
 import { writeAuditLog } from '../shared/audit';
+import { validatePublicUrl } from '../shared/url';
 import { getMonitor, getMonitorWebhookSecrets, type MonitorRow } from '../monitors/service';
 import type { Fetcher } from '../checker/fetch';
 
@@ -157,18 +158,32 @@ async function signAndSend(
   let status: number | null = null;
   let error: string | null = null;
   let ok = false;
+  const validation = validatePublicUrl(monitor.webhook_url);
+  if (!validation.ok) {
+    return {
+      ok: false,
+      status: null,
+      error: 'invalid_webhook_url',
+      duration_ms: Date.now() - startedAt,
+    };
+  }
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
-    const response = await fetcher(monitor.webhook_url, {
-      method: 'POST',
-      headers,
-      body: rawBody,
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
+    let response: Response;
+    try {
+      response = await fetcher(validation.url.toString(), {
+        method: 'POST',
+        headers,
+        body: rawBody,
+        signal: controller.signal,
+        redirect: 'manual',
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
     status = response.status;
-    ok = response.ok;
+    ok = response.status >= 200 && response.status < 300;
     if (!ok) error = `HTTP ${response.status}`;
   } catch (caught) {
     error = caught instanceof Error ? caught.message : 'network error';
