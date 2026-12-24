@@ -1,0 +1,302 @@
+import { DomainError } from '../shared/errors';
+import { getPlanLimits, type PlanId } from '../shared/plans';
+import { getUserPlan } from '../auth/api-keys';
+
+export interface OrderRow {
+  id: string;
+  user_id: string;
+  plan: string;
+  amount_usd_cents: number;
+  provider: string;
+  provider_order_id: string | null;
+  checkout_url: string | null;
+  status: string;
+  tx_hash: string | null;
+  created_at: number;
+  paid_at: number | null;
+  expires_at: number | null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PLAN_DURATION_MS = 30 * DAY_MS;
+
+export function paymentsEnabled(envValue: string | undefined): boolean {
+  return envValue === 'true';
+}
+
+export async function listOrders(db: D1Database, userId: string): Promise<OrderRow[]> {
+  const result = await db
+    .prepare(
+      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE user_id = ? ORDER BY created_at DESC',
+    )
+    .bind(userId)
+    .all<OrderRow>();
+  return result.results;
+}
+
+export async function getOrder(
+  db: D1Database,
+  userId: string,
+  orderId: string,
+): Promise<OrderRow | null> {
+  const row = await db
+    .prepare(
+      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ? AND user_id = ?',
+    )
+    .bind(orderId, userId)
+    .first<OrderRow>();
+  return row ?? null;
+}
+
+export async function createOrder(
+  db: D1Database,
+  userId: string,
+  plan: string,
+  checkoutUrl: string | null,
+  now = Date.now(),
+): Promise<OrderRow> {
+  if (plan !== 'starter' && plan !== 'pro') {
+    throw new DomainError(400, 'invalid_plan', 'Only Starter or Pro can be purchased.');
+  }
+  const limits = getPlanLimits(plan as PlanId);
+  const id = `ord_${crypto.randomUUID()}`;
+  await db
+    .prepare(
+      `INSERT INTO orders (
+         id, user_id, plan, amount_usd_cents, provider, checkout_url, status, created_at
+       ) VALUES (?, ?, ?, ?, 'paygate.to', ?, 'pending', ?)`,
+    )
+    .bind(id, userId, plan, limits.priceUsd * 100, checkoutUrl, now)
+    .run();
+
+  const created = await db
+    .prepare(
+      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
+    )
+    .bind(id)
+    .first<OrderRow>();
+  if (!created) throw new Error('Order was not stored');
+  return created;
+}
+
+export async function activateOrder(
+  db: D1Database,
+  orderId: string,
+  txHash: string,
+  now = Date.now(),
+): Promise<OrderRow> {
+  const trimmed = (txHash ?? '').trim();
+  if (trimmed.length === 0) {
+    throw new DomainError(400, 'invalid_tx_hash', 'A transaction hash is required.');
+  }
+
+  const order = await db
+    .prepare(
+      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
+    )
+    .bind(orderId)
+    .first<OrderRow>();
+  if (!order) {
+    throw new DomainError(404, 'not_found', 'Order not found.');
+  }
+  if (order.status === 'paid') {
+    throw new DomainError(409, 'already_paid', 'Order is already paid.');
+  }
+  if (order.status !== 'pending' && order.status !== 'callback_received') {
+    throw new DomainError(409, 'invalid_status', 'Order cannot be activated.');
+  }
+
+  const expiresAt = now + PLAN_DURATION_MS;
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE orders SET status = 'paid', tx_hash = ?, paid_at = ?, expires_at = ? WHERE id = ? AND status IN ('pending','callback_received')",
+      )
+      .bind(trimmed, now, expiresAt, orderId),
+    db
+      .prepare('UPDATE users SET plan = ?, plan_expires_at = ?, updated_at = ? WHERE id = ?')
+      .bind(order.plan, expiresAt, now, order.user_id),
+  ]);
+
+  await db
+    .prepare(
+      `INSERT INTO audit_logs (id, actor_user_id, actor_type, action, target_type, target_id, metadata, created_at)
+       VALUES (?, ?, 'admin', 'order.activate', 'order', ?, ?, ?)`,
+    )
+    .bind(
+      `aud_${crypto.randomUUID()}`,
+      null,
+      orderId,
+      JSON.stringify({ user_id: order.user_id, plan: order.plan, tx_hash: trimmed }),
+      now,
+    )
+    .run();
+
+  const updated = await db
+    .prepare(
+      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
+    )
+    .bind(orderId)
+    .first<OrderRow>();
+  if (!updated) throw new Error('Order was not updated');
+  return updated;
+}
+
+export async function expirePlans(
+  db: D1Database,
+  now = Date.now(),
+): Promise<{ expiredUsers: number; pausedMonitors: number; revokedReports: number }> {
+  const rows = await db
+    .prepare(
+      "SELECT id, plan FROM users WHERE deleted_at IS NULL AND plan IN ('starter','pro') AND plan_expires_at IS NOT NULL AND plan_expires_at < ?",
+    )
+    .bind(now)
+    .all<{ id: string; plan: string }>();
+
+  let pausedMonitors = 0;
+  let revokedReports = 0;
+  for (const user of rows.results) {
+    await db
+      .prepare('UPDATE users SET plan = ?, plan_expires_at = NULL, updated_at = ? WHERE id = ?')
+      .bind('free', now, user.id)
+      .run();
+
+    const freeLimits = getPlanLimits('free');
+    const monitors = await db
+      .prepare('SELECT id FROM monitors WHERE user_id = ? AND active = 1 ORDER BY created_at ASC')
+      .bind(user.id)
+      .all<{ id: string }>();
+    const toPause = monitors.results.slice(freeLimits.maxMonitors);
+    for (const monitor of toPause) {
+      await db
+        .prepare('UPDATE monitors SET active = 0, updated_at = ? WHERE id = ? AND user_id = ?')
+        .bind(now, monitor.id, user.id)
+        .run();
+      pausedMonitors += 1;
+    }
+
+    const revoked = await db
+      .prepare(
+        'UPDATE evidence_reports SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?',
+      )
+      .bind(now, user.id, now)
+      .run();
+    revokedReports += revoked.meta?.changes ?? 0;
+  }
+
+  return { expiredUsers: rows.results.length, pausedMonitors, revokedReports };
+}
+
+export async function purgeExpiredData(
+  db: D1Database,
+  now = Date.now(),
+): Promise<{ deletedEvents: number }> {
+  const plans: PlanId[] = ['free', 'starter', 'pro'];
+  let deletedEvents = 0;
+
+  for (const plan of plans) {
+    const limits = getPlanLimits(plan);
+    const cutoff = now - limits.retentionDays * DAY_MS;
+    const userRows = await db
+      .prepare('SELECT id FROM users WHERE deleted_at IS NULL AND plan = ?')
+      .bind(plan)
+      .all<{ id: string }>();
+    const userIds = userRows.results.map((row) => row.id);
+    if (userIds.length === 0) continue;
+
+    // Delete events for monitors owned by these users.
+    for (const userId of userIds) {
+      const monitors = await db
+        .prepare('SELECT id FROM monitors WHERE user_id = ?')
+        .bind(userId)
+        .all<{ id: string }>();
+      const monitorIds = monitors.results.map((row) => row.id);
+      if (monitorIds.length === 0) continue;
+      const placeholders = monitorIds.map(() => '?').join(', ');
+      const ev = await db
+        .prepare(`DELETE FROM events WHERE monitor_id IN (${placeholders}) AND created_at < ?`)
+        .bind(...monitorIds, cutoff)
+        .run();
+      deletedEvents += ev.meta?.changes ?? 0;
+
+      await db
+        .prepare(
+          `DELETE FROM monitor_daily_stats WHERE monitor_id IN (${placeholders}) AND day_start_at < ?`,
+        )
+        .bind(...monitorIds, cutoff)
+        .run();
+
+      // Candidate retention: resolved candidates are purged 7 days after resolved_at.
+      const resolvedCutoff = now - 7 * DAY_MS;
+      await db
+        .prepare(
+          `DELETE FROM change_candidates WHERE monitor_id IN (${placeholders}) AND status IN ('confirmed','transient','superseded','expired') AND resolved_at IS NOT NULL AND resolved_at < ?`,
+        )
+        .bind(...monitorIds, resolvedCutoff)
+        .run();
+
+      await db
+        .prepare(
+          `DELETE FROM webhook_deliveries WHERE monitor_id IN (${placeholders}) AND attempted_at < ?`,
+        )
+        .bind(...monitorIds, cutoff)
+        .run();
+
+      // Delete snapshots older than retention, except the active baseline.
+      const baselineRows = await db
+        .prepare(
+          `SELECT baseline_snapshot_id FROM monitors WHERE user_id = ? AND baseline_snapshot_id IS NOT NULL`,
+        )
+        .bind(userId)
+        .all<{ baseline_snapshot_id: string }>();
+      const baselines = new Set(baselineRows.results.map((row) => row.baseline_snapshot_id));
+      const oldSnapshots = await db
+        .prepare(
+          `SELECT s.id FROM snapshots s JOIN monitors m ON m.id = s.monitor_id WHERE m.user_id = ? AND s.captured_at < ?`,
+        )
+        .bind(userId, cutoff)
+        .all<{ id: string }>();
+      for (const snapshot of oldSnapshots.results) {
+        if (baselines.has(snapshot.id)) continue;
+        await db.prepare('DELETE FROM snapshots WHERE id = ?').bind(snapshot.id).run();
+      }
+    }
+  }
+
+  // Evidence reports: revoke+90 or expired+90.
+  const reportCutoff = now - 90 * DAY_MS;
+  await db
+    .prepare(
+      'DELETE FROM evidence_reports WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at < ?)',
+    )
+    .bind(reportCutoff, reportCutoff)
+    .run();
+
+  // Sessions: 7 days after expiry or revocation.
+  const sessionCutoff = now - 7 * DAY_MS;
+  await db
+    .prepare(
+      'DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR (expires_at < ?)',
+    )
+    .bind(sessionCutoff, sessionCutoff)
+    .run();
+
+  // API keys: 30 days after revocation.
+  const apiKeyCutoff = now - 30 * DAY_MS;
+  await db
+    .prepare('DELETE FROM api_keys WHERE revoked_at IS NOT NULL AND revoked_at < ?')
+    .bind(apiKeyCutoff)
+    .run();
+
+  // Waitlist: 90 days after capture unless the user asked for earlier deletion.
+  const waitlistCutoff = now - 90 * DAY_MS;
+  await db.prepare('DELETE FROM waitlist WHERE created_at < ?').bind(waitlistCutoff).run();
+
+  // Audit logs 180 days.
+  const auditCutoff = now - 180 * DAY_MS;
+  await db.prepare('DELETE FROM audit_logs WHERE created_at < ?').bind(auditCutoff).run();
+
+  return { deletedEvents };
+}
+
+export { getUserPlan };

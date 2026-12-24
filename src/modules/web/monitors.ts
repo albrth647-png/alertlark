@@ -15,6 +15,8 @@ import {
   updateMonitor,
 } from '../monitors/service';
 import { rebaselineMonitor } from '../checker';
+import { createRule, deleteRule, listRules } from '../monitors/rules';
+import { feedbackCountsForMonitor, setEventFeedback } from '../notifier/feedback';
 import type { Fetcher } from '../checker/fetch';
 import {
   DEFAULT_APP_URL,
@@ -269,6 +271,13 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
     .bind(monitor.id)
     .all<EventSummary>();
   const deliveries = await listWebhookDeliveries(c.env.DB, user.id, monitor.id, 25);
+  const feedbackResult = await c.env.DB.prepare(
+    'SELECT ef.event_id AS event_id, ef.verdict AS verdict FROM event_feedback ef JOIN events e ON e.id = ef.event_id WHERE e.monitor_id = ? AND ef.user_id = ?',
+  )
+    .bind(monitor.id, user.id)
+    .all<{ event_id: string; verdict: string }>();
+  const feedbackByEvent = new Map(feedbackResult.results.map((row) => [row.event_id, row.verdict]));
+  const feedbackCounts = await feedbackCountsForMonitor(c.env.DB, monitor.id);
 
   const overdue =
     monitor.active === 1 &&
@@ -297,6 +306,8 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
   const eventRows = events.results
     .map((event) => {
       const replayForm = `<form class="inline-form" method="post" action="/app/monitors/${safeId}/events/${encodeURIComponent(event.id)}/replay"><button class="btn btn-secondary btn-sm" type="submit">Replay</button></form>`;
+      const currentVerdict = feedbackByEvent.get(event.id);
+      const feedbackForms = `<form class="inline-form" method="post" action="/app/monitors/${safeId}/events/${encodeURIComponent(event.id)}/feedback"><input type="hidden" name="verdict" value="useful" /><button class="btn btn-secondary btn-sm" type="submit">Useful${currentVerdict === 'useful' ? ' ✓' : ''}</button></form><form class="inline-form" method="post" action="/app/monitors/${safeId}/events/${encodeURIComponent(event.id)}/feedback"><input type="hidden" name="verdict" value="noise" /><button class="btn btn-secondary btn-sm" type="submit">Noise${currentVerdict === 'noise' ? ' ✓' : ''}</button></form>`;
       const diffCell = event.diff
         ? `<pre class="diff-snippet diff">${escapeHtml(event.diff)}</pre>`
         : '<span class="report-meta">—</span>';
@@ -306,12 +317,13 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         <td>${event.attempts}/3 · replays ${event.replay_count}</td>
         <td>${formatUtc(event.created_at)}</td>
         <td>${diffCell}</td>
-        <td>${replayForm}</td>
+        <td>${feedbackForms} ${replayForm}</td>
       </tr>`;
     })
     .join('');
   const eventsHtml = `<section class="report-window" aria-labelledby="events-title">
     <h2 id="events-title">Events</h2>
+    <p class="report-meta">Useful: ${feedbackCounts.useful} · Noise: ${feedbackCounts.noise}</p>
     ${
       events.results.length === 0
         ? '<p class="report-meta">No events yet.</p>'
@@ -339,6 +351,36 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         ? '<p class="report-meta">No webhook deliveries yet.</p>'
         : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Kind</th><th>Attempt</th><th>Outcome</th><th>HTTP</th><th>Error</th><th>Duration</th><th>When</th></tr></thead><tbody>${deliveryRows}</tbody></table></div>`
     }
+  </section>`;
+
+  const rules = await listRules(c.env.DB, user.id, monitor.id);
+  const ruleRows = rules
+    .map(
+      (rule) => `<tr>
+        <td>${escapeHtml(rule.type)}</td>
+        <td>${escapeHtml(rule.pattern)}</td>
+        <td>${rule.active === 1 ? 'Active' : 'Inactive'}</td>
+        <td><form class="inline-form" method="post" action="/app/monitors/${safeId}/rules/${encodeURIComponent(rule.id)}/delete"><button class="btn btn-secondary btn-sm" type="submit">Delete</button></form></td>
+      </tr>`,
+    )
+    .join('');
+  const rulesHtml = `<section class="report-window" aria-labelledby="rules-title">
+    <h2 id="rules-title">Noise Guard rules</h2>
+    ${
+      rules.length === 0
+        ? '<p class="report-meta">No rules yet.</p>'
+        : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Type</th><th>Pattern</th><th>Status</th><th></th></tr></thead><tbody>${ruleRows}</tbody></table></div>`
+    }
+    <form class="stack-form" method="post" action="/app/monitors/${safeId}/rules">
+      <label class="field"><span>Type</span>
+        <select name="type">
+          <option value="ignore_line_contains">ignore_line_contains</option>
+          <option value="ignore_regex">ignore_regex</option>
+        </select>
+      </label>
+      <label class="field"><span>Pattern</span><input name="pattern" type="text" required maxlength="500" /></label>
+      <button class="btn btn-primary btn-sm" type="submit">Add rule</button>
+    </form>
   </section>`;
 
   c.header('Cache-Control', 'no-store');
@@ -380,6 +422,7 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
       ${latestDiffHtml}
       ${eventsHtml}
       ${deliveriesHtml}
+      ${rulesHtml}
       <section class="report-window">
         <h2>Edit monitor</h2>
         <p class="report-meta">Saving a different URL or CSS selector resets the baseline and health state.</p>
@@ -653,4 +696,96 @@ export async function handleDeleteMonitor(c: Context<AppEnv>): Promise<Response>
     );
   }
   return c.redirect('/app', 303);
+}
+
+export async function handleCreateRule(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const form = await parseFormBody(c);
+  if (!form) {
+    return errorPage(c, 415, 'Invalid form', 'Submit the rule form as form data.', {
+      href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+      label: 'Back to monitor',
+    });
+  }
+  const type = form.type === 'ignore_regex' ? 'ignore_regex' : 'ignore_line_contains';
+  const pattern = (form.pattern ?? '').trim();
+  try {
+    await createRule(
+      c.env.DB,
+      user.id,
+      monitorId,
+      {
+        type,
+        pattern,
+        active: 1,
+      },
+      Date.now(),
+    );
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(c, error.status === 403 ? 403 : 400, 'Rule not created', error.message, {
+        href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+        label: 'Back to monitor',
+      });
+    }
+    throw error;
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handleDeleteRule(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const ruleId = c.req.param('ruleId') ?? '';
+  try {
+    const deleted = await deleteRule(c.env.DB, user.id, monitorId, ruleId, Date.now());
+    if (!deleted) {
+      return errorPage(c, 404, 'Rule not found', 'This rule does not exist.', {
+        href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+        label: 'Back to monitor',
+      });
+    }
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(c, error.status === 403 ? 403 : 400, 'Rule not deleted', error.message, {
+        href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+        label: 'Back to monitor',
+      });
+    }
+    throw error;
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handleSetEventFeedback(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const eventId = c.req.param('eventId') ?? '';
+  const form = await parseFormBody(c);
+  const verdict =
+    form?.verdict === 'noise' ? 'noise' : form?.verdict === 'useful' ? 'useful' : null;
+  if (!verdict) {
+    return errorPage(c, 400, 'Invalid feedback', 'Verdict must be useful or noise.', {
+      href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+      label: 'Back to monitor',
+    });
+  }
+  const ok = await setEventFeedback(c.env.DB, user.id, eventId, verdict, Date.now());
+  if (!ok) {
+    return errorPage(
+      c,
+      404,
+      'Event not found',
+      'This event does not exist or you do not have access.',
+      {
+        href: `/app/monitors/${encodeURIComponent(monitorId)}`,
+        label: 'Back to monitor',
+      },
+    );
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
 }

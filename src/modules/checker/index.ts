@@ -4,12 +4,14 @@ import { sha256Hex } from '../shared/tokens';
 import { getMonitor, type MonitorRow } from '../monitors/service';
 import { fetchPage, type Fetcher } from './fetch';
 import { computeDiff } from './diff';
+import { applyNoiseRules } from './noise';
 import {
   DEFAULT_APP_URL,
   deliverDueEventRetries,
   deliverEventWebhook,
   writeAuditLog,
 } from '../notifier/webhooks';
+import { expirePlans, purgeExpiredData } from '../billing/service';
 
 interface CandidateRow {
   id: string;
@@ -46,6 +48,7 @@ async function upsertDailyStats(
     checksSuccess?: number;
     checksFailed?: number;
     verificationChecks?: number;
+    checksNoiseFiltered?: number;
     candidatesCreated?: number;
     changesConfirmed?: number;
     changesTransient?: number;
@@ -60,12 +63,13 @@ async function upsertDailyStats(
          monitor_id, day_start_at, checks_total, checks_success, checks_failed,
          verification_checks, checks_noise_filtered, candidates_created, changes_confirmed,
          changes_transient, degraded_events, recovered_events, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (monitor_id, day_start_at) DO UPDATE SET
          checks_total = checks_total + excluded.checks_total,
          checks_success = checks_success + excluded.checks_success,
          checks_failed = checks_failed + excluded.checks_failed,
          verification_checks = verification_checks + excluded.verification_checks,
+         checks_noise_filtered = checks_noise_filtered + excluded.checks_noise_filtered,
          candidates_created = candidates_created + excluded.candidates_created,
          changes_confirmed = changes_confirmed + excluded.changes_confirmed,
          changes_transient = changes_transient + excluded.changes_transient,
@@ -80,6 +84,7 @@ async function upsertDailyStats(
       increments.checksSuccess ?? 0,
       increments.checksFailed ?? 0,
       increments.verificationChecks ?? 0,
+      increments.checksNoiseFiltered ?? 0,
       increments.candidatesCreated ?? 0,
       increments.changesConfirmed ?? 0,
       increments.changesTransient ?? 0,
@@ -445,12 +450,15 @@ async function resolveCandidate(
   });
 }
 
+import { flagEnabled } from '../shared/env';
+
 async function processMonitor(
   db: D1Database,
   monitor: MonitorRow,
   now: number,
   fetcher: Fetcher,
   appUrl: string,
+  verificationEnabled: boolean,
 ): Promise<void> {
   const interval = monitor.interval_minutes;
   const baselineRawLength = await currentBaselineRawLength(db, monitor);
@@ -540,6 +548,17 @@ async function processMonitor(
   }
 
   const page = fetched.page;
+  const rawContent = page.rawContent;
+  const activeRules = await db
+    .prepare(
+      'SELECT type, pattern, active FROM monitor_rules WHERE monitor_id = ? AND active = 1 ORDER BY created_at ASC',
+    )
+    .bind(monitor.id)
+    .all<{ type: 'ignore_line_contains' | 'ignore_regex'; pattern: string; active: number }>();
+  const filtered = applyNoiseRules(rawContent, activeRules.results);
+  page.content = filtered.text.length > 0 ? filtered.text : rawContent;
+  page.rawContent = rawContent;
+  const removedLines = filtered.removedLines;
   const currentHash = await sha256Hex(page.content);
 
   const pending = await db
@@ -564,7 +583,11 @@ async function processMonitor(
       )
       .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
       .run();
-    await upsertDailyStats(db, monitor.id, now, { checksTotal: 1, checksSuccess: 1 });
+    await upsertDailyStats(db, monitor.id, now, {
+      checksTotal: 1,
+      checksSuccess: 1,
+      checksNoiseFiltered: removedLines,
+    });
     return;
   }
 
@@ -617,7 +640,11 @@ async function processMonitor(
         monitor.user_id,
       )
       .run();
-    await upsertDailyStats(db, monitor.id, now, { checksTotal: 1, checksSuccess: 1 });
+    await upsertDailyStats(db, monitor.id, now, {
+      checksTotal: 1,
+      checksSuccess: 1,
+      checksNoiseFiltered: removedLines,
+    });
     return;
   }
 
@@ -628,11 +655,15 @@ async function processMonitor(
       )
       .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
       .run();
-    await upsertDailyStats(db, monitor.id, now, { checksTotal: 1, checksSuccess: 1 });
+    await upsertDailyStats(db, monitor.id, now, {
+      checksTotal: 1,
+      checksSuccess: 1,
+      checksNoiseFiltered: removedLines,
+    });
     return;
   }
 
-  const verifyEnabled = monitor.verify_enabled === 1;
+  const verifyEnabled = verificationEnabled && monitor.verify_enabled === 1;
   if (!verifyEnabled) {
     await confirmChange(db, monitor, page, now, null, fetcher, appUrl);
     await db
@@ -680,6 +711,7 @@ async function processMonitor(
     checksTotal: 1,
     checksSuccess: 1,
     candidatesCreated: 1,
+    checksNoiseFiltered: removedLines,
   });
 }
 
@@ -688,6 +720,7 @@ export async function runScheduledTick(
   now = Date.now(),
   fetcher: Fetcher = fetch,
   appUrl: string = DEFAULT_APP_URL,
+  verificationEnabled = true,
 ): Promise<void> {
   const candidates = await db
     .prepare(
@@ -727,7 +760,7 @@ export async function runScheduledTick(
     const monitor = await getMonitor(db, row.user_id, row.id);
     if (!monitor) continue;
     try {
-      await processMonitor(db, monitor, now, fetcher, appUrl);
+      await processMonitor(db, monitor, now, fetcher, appUrl, verificationEnabled);
     } catch (error) {
       log('error', 'checker.monitor_failed', {
         monitor_id: monitor.id,
@@ -736,6 +769,10 @@ export async function runScheduledTick(
     }
   }
 
+  await expirePlans(db, now);
+  if (now % 86400000 < 60000) {
+    await purgeExpiredData(db, now);
+  }
   await deliverDueEventRetries(db, now, fetcher, appUrl);
 }
 
@@ -839,10 +876,119 @@ async function ownerOfMonitor(db: D1Database, monitorId: string): Promise<string
   return row?.user_id ?? '';
 }
 
+export type RecalculateResult =
+  | { ok: true; snapshot_id: string | null; monitor: MonitorRow }
+  | { ok: false; reason: 'not_found' };
+
+/**
+ * FR-17: recalculates the baseline from the raw text of the current baseline
+ * after Noise Guard rules change. No fetch is performed and no event is created.
+ */
+export async function recalculateBaseline(
+  db: D1Database,
+  userId: string,
+  monitorId: string,
+  now = Date.now(),
+): Promise<RecalculateResult> {
+  const monitor = await getMonitor(db, userId, monitorId);
+  if (!monitor) return { ok: false, reason: 'not_found' };
+
+  const rules = await db
+    .prepare(
+      'SELECT type, pattern, active FROM monitor_rules WHERE monitor_id = ? AND active = 1 ORDER BY created_at ASC',
+    )
+    .bind(monitorId)
+    .all<{ type: 'ignore_line_contains' | 'ignore_regex'; pattern: string; active: number }>();
+
+  if (!monitor.baseline_snapshot_id) {
+    await writeAuditLog(db, {
+      actorUserId: userId,
+      action: 'monitor.noise_rule_recalculate',
+      targetType: 'monitor',
+      targetId: monitor.id,
+      metadata: { snapshot_id: null, rules: rules.results.length },
+      now,
+    });
+    const updated = await getMonitor(db, userId, monitor.id);
+    if (!updated) return { ok: false, reason: 'not_found' };
+    return { ok: true, snapshot_id: null, monitor: updated };
+  }
+
+  const baseline = await db
+    .prepare('SELECT raw_content FROM snapshots WHERE id = ? AND monitor_id = ?')
+    .bind(monitor.baseline_snapshot_id, monitor.id)
+    .first<{ raw_content: string }>();
+
+  const rawContent = baseline?.raw_content ?? monitor.last_raw_hash ?? '';
+  const filtered = applyNoiseRules(rawContent, rules.results);
+  const contentHash = await sha256Hex(filtered.text);
+  const rawHash = await sha256Hex(rawContent);
+  const snapshotId = `snap_${crypto.randomUUID()}`;
+
+  await db
+    .prepare(
+      `INSERT INTO snapshots (
+         id, monitor_id, kind, reason, content, content_hash, raw_content, raw_content_hash,
+         previous_snapshot_id, source_event_id, http_status, captured_at
+       ) VALUES (?, ?, 'baseline', 'noise_rule', ?, ?, ?, ?, ?, NULL, NULL, ?)`,
+    )
+    .bind(
+      snapshotId,
+      monitor.id,
+      filtered.text,
+      contentHash,
+      rawContent,
+      rawHash,
+      monitor.baseline_snapshot_id,
+      now,
+    )
+    .run();
+
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE monitors
+            SET last_hash = ?, last_raw_hash = ?, baseline_snapshot_id = ?, updated_at = ?
+          WHERE id = ? AND user_id = ?`,
+      )
+      .bind(contentHash, rawHash, snapshotId, now, monitor.id, userId),
+    db
+      .prepare(
+        "UPDATE change_candidates SET status = 'superseded', resolved_at = ? WHERE monitor_id = ? AND status = 'pending'",
+      )
+      .bind(now, monitor.id),
+  ]);
+
+  await writeAuditLog(db, {
+    actorUserId: userId,
+    action: 'monitor.noise_rule_recalculate',
+    targetType: 'monitor',
+    targetId: monitor.id,
+    metadata: {
+      snapshot_id: snapshotId,
+      rules: rules.results.length,
+      removed_lines: filtered.removedLines,
+    },
+    now,
+  });
+
+  const updated = await getMonitor(db, userId, monitor.id);
+  if (!updated) return { ok: false, reason: 'not_found' };
+  return { ok: true, snapshot_id: snapshotId, monitor: updated };
+}
+
 export async function runScheduled(
   _controller: ScheduledController,
   env: Env,
   _ctx: ExecutionContext,
 ): Promise<void> {
-  await runScheduledTick(env.DB, Date.now(), fetch, env.APP_URL ?? DEFAULT_APP_URL);
+  await runScheduledTick(
+    env.DB,
+    Date.now(),
+    fetch,
+    env.APP_URL ?? DEFAULT_APP_URL,
+    flagEnabled(env.VERIFICATION_ENABLED, true),
+  );
 }
+
+export { applyNoiseRules, previewNoiseRules } from './noise';

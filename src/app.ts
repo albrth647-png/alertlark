@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppEnv } from './modules/shared/env';
-import { jsonError, securityHeaders } from './modules/shared/http';
+import { jsonError, csrfProtection, securityHeaders } from './modules/shared/http';
 import { log } from './modules/shared/log';
 import { realGitHubClient, type GitHubClient } from './modules/auth/github';
 import { beginGithubAuth, handleGithubCallback, handleLogout } from './modules/auth/routes';
@@ -9,15 +9,28 @@ import { handleAppPage } from './modules/web/dashboard';
 import { requireApiKey, requireSession } from './modules/api/middleware';
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from './modules/api/api-keys';
 import {
+  handleCreateReportApi,
+  handleListReportsApi,
+  handleRegenerateReportApi,
+  handleRevokeReportApi,
+} from './modules/api/reports';
+import {
   handleCreateMonitorApi,
   handleDeleteMonitorApi,
   handleGetMonitorApi,
   handleListEventsApi,
+  handleCreateRuleApi,
+  handleDeleteRuleApi,
+  handleIgnoreChangeApi,
+  handleListRulesApi,
+  handlePreviewRulesApi,
+  handleUpdateRuleApi,
   handleListMonitorsApi,
   handleListWebhookDeliveriesApi,
   handlePauseMonitorApi,
   handleRebaselineMonitorApi,
   handleReplayEventApi,
+  handleSetEventFeedbackApi,
   handleReplayWebhookApi,
   handleResumeMonitorApi,
   handleRotateWebhookApi,
@@ -27,11 +40,14 @@ import {
 import type { Fetcher } from './modules/checker/fetch';
 import {
   handleCreateMonitor,
+  handleCreateRule,
   handleDeleteMonitor,
+  handleDeleteRule,
   handleMonitorDetail,
   handleNewMonitorPage,
   handlePauseMonitor,
   handleRebaselineMonitor,
+  handleSetEventFeedback,
   handleReplayWebhook,
   handleResumeMonitor,
   handleRotateWebhook,
@@ -41,6 +57,16 @@ import {
 import { renderLanding } from './modules/web/landing';
 import { renderSampleReport } from './modules/web/sample-report';
 import { handleWaitlist } from './modules/web/waitlist';
+import {
+  handleReportsPage,
+  handleCreateReport,
+  handleRevokeReport,
+  handleRegenerateReport,
+  handlePublicReport,
+} from './modules/web/reports';
+import { handleBillingPage, handleCreateOrder } from './modules/web/billing';
+import { handlePlaybooksPage } from './modules/web/playbooks';
+import { handleActivateOrderApi } from './modules/api/billing';
 
 export interface AppDependencies {
   github?: GitHubClient;
@@ -59,6 +85,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   const app = new Hono<AppEnv>();
 
   app.use('*', securityHeaders);
+  app.use('*', csrfProtection);
 
   app.get('/', (c) => {
     const waitlistState = c.req.query('waitlist');
@@ -80,6 +107,8 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/monitors', handleCreateMonitor);
   app.get('/app/monitors/:id', handleMonitorDetail);
   app.post('/app/monitors/:id', handleUpdateMonitor);
+  app.post('/app/monitors/:id/rules', handleCreateRule);
+  app.post('/app/monitors/:id/rules/:ruleId/delete', handleDeleteRule);
   app.post('/app/monitors/:id/pause', handlePauseMonitor);
   app.post('/app/monitors/:id/resume', handleResumeMonitor);
   app.post('/app/monitors/:id/rebaseline', (c) => handleRebaselineMonitor(c, webhookFetcher));
@@ -88,7 +117,16 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/monitors/:id/events/:eventId/replay', (c) =>
     handleReplayWebhook(c, webhookFetcher),
   );
+  app.post('/app/monitors/:id/events/:eventId/feedback', handleSetEventFeedback);
   app.post('/app/monitors/:id/delete', handleDeleteMonitor);
+  app.get('/app/reports', handleReportsPage);
+  app.post('/app/reports', handleCreateReport);
+  app.post('/app/reports/:id/revoke', handleRevokeReport);
+  app.post('/app/reports/:id/regenerate', handleRegenerateReport);
+  app.get('/app/billing', handleBillingPage);
+  app.post('/app/billing', handleCreateOrder);
+  app.get('/app/playbooks', handlePlaybooksPage);
+  app.get('/r/:token', handlePublicReport);
 
   app.post('/waitlist', handleWaitlist);
 
@@ -113,11 +151,23 @@ export function createApp(dependencies: AppDependencies = {}) {
   );
   app.post('/api/v1/monitors/:id/webhook/rotate', requireApiKey, handleRotateWebhookApi);
   app.get('/api/v1/monitors/:id/webhook/deliveries', requireApiKey, handleListWebhookDeliveriesApi);
+  app.get('/api/v1/monitors/:id/rules', requireApiKey, handleListRulesApi);
+  app.post('/api/v1/monitors/:id/rules', requireApiKey, handleCreateRuleApi);
+  app.patch('/api/v1/monitors/:id/rules/:ruleId', requireApiKey, handleUpdateRuleApi);
+  app.delete('/api/v1/monitors/:id/rules/:ruleId', requireApiKey, handleDeleteRuleApi);
+  app.post('/api/v1/monitors/:id/rules/preview', requireApiKey, handlePreviewRulesApi);
+  app.post('/api/v1/monitors/:id/ignore', requireApiKey, handleIgnoreChangeApi);
   app.post('/api/v1/events/:id/replay', requireApiKey, (c) =>
     handleReplayEventApi(c, webhookFetcher),
   );
+  app.post('/api/v1/events/:id/feedback', requireApiKey, handleSetEventFeedbackApi);
   app.delete('/api/v1/monitors/:id', requireApiKey, handleDeleteMonitorApi);
   app.get('/api/v1/events', requireApiKey, handleListEventsApi);
+  app.get('/api/v1/reports', requireApiKey, handleListReportsApi);
+  app.post('/api/v1/reports', requireApiKey, handleCreateReportApi);
+  app.post('/api/v1/reports/:id/revoke', requireApiKey, handleRevokeReportApi);
+  app.post('/api/v1/reports/:id/regenerate', requireApiKey, handleRegenerateReportApi);
+  app.post('/api/v1/admin/orders/:id/activate', handleActivateOrderApi);
 
   app.get('/health', async (c) => {
     try {

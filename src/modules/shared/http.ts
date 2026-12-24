@@ -20,7 +20,9 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
-  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (!c.req.path.startsWith('/r/')) {
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   c.header('Cross-Origin-Opener-Policy', 'same-origin');
 
@@ -30,6 +32,59 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
 };
 
 export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 429 | 500 | 503;
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function protectedFromCsrf(path: string): boolean {
+  return (
+    path === '/app' ||
+    path.startsWith('/app/') ||
+    path === '/auth/logout' ||
+    path.startsWith('/api/v1/api-keys') ||
+    path.startsWith('/admin')
+  );
+}
+
+function allowedOrigins(c: Context<AppEnv>): Set<string> {
+  const origins = new Set<string>();
+  try {
+    origins.add(new URL(c.req.url).origin);
+  } catch {
+    // Ignore malformed request URLs.
+  }
+  if (c.env.APP_URL) {
+    try {
+      origins.add(new URL(c.env.APP_URL).origin);
+    } catch {
+      // Ignore malformed APP_URL.
+    }
+  }
+  return origins;
+}
+
+export const csrfProtection: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (MUTATING_METHODS.has(c.req.method.toUpperCase()) && protectedFromCsrf(c.req.path)) {
+    const fetchSite = (c.req.header('sec-fetch-site') ?? '').toLowerCase();
+    const origin = c.req.header('origin');
+    let blocked = fetchSite === 'cross-site';
+    if (!blocked && origin !== undefined) {
+      let valid = false;
+      if (origin !== 'null') {
+        try {
+          valid = allowedOrigins(c).has(new URL(origin).origin);
+        } catch {
+          valid = false;
+        }
+      }
+      blocked = !valid;
+    }
+    if (blocked) {
+      c.header('Cache-Control', 'no-store');
+      return c.text('Cross-site request blocked.', 403);
+    }
+  }
+  await next();
+};
 
 export function jsonError(
   c: Context<AppEnv>,

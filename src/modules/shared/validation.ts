@@ -59,3 +59,60 @@ export const waitlistSchema = z
   });
 
 export type WaitlistInput = z.infer<typeof waitlistSchema>;
+
+export type RuleType = 'ignore_line_contains' | 'ignore_regex';
+
+export const ruleTypeSchema = z.enum(['ignore_line_contains', 'ignore_regex']);
+
+export const rulePatternLimits = {
+  ignore_line_contains: 500,
+  ignore_regex: 200,
+} as const;
+
+export function isDangerousRegex(pattern: string): boolean {
+  // Backreferences can force exponential work in some engines.
+  if (/\\[1-9]/.test(pattern)) return true;
+  // Nested quantifiers such as (a+)+ or (a*)*.
+  if (/\([^)]*[*+{][^)]*\)[*+{]/.test(pattern)) return true;
+  // Adjacent quantifiers such as a++ or a**.
+  if (/[*+?]\s*[*+?]/.test(pattern)) return true;
+  return false;
+}
+
+export function validateRulePattern(
+  type: RuleType,
+  pattern: string,
+): { ok: true } | { ok: false; message: string; code: 'invalid_rule' | 'pattern_too_complex' } {
+  const limit = rulePatternLimits[type];
+  if (pattern.trim().length === 0) {
+    return { ok: false, code: 'invalid_rule', message: 'Pattern is required.' };
+  }
+  if (pattern.length > limit) {
+    return {
+      ok: false,
+      code: 'invalid_rule',
+      message: `Pattern must be at most ${limit} characters.`,
+    };
+  }
+
+  if (type === 'ignore_regex') {
+    if (isDangerousRegex(pattern)) {
+      return {
+        ok: false,
+        code: 'pattern_too_complex',
+        message: 'Pattern contains a dangerous or unsupported construct.',
+      };
+    }
+    try {
+      new RegExp(pattern);
+    } catch {
+      return {
+        ok: false,
+        code: 'invalid_rule',
+        message: 'Pattern is not a valid regular expression.',
+      };
+    }
+  }
+
+  return { ok: true };
+}

@@ -11,6 +11,21 @@ export interface Env {
   ADMIN_TOKEN?: string;
   PAYGATE_API_BASE?: string;
   PAYGATE_WALLET?: string;
+  PAYGATE_API_ENDPOINT?: string;
+  PAYGATE_WALLET_ADDRESS?: string;
+  PAYGATE_PUBLIC_KEY?: string;
+  PAYMENT_PROVIDER?: string;
+  VERIFICATION_ENABLED?: string;
+  EVIDENCE_REPORTS_ENABLED?: string;
+  SUPPORT_EMAIL?: string;
+}
+
+export function flagEnabled(value: string | undefined, defaultValue = true): boolean {
+  if (value === undefined || value.trim() === '') return defaultValue;
+  const normalized = value.trim().toLowerCase();
+  return (
+    normalized !== 'false' && normalized !== '0' && normalized !== 'off' && normalized !== 'no'
+  );
 }
 
 export type AppEnv = {

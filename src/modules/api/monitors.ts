@@ -12,8 +12,17 @@ import {
   resumeMonitor,
   updateMonitor,
 } from '../monitors/service';
+import {
+  createRule,
+  deleteRule,
+  ignoreChange,
+  listRules,
+  previewRules,
+  updateRule,
+} from '../monitors/rules';
 import { getUserPlan } from '../auth/api-keys';
 import { rebaselineMonitor } from '../checker';
+import { setEventFeedback } from '../notifier/feedback';
 import type { Fetcher } from '../checker/fetch';
 import {
   DEFAULT_APP_URL,
@@ -327,4 +336,221 @@ export async function handleListWebhookDeliveriesApi(c: Context<AppEnv>): Promis
   const deliveries = await listWebhookDeliveries(c.env.DB, userId(c), monitorId);
   c.header('Cache-Control', 'no-store');
   return c.json({ data: deliveries });
+}
+
+export async function handleListRulesApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const user = userId(c);
+  try {
+    const rules = await listRules(c.env.DB, user, monitorId);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ data: rules });
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handleCreateRuleApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const body = await parseJsonBody(c);
+  if (body === null) {
+    return jsonError(c, 400, 'invalid_json', 'The request body must be valid JSON.');
+  }
+  const value = body as {
+    type?: unknown;
+    pattern?: unknown;
+    active?: unknown;
+    created_from_event_id?: unknown;
+  };
+  if (typeof value.type !== 'string' || typeof value.pattern !== 'string') {
+    return jsonError(c, 422, 'invalid_rule', 'type and pattern are required.');
+  }
+  const active =
+    value.active === 0 || value.active === false ? 0 : value.active === undefined ? 1 : 1;
+  const createdFrom =
+    typeof value.created_from_event_id === 'string' ? value.created_from_event_id : null;
+  try {
+    const rule = await createRule(
+      c.env.DB,
+      userId(c),
+      monitorId,
+      {
+        type: value.type as 'ignore_line_contains' | 'ignore_regex',
+        pattern: value.pattern,
+        active,
+        created_from_event_id: createdFrom,
+      },
+      Date.now(),
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json({ data: rule }, 201);
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handleUpdateRuleApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const ruleId = c.req.param('ruleId') ?? '';
+  const body = await parseJsonBody(c);
+  if (body === null) {
+    return jsonError(c, 400, 'invalid_json', 'The request body must be valid JSON.');
+  }
+  const value = body as { type?: unknown; pattern?: unknown; active?: unknown };
+  const patch: {
+    type?: 'ignore_line_contains' | 'ignore_regex';
+    pattern?: string;
+    active?: number;
+  } = {};
+  if (value.type !== undefined) {
+    if (typeof value.type !== 'string') {
+      return jsonError(c, 422, 'invalid_rule', 'type must be a string.');
+    }
+    patch.type = value.type as 'ignore_line_contains' | 'ignore_regex';
+  }
+  if (value.pattern !== undefined) {
+    if (typeof value.pattern !== 'string') {
+      return jsonError(c, 422, 'invalid_rule', 'pattern must be a string.');
+    }
+    patch.pattern = value.pattern;
+  }
+  if (value.active !== undefined) {
+    patch.active = value.active === 0 || value.active === false ? 0 : 1;
+  }
+  try {
+    const rule = await updateRule(c.env.DB, userId(c), monitorId, ruleId, patch, Date.now());
+    if (!rule) {
+      return jsonError(c, 404, 'not_found', 'Rule not found.');
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.json({ data: rule });
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handleDeleteRuleApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const ruleId = c.req.param('ruleId') ?? '';
+  try {
+    const deleted = await deleteRule(c.env.DB, userId(c), monitorId, ruleId, Date.now());
+    if (!deleted) {
+      return jsonError(c, 404, 'not_found', 'Rule not found.');
+    }
+    c.header('Cache-Control', 'no-store');
+    return c.body(null, 204);
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handlePreviewRulesApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, userId(c), monitorId);
+  if (!monitor) {
+    return jsonError(c, 404, 'not_found', 'Monitor not found.');
+  }
+  const body = await parseJsonBody(c);
+  if (body === null) {
+    return jsonError(c, 400, 'invalid_json', 'The request body must be valid JSON.');
+  }
+  const value = body as { text?: unknown; rules?: unknown };
+  if (typeof value.text !== 'string') {
+    return jsonError(c, 422, 'invalid_preview', 'text is required.');
+  }
+  let rules: Array<{
+    type: 'ignore_line_contains' | 'ignore_regex';
+    pattern: string;
+    active?: number;
+  }> = [];
+  if (Array.isArray(value.rules)) {
+    for (const item of value.rules) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof (item as { type?: unknown }).type === 'string' &&
+        typeof (item as { pattern?: unknown }).pattern === 'string'
+      ) {
+        rules.push({
+          type: (item as { type: string }).type as 'ignore_line_contains' | 'ignore_regex',
+          pattern: (item as { pattern: string }).pattern,
+          active: 1,
+        });
+      }
+    }
+  } else {
+    const stored = await listRules(c.env.DB, userId(c), monitorId);
+    rules = stored.map((rule) => ({
+      type: rule.type,
+      pattern: rule.pattern,
+      active: rule.active,
+    }));
+  }
+  const preview = await previewRules(value.text, rules);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ data: preview });
+}
+
+export async function handleIgnoreChangeApi(c: Context<AppEnv>): Promise<Response> {
+  const monitorId = c.req.param('id') ?? '';
+  const body = await parseJsonBody(c);
+  if (body === null) {
+    return jsonError(c, 400, 'invalid_json', 'The request body must be valid JSON.');
+  }
+  const value = body as { text?: unknown; event_id?: unknown };
+  if (typeof value.text !== 'string') {
+    return jsonError(c, 422, 'invalid_rule', 'text is required.');
+  }
+  const eventId = typeof value.event_id === 'string' ? value.event_id : null;
+  try {
+    const rule = await ignoreChange(
+      c.env.DB,
+      userId(c),
+      monitorId,
+      value.text,
+      eventId,
+      Date.now(),
+    );
+    c.header('Cache-Control', 'no-store');
+    return c.json({ data: rule }, 201);
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handleSetEventFeedbackApi(c: Context<AppEnv>): Promise<Response> {
+  const eventId = c.req.param('id') ?? '';
+  const body = await parseJsonBody(c);
+  if (body === null) {
+    return jsonError(c, 400, 'invalid_json', 'The request body must be valid JSON.');
+  }
+  const verdict =
+    body && typeof body === 'object' && typeof (body as { verdict?: unknown }).verdict === 'string'
+      ? (body as { verdict: string }).verdict
+      : '';
+  if (verdict !== 'useful' && verdict !== 'noise') {
+    return jsonError(c, 400, 'invalid_verdict', 'verdict must be useful or noise.');
+  }
+  const ok = await setEventFeedback(
+    c.env.DB,
+    userId(c),
+    eventId,
+    verdict as 'useful' | 'noise',
+    Date.now(),
+  );
+  if (!ok) {
+    return jsonError(c, 404, 'not_found', 'Event not found.');
+  }
+  c.header('Cache-Control', 'no-store');
+  return c.json({ data: { event_id: eventId, verdict } });
 }
