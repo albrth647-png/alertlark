@@ -273,7 +273,7 @@ export async function handleRegenerateReport(c: Context<AppEnv>): Promise<Respon
   }
 }
 
-function renderPayload(payload: Record<string, unknown>): string {
+export function renderPublicReport(payload: Record<string, unknown>): string {
   const monitors = Array.isArray(payload.monitors) ? payload.monitors : [];
   const verified = Array.isArray(payload.verified_changes) ? payload.verified_changes : [];
   const incidents = Array.isArray(payload.health_incidents) ? payload.health_incidents : [];
@@ -408,5 +408,5 @@ export async function handlePublicReport(c: Context<AppEnv>): Promise<Response> 
   c.header('Cache-Control', 'no-store');
   c.header('X-Robots-Tag', 'noindex, nofollow, noarchive');
   c.header('Referrer-Policy', 'no-referrer');
-  return c.html(renderPayload(payload));
+  return c.html(renderPublicReport(payload));
 }

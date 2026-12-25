@@ -14,5 +14,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src", "test", "paygate-worker", "vitest.config.ts"]
+  "include": ["src", "test", "paygate-worker", "vitest.config.ts", "vitest.a11y.config.ts"]
 }

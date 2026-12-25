@@ -14,7 +14,7 @@ Fase 1 tiene cinco features implementadas, probadas, commiteadas y desplegadas:
 | `phase1-checker`    | 19 verdes (`test/checker.test.ts`, CHECK-01..CHECK-16 + regresiones)   | Cron `runScheduled`, baseline inicial, chequeo sin cambios, candidatos con verificación (confirmado, transitorio, superseded, expirado), salud `healthy`/`degraded`, eventos `monitor.degraded`/`monitor.recovered`, stats diarias, snapshot `verified_change`, webhook HMAC-SHA256, reintentos con backoff hasta 3 intentos y log `webhook_deliveries`.                                                                                                                                                       |
 | `phase1-webhook-dx` | 18 verdes (`test/webhook-dx.test.ts`, FR-4/FR-5/FR-6/FR-16 + P6-01/02) | Webhook DX completo (`webhook.test`, replay con mismo `event_id`, rotación con gracia 24 h y doble firma solo mientras la gracia sigue vigente, limpieza del secreto anterior vencido en cada tick, log visible en dashboard y API, payload `WebhookEvent` del contrato), rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard con candidatos/overdue/eventos/entregas y botones, y endpoints API nuevos. Commiteado; la última corrección P6 quedó en `fa0d6ee`. |
 
-Total de Fase 1: **85 tests**. Suite completa actual: **16 archivos, 209 tests en verde** (incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3 y proxy de checkout). Cada feature tiene `spec.md`, `proofs.md` y `verification.md` en `.specs/features/`; `phase1-webhook-dx` está documentada en `.specs/features/phase1-webhook-dx/spec.md`.
+Total de Fase 1: **85 tests**. Suite completa actual: **18 archivos, 220 tests en verde** (17 archivos/211 en Workers, incluido smoke E2E HTTP, más 1 archivo/9 de accesibilidad axe en Node; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3 y proxy de checkout). Cada feature tiene `spec.md`, `proofs.md` y `verification.md` en `.specs/features/`; `phase1-webhook-dx` está documentada en `.specs/features/phase1-webhook-dx/spec.md`.
 
 ## Migraciones
 
@@ -44,7 +44,7 @@ Las migraciones son manuales y requieren backup D1 previo; el workflow de CI no 
 | `npm run typecheck`                                  | Pasa (exit 0)                          |
 | `npm run lint`                                       | Pasa (exit 0)                          |
 | `npm run format:check`                               | Pasa (exit 0)                          |
-| `npm test`                                           | Pasa: 16 archivos, 209 tests, 0 fallos |
+| `npm test`                                           | Pasa: 18 archivos, 220 tests, 0 fallos |
 | `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                          |
 | `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                          |
 
@@ -80,7 +80,7 @@ Revisión de código contra `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprin
 
 - Login real con GitHub OAuth (el flujo se probó con cliente fake; falta confirmar la callback URL en la OAuth App y hacer el walk en navegador).
 - Walk de navegador del dashboard, `/app/settings`, `/app/reports`, `/r/:token`, `/admin` y flujo de pago real con tarjeta.
-- Accesibilidad axe en navegador real (pendiente de P12).
+- Accesibilidad axe automática en jsdom: cubierta por `test/a11y/pages.test.ts` (sin contraste por falta de layout). Revisión axe/teclado en navegador real pendiente de P12.
 
 ## Próximo paso
 

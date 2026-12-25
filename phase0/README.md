@@ -23,7 +23,7 @@ Validar con agencias pequeñas (5–25 clientes) y developers que valoran **veri
 - Formulario y endpoint `POST /waitlist` con validación Zod: email normalizado y único, `role`, `client_count`, `current_tool`, `main_pain`, `willingness_to_pay`, `source`, `consent_at`, honeypot y límite de tamaño. Upsert por email, errores estables y sin PII en logs.
 - Migraciones `migrations/0001_init.sql`–`0005_automatic_billing.sql` aplicadas en D1 remota: `0001` crea la waitlist calificada y el esquema se completó con `0002_oauth_states.sql`, `0003_phase1_schema.sql`, `0004_phase3_integrity.sql` y `0005_automatic_billing.sql`.
 - `GET /health` verifica Worker + D1.
-- Suite actual: **16 archivos, 209 tests en verde** con `@cloudflare/vitest-plugin@^1.13.2` (Vitest limitado a `test/**/*.test.ts`); `test/landing.test.ts` (13 tests) cubre landing, sample report, assets, waitlist, health y correo de soporte.
+- Suite actual: **18 archivos, 220 tests en verde** (17 archivos/211 en Workers con `@cloudflare/vitest-plugin@^1.13.2` limitado a `test/**/*.test.ts` excepto `test/a11y/`, más 1 archivo/9 de accesibilidad axe en Node con `vitest.a11y.config.ts`); `test/landing.test.ts` (13 tests) cubre landing, sample report, assets, waitlist, health y correo de soporte.
 - Assets propios (`/assets/app.css`, `/assets/app.js`, `/favicon.svg`); sin CDNs, sin cookies ni trackers; CSP restrictiva y cabeceras de seguridad.
 
 ## Qué falta (requiere fundador / cuentas / tiempo)

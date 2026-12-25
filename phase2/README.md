@@ -16,7 +16,7 @@
 | Landing y muestra    | `test/landing.test.ts`                                           | Landing actualizada con lenguaje de beta privada, CTAs de GitHub, features/precios honestos, footer legal y email de soporte; sample de Evidence Report actualizado.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Checkout proxy       | `test/paygate-worker.test.ts`                                    | Worker `alertlark-paygate` que expone el checkout hospedado en `alertlark-paygate.relvidra.workers.dev`, reenvía al endpoint dedicado de PayGate preservando query cruda, fuerza `domain` del checkout, reenvía `PGTO-IPCountry` y oculta errores upstream.                                                                                                                                                                                                                                                                                                                                        |
 
-Total actual: **16 archivos, 209 tests en verde** (incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3 y proxy de checkout).
+Total actual: **18 archivos, 220 tests en verde** (17 archivos/211 en Workers + 1 archivo/9 de axe en Node; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3, proxy de checkout, smoke E2E HTTP y accesibilidad axe automática).
 
 ## Rutas disponibles
 
@@ -47,7 +47,7 @@ Total actual: **16 archivos, 209 tests en verde** (incluye landing de Fase 0, Fa
 | `npm run typecheck`                                  | Pasa (exit 0)                                         |
 | `npm run lint`                                       | Pasa (exit 0)                                         |
 | `npm run format:check`                               | Pasa (exit 0)                                         |
-| `npm test`                                           | Pasa: 16 archivos, 209 tests (actualizado 2026-12-25) |
+| `npm test`                                           | Pasa: 18 archivos, 220 tests (actualizado 2026-12-25) |
 | `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                         |
 | `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                         |
 
@@ -81,8 +81,8 @@ Total actual: **16 archivos, 209 tests en verde** (incluye landing de Fase 0, Fa
 ## Remediación P8 (2026-12-25, completada)
 
 - **Barrido documental:** actualizados `phase0/README.md`, `phase1/README.md`, `phase2/README.md`, `phase3/README.md`, `.specs/features/phase2-billing/tasks.md`, `blueprint/TRD.md`, `blueprint/ARCHITECTURE.md`, `blueprint/MODULES.md`, `blueprint/RULES.md`, `blueprint/MEMORY.md`, `AGENTS.md`, `README.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md` y este plan de remediación; documentación de conectores mantenida como discovery/draft sin aprobar.
-- **Verificación:** suite **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
-- **Pendiente (P9–P13):** validación humana de Fase 0, checklist legal/fiscal, runbook y pago real de prueba, QA de lanzamiento/OAuth/axe/beta y prueba de rollback/restore.
+- **Verificación:** suite actual **18 archivos, 220 tests en verde** (17/211 Workers + 1/9 axe en Node); typecheck, lint, format check y dry-runs de ambos Workers en verde. Fase 1 del plan de corrección de código completada el 2026-12-25: axe automático (`test/a11y/pages.test.ts`) y smoke E2E HTTP (`test/e2e-flows.test.ts`).
+- **Pendiente (P9–P13):** validación humana de Fase 0, checklist legal/fiscal, runbook y pago real de prueba, QA de lanzamiento con OAuth/navegador real/contraste/onboarding beta y prueba de rollback/restore.
 
 ## Pendiente en Fase 2 / bloqueos operativos
 

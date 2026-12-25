@@ -37,7 +37,7 @@ export function renderSiteFooter(support?: string): string {
     </footer>`;
 }
 
-function renderLegalPage(
+export function renderLegalPage(
   title: string,
   description: string,
   body: string,
@@ -80,6 +80,33 @@ function renderLegalPage(
     ${renderSiteFooter(support)}
   </body>
 </html>`;
+}
+
+export function renderTermsPage(support = DEFAULT_SUPPORT_EMAIL): string {
+  return renderLegalPage(
+    'Terms of Service',
+    'Terms of Service for AlertLark.',
+    termsBody(support),
+    support,
+  );
+}
+
+export function renderPrivacyPage(support = DEFAULT_SUPPORT_EMAIL): string {
+  return renderLegalPage(
+    'Privacy Policy',
+    'Privacy Policy for AlertLark.',
+    privacyBody(support),
+    support,
+  );
+}
+
+export function renderRefundPolicyPage(support = DEFAULT_SUPPORT_EMAIL): string {
+  return renderLegalPage(
+    'Refund Policy',
+    'Refund Policy for AlertLark.',
+    refundBody(support),
+    support,
+  );
 }
 
 function termsBody(support: string): string {
@@ -253,25 +280,17 @@ function refundBody(support: string): string {
       </section>`;
 }
 
-function renderFor(
-  c: Context<AppEnv>,
-  title: string,
-  description: string,
-  body: (support: string) => string,
-): Response {
-  const support = supportEmail(c);
-  c.header('Cache-Control', 'public, max-age=300');
-  return c.html(renderLegalPage(title, description, body(support), support));
-}
-
 export function handleTermsPage(c: Context<AppEnv>): Response {
-  return renderFor(c, 'Terms of Service', 'Terms of Service for AlertLark.', termsBody);
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.html(renderTermsPage(supportEmail(c)));
 }
 
 export function handlePrivacyPage(c: Context<AppEnv>): Response {
-  return renderFor(c, 'Privacy Policy', 'Privacy Policy for AlertLark.', privacyBody);
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.html(renderPrivacyPage(supportEmail(c)));
 }
 
 export function handleRefundPolicyPage(c: Context<AppEnv>): Response {
-  return renderFor(c, 'Refund Policy', 'Refund Policy for AlertLark.', refundBody);
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.html(renderRefundPolicyPage(supportEmail(c)));
 }

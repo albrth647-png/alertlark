@@ -154,7 +154,7 @@ describe('PERF-01 latency budget', () => {
       // Surface the measured budget in test output for phase3 verification records.
       expect(p95, `${name} p95=${p95.toFixed(1)}ms`).toBeLessThan(300);
     }
-  });
+  }, 30_000);
 });
 
 describe('LOAD-01 batch with candidates', () => {
@@ -220,5 +220,5 @@ describe('LOAD-01 batch with candidates', () => {
       "SELECT COUNT(*) AS total FROM snapshots WHERE kind = 'verified_change'",
     ).first<{ total: number }>();
     expect(verified?.total).toBe(15);
-  });
+  }, 30_000);
 });

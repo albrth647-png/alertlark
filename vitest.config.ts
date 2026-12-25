@@ -17,7 +17,14 @@ export default defineConfig(async () => {
     ],
     test: {
       include: ['test/**/*.test.ts'],
-      exclude: ['node_modules/**', '.claude/**', '.agents/**', 'skills/**', 'blueprint/**'],
+      exclude: [
+        'node_modules/**',
+        '.claude/**',
+        '.agents/**',
+        'skills/**',
+        'blueprint/**',
+        'test/a11y/**',
+      ],
       setupFiles: ['./test/apply-migrations.ts'],
     },
   };
