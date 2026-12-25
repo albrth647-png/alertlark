@@ -138,9 +138,7 @@ describe('RT-01 exponential backoff with deterministic jitter', () => {
 
     const capped = webhookRetryDelayMs(10, 3600, 'evt_cap');
     expect(capped).toBe(6 * 60 * 60 * 1000);
-    expect(webhookRetryDelayMs(0, 60, 'evt_zero')).toBe(
-      webhookRetryDelayMs(1, 60, 'evt_zero'),
-    );
+    expect(webhookRetryDelayMs(0, 60, 'evt_zero')).toBe(webhookRetryDelayMs(1, 60, 'evt_zero'));
   });
 });
 

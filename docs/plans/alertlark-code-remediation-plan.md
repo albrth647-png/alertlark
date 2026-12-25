@@ -5,7 +5,8 @@
 ## Estado
 
 - **Fase 1 — QA automático:** completada el 2026-12-25.
-- **Fases 2 y 3:** pendientes de aprobación/ejecución.
+- **Fase 2 — Robustez y seguridad de código:** completada, migrada en D1 remota y desplegada el 2026-12-25.
+- **Fase 3 — Calidad y operación como código:** pendiente de ejecución.
 
 ## Fase 1 — Cerrar el QA automático (completada)
 
@@ -20,11 +21,12 @@
 - `axe-core`: motor de reglas de accesibilidad WCAG.
 - `jsdom` y `@types/jsdom`: DOM simulado en Node para ejecutar axe fuera de Workers (`happy-dom` se probó y falla en el runtime de Workers).
 
-## Fase 2 — Robustez y seguridad de código (pendiente)
+## Fase 2 — Robustez y seguridad de código (completada)
 
-1. **Rate limiting distribuido (PR-3C).** Contador atómico en D1 por IP/usuario y ventana; respuestas `429` con `Retry-After`; limpieza en el cron; aplicar en waitlist, login, creación de orden/checkout y API v1; migración aditiva y tests de abuso.
-2. **Keyring de PayGate (PR-3D).** Aceptar varios `key_id` (clave vigente y anterior) desde env; `fail-closed` ante `kid` desconocido; tests de firma válida, rotada y desconocida.
-3. **Reintentos de webhook configurables (PR-3A).** Backoff exponencial con jitter y topes por cuenta/monitor; compatibilidad con los eventos actuales; tests de reintentos y estado final.
+1. **Rate limiting distribuido (PR-3C).** `migrations/0006_rate_limits.sql` + `src/modules/shared/rate-limit.ts`: contador atómico en D1 por ventana fija y clave `scope:` + SHA-256 (nunca IP ni user id en claro); límites waitlist 10/10 min por IP, login 20/10 min por IP, órdenes 8/10 min por usuario y API v1 60/min por usuario; respuestas `429` con `Retry-After` y headers `RateLimit-*`; limpieza de buckets vencidos en cada tick (`cleanupRateLimits`); tests `RL-01..06` en `test/rate-limit.test.ts`. El limitador del login admin sigue en memoria. Commit `9d3a60a`.
+2. **Keyring de PayGate (PR-3D).** `verifyPayGateSignatureWithKeyring` acepta la clave vigente (`PAYGATE_PUBLIC_KEY`, `PAYGATE_PUBLIC_KEY_ID`) y la anterior opcional (`PAYGATE_PUBLIC_KEY_PREVIOUS`, `PAYGATE_PUBLIC_KEY_ID_PREVIOUS`); configuración incompleta, duplicada o malformada falla cerrado (503) y `kid` desconocido devuelve 403; tests `PGKEY-01..03` en `test/billing.test.ts`. Commit `8d697a4`.
+3. **Reintentos de webhook configurables (PR-3A).** `migrations/0007_webhook_retry_settings.sql` añade `monitors.webhook_max_attempts` (1–3, default 3) y `monitors.webhook_retry_base_seconds` (10–3600 s, default 60); `webhookRetryDelayMs` aplica `base × 2^(intento-1)` con jitter determinista [0.5, 1.0] derivado del `event_id` y tope de 6 h; formulario web, API y validación actualizados; tests `RT-01..05` en `test/webhook-retry.test.ts`. Commit `5206616`.
+4. **Verificación y despliegue.** `npm test`: 20 archivos, 234 tests en verde (19 archivos/225 en Workers + 1 archivo/9 de axe en Node); typecheck, lint, format:check y dry-runs de ambos Workers en verde. Migraciones `0006`/`0007` aplicadas en D1 remota tras backup `backups/alertlark-pre-0006-20261225T133331Z.sql`; push y deploy en `master` el 2026-12-25.
 
 ## Fase 3 — Calidad y operación como código (pendiente)
 

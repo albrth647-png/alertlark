@@ -1,6 +1,6 @@
 # Fase 2 — Estado, verificación y pendientes
 
-> Actualizado el 2026-12-25. Fase 2 está implementada, probada y desplegada con `PAYMENTS_ENABLED=false`; las migraciones `0001`–`0005` están aplicadas en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La remediación P1–P8 está completada y la corrección P3–P7 de `fa0d6ee` fue desplegada el 2026-12-25. La Fase 0 sigue activa en paralelo (validación humana pendiente: outreach, entrevistas, samples, pago real y decisión).
+> Actualizado el 2026-12-25. Fase 2 está implementada, probada y desplegada con `PAYMENTS_ENABLED=false`; las migraciones `0001`–`0007` están aplicadas en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La remediación P1–P8 está completada, la corrección P3–P7 de `fa0d6ee` fue desplegada el 2026-12-25 y la Fase 2 del plan de corrección de código (rate limiting D1, keyring PayGate y reintentos de webhook configurables) está completada y desplegada el 2026-12-25. La Fase 0 sigue activa en paralelo (validación humana pendiente: outreach, entrevistas, samples, pago real y decisión).
 
 ## Resumen
 
@@ -16,7 +16,7 @@
 | Landing y muestra    | `test/landing.test.ts`                                           | Landing actualizada con lenguaje de beta privada, CTAs de GitHub, features/precios honestos, footer legal y email de soporte; sample de Evidence Report actualizado.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Checkout proxy       | `test/paygate-worker.test.ts`                                    | Worker `alertlark-paygate` que expone el checkout hospedado en `alertlark-paygate.relvidra.workers.dev`, reenvía al endpoint dedicado de PayGate preservando query cruda, fuerza `domain` del checkout, reenvía `PGTO-IPCountry` y oculta errores upstream.                                                                                                                                                                                                                                                                                                                                        |
 
-Total actual: **18 archivos, 220 tests en verde** (17 archivos/211 en Workers + 1 archivo/9 de axe en Node; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3, proxy de checkout, smoke E2E HTTP y accesibilidad axe automática).
+Total actual: **20 archivos, 234 tests en verde** (19 archivos/225 en Workers + 1 archivo/9 de axe en Node; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3, proxy de checkout, smoke E2E HTTP, accesibilidad axe automática, rate limiting `RL-01..06`, keyring PayGate `PGKEY-01..03` y reintentos de webhook `RT-01..05`).
 
 ## Rutas disponibles
 
@@ -38,7 +38,7 @@ Total actual: **18 archivos, 220 tests en verde** (17 archivos/211 en Workers + 
 
 ## Migraciones
 
-`migrations/0003_phase1_schema.sql` incluye todas las tablas de Fase 2. `migrations/0004_phase3_integrity.sql` añade triggers de inmutabilidad (aplicada en D1 remota el 2026-12-24). `migrations/0005_automatic_billing.sql` añade `orders.ipn_token`, `reconcile_attempts`, `last_reconciled_at` y el índice único parcial de `tx_hash`; aplicada en D1 remota el 2026-12-25 tras backup (`backups/alertlark-pre-0005-20261225T003638Z.sql`).
+`migrations/0003_phase1_schema.sql` incluye todas las tablas de Fase 2. `migrations/0004_phase3_integrity.sql` añade triggers de inmutabilidad (aplicada en D1 remota el 2026-12-24). `migrations/0005_automatic_billing.sql` añade `orders.ipn_token`, `reconcile_attempts`, `last_reconciled_at` y el índice único parcial de `tx_hash`; aplicada en D1 remota el 2026-12-25 tras backup (`backups/alertlark-pre-0005-20261225T003638Z.sql`). `migrations/0006_rate_limits.sql` añade `rate_limits` (clave SHA-256, limpieza en tick) y `migrations/0007_webhook_retry_settings.sql` añade `monitors.webhook_max_attempts` (1–3, default 3) y `monitors.webhook_retry_base_seconds` (10–3600, default 60); ambas aplicadas en D1 remota el 2026-12-25 tras backup `backups/alertlark-pre-0006-20261225T133331Z.sql`.
 
 ## Verificación ejecutada (2026-12-25)
 
@@ -47,7 +47,7 @@ Total actual: **18 archivos, 220 tests en verde** (17 archivos/211 en Workers + 
 | `npm run typecheck`                                  | Pasa (exit 0)                                         |
 | `npm run lint`                                       | Pasa (exit 0)                                         |
 | `npm run format:check`                               | Pasa (exit 0)                                         |
-| `npm test`                                           | Pasa: 18 archivos, 220 tests (actualizado 2026-12-25) |
+| `npm test`                                           | Pasa: 20 archivos, 234 tests (actualizado 2026-12-25) |
 | `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                         |
 | `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                         |
 
@@ -81,8 +81,15 @@ Total actual: **18 archivos, 220 tests en verde** (17 archivos/211 en Workers + 
 ## Remediación P8 (2026-12-25, completada)
 
 - **Barrido documental:** actualizados `phase0/README.md`, `phase1/README.md`, `phase2/README.md`, `phase3/README.md`, `.specs/features/phase2-billing/tasks.md`, `blueprint/TRD.md`, `blueprint/ARCHITECTURE.md`, `blueprint/MODULES.md`, `blueprint/RULES.md`, `blueprint/MEMORY.md`, `AGENTS.md`, `README.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md` y este plan de remediación; documentación de conectores mantenida como discovery/draft sin aprobar.
-- **Verificación:** suite actual **18 archivos, 220 tests en verde** (17/211 Workers + 1/9 axe en Node); typecheck, lint, format check y dry-runs de ambos Workers en verde. Fase 1 del plan de corrección de código completada el 2026-12-25: axe automático (`test/a11y/pages.test.ts`) y smoke E2E HTTP (`test/e2e-flows.test.ts`).
+- **Verificación:** suite actual **20 archivos, 234 tests en verde** (19/225 Workers + 1/9 axe en Node); typecheck, lint, format check y dry-runs de ambos Workers en verde. Fases 1–2 del plan de corrección de código completadas el 2026-12-25: axe automático (`test/a11y/pages.test.ts`), smoke E2E HTTP (`test/e2e-flows.test.ts`), rate limiting D1, keyring PayGate y reintentos de webhook configurables.
 - **Pendiente (P9–P13):** validación humana de Fase 0, checklist legal/fiscal, runbook y pago real de prueba, QA de lanzamiento con OAuth/navegador real/contraste/onboarding beta y prueba de rollback/restore.
+
+## Fase 2 del plan de corrección de código (2026-12-25, completada)
+
+- **Rate limiting distribuido (PR-3C):** `migrations/0006_rate_limits.sql` y `src/modules/shared/rate-limit.ts` con ventana fija y contador atómico en D1; clave `scope:` + SHA-256 (nunca IP ni user id en claro); límites waitlist 10/10 min por IP, login 20/10 min por IP, órdenes 8/10 min por usuario y API v1 60/min por usuario; respuestas 429 con `Retry-After` y headers `RateLimit-*` (JSON o HTML según la ruta); limpieza de buckets vencidos en cada tick con `cleanupRateLimits`; tests `RL-01..06` en `test/rate-limit.test.ts`. El limitador del login admin sigue en memoria.
+- **Keyring de PayGate (PR-3D):** verificación de firma con clave vigente (`PAYGATE_PUBLIC_KEY`, `PAYGATE_PUBLIC_KEY_ID`) y clave anterior opcional (`PAYGATE_PUBLIC_KEY_PREVIOUS`, `PAYGATE_PUBLIC_KEY_ID_PREVIOUS`); configuración incompleta, duplicada o malformada falla cerrado (503) y `kid` desconocido devuelve 403; tests `PGKEY-01..03` en `test/billing.test.ts`.
+- **Reintentos de webhook configurables (PR-3A):** `migrations/0007_webhook_retry_settings.sql` con `webhook_max_attempts` 1–3 (default 3) y `webhook_retry_base_seconds` 10–3600 s (default 60); espera `base × 2^(intento-1) × factor` con jitter determinista [0.5, 1.0] derivado del `event_id` y tope de 6 h; formulario web, API y validación actualizados; tests `RT-01..05` en `test/webhook-retry.test.ts`.
+- **Verificación:** suite **20 archivos, 234 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde. Migraciones `0006`/`0007` aplicadas en D1 remota tras backup; commits `9d3a60a` (rate limit), `8d697a4` (keyring) y `5206616` (reintentos). Fase 3 del plan de corrección de código (contrato ruta↔docs, drill de restore y endurecer CI) sigue pendiente.
 
 ## Pendiente en Fase 2 / bloqueos operativos
 
