@@ -176,3 +176,11 @@ gantt
 | #12   | [Cola, procesamiento por lotes y guardrails de escala](https://github.com/albrth647-png/alertlark/issues/12)                  | Open   | 8      |
 
 **Labels usados:** existentes `enhancement`, `documentation`, `accessibility`; creados `billing`, `retention`, `reliability`.
+
+## Línea en discovery: conectores de aplicaciones
+
+- **Documentos:** [investigación de apps y webs más usadas 2026](../research/alertlark-connectors-apps-2026.md) y [discovery de conectores](alertlark-connectors-discovery.md).
+- **Estado:** exploración abierta el 2026-12-25; sin issues nuevos, sin cambios de código ni de configuración.
+- **Alcance:** monitoreo de fuentes autenticadas en apps usadas por agencias y sus clientes, por dos vías: SaaS con OAuth/API/MCP y app propia del cliente con OAuth/API/MCP. Es una línea distinta de #9 (canales de salida).
+- **Pendiente de decisión:** proveedores prioritarios, quién autoriza (agencia o cliente), solo lectura, planes/límites, conector personalizado y si se aprueba MCP como protocolo de acceso.
+- **Implicación si se aprueba MCP:** actualizar la exclusión vigente de MCP en `AGENTS.md` y `blueprint/MEMORY.md`; usar MCP como acceso no implica añadir IA/LLM.
