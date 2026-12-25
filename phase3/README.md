@@ -1,6 +1,6 @@
 # Fase 3 — Calidad y endurecimiento
 
-> Documentado el 2026-12-24. Esta fase cierra huecos de seguridad, fiabilidad, integridad de evidencia y observabilidad antes de abrir el registro público (Fase 4).
+> Documentado el 2026-12-24; actualizado el 2026-12-25 tras la remediación. Esta fase cierra huecos de seguridad, fiabilidad, integridad de evidencia y observabilidad antes de abrir el registro público (Fase 4). La remediación P1–P8 está completada y el código P3–P7 (`fa0d6ee`) fue desplegado el 2026-12-25; la prueba real de rollback/restore (P13) sigue pendiente.
 
 ## Alcance implementado
 
@@ -25,15 +25,16 @@ npx wrangler d1 export alertlark-db --remote --output "backups/alertlark-pre-000
 npx wrangler d1 migrations apply alertlark-db --remote
 ```
 
-## Verificación (2026-12-24)
+## Verificación (2026-12-25)
 
-| Comando                         | Resultado                                             |
-| ------------------------------- | ----------------------------------------------------- |
-| `npm run typecheck`             | Pasa (exit 0)                                         |
-| `npm run lint`                  | Pasa (exit 0)                                         |
-| `npm run format:check`          | Pasa (exit 0)                                         |
-| `npm test`                      | Pasa: 16 archivos, 209 tests (actualizado 2026-12-25) |
-| `npx wrangler deploy --dry-run` | Pasa (exit 0)                                         |
+| Comando                                              | Resultado                              |
+| ---------------------------------------------------- | -------------------------------------- |
+| `npm run typecheck`                                  | Pasa (exit 0)                          |
+| `npm run lint`                                       | Pasa (exit 0)                          |
+| `npm run format:check`                               | Pasa (exit 0)                          |
+| `npm test`                                           | Pasa: 16 archivos, 209 tests, 0 fallos |
+| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                          |
+| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                          |
 
 ## Revisión contra `blueprint/SECURITY.md`
 
@@ -47,7 +48,9 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 ## Pendiente operativo
 
-- Probar rollback de Worker en producción y registrar el resultado en `phase3/rollback.md`.
-- Revisión legal final de `/terms`, `/privacy` y `/refund-policy`.
-- Completar un pago real de prueba y confirmar la activación automática por callback firmado antes de evaluar `PAYMENTS_ENABLED=true`.
-- Confirmar en la OAuth App de GitHub la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback` (el Worker ya emite esa `redirect_uri`). Secretos de GitHub Actions y de Worker verificados el 2026-12-25.
+- Probar rollback de Worker y restore D1 documentado (P13) y registrar el resultado en `phase3/rollback.md`.
+- Revisión legal/fiscal final de `/terms`, `/privacy` y `/refund-policy` (P10) y checklist operativo.
+- Completar un pago real de prueba y confirmar la activación automática por callback firmado (P11/`#1`) antes de evaluar `PAYMENTS_ENABLED=true`.
+- Confirmar en la OAuth App de GitHub la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback` (el Worker ya emite esa `redirect_uri`) y ejecutar el QA de navegador/OAuth/axe y onboarding beta (P12).
+- Validación humana de Fase 0: outreach, samples, entrevistas, compromisos y decisión (P9); el tracker y el registro de entrevistas siguen vacíos.
+- Secretos de GitHub Actions y de Worker verificados el 2026-12-25; P3–P7 (`fa0d6ee`) desplegados el 2026-12-25.

@@ -1,10 +1,10 @@
 # Phases — AlertLark
 
-> **Estado:** documentación actualizada con la investigación de mercado 2026 y las mejoras aprobadas M1–M8. **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`). **Fase 1 completa en local el 2026-12-24** por pedido del fundador: `phase1-auth`, `phase1-monitors`, `phase1-api`, `phase1-checker` y `phase1-webhook-dx` con 94 tests en verde; incluye Webhook DX completo, rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard completo y deploy en CI. Migraciones `0002`/`0003` aplicadas en D1 remota y Worker desplegado. Estado en `phase1/README.md`.
+> **Estado:** documentación actualizada con la investigación de mercado 2026, las mejoras aprobadas M1–M8 y la remediación P1–P8 (2026-12-25). **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`); la validación humana de Fase 0 (outreach, samples, entrevistas, compromisos, pago real y decisión) sigue pendiente. **Fase 1 completa, commiteada y desplegada desde el 2026-12-24:** `phase1-auth`, `phase1-monitors`, `phase1-api`, `phase1-checker` y `phase1-webhook-dx` (85 tests de Fase 1); incluye Webhook DX completo, rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template` y dashboard completo. Migraciones `0001`–`0005` aplicadas en D1 remota y Worker desplegado. Estado en `phase1/README.md`.
 
-**Fase 2 completa y desplegada desde el 2026-12-25:** Noise Guard, feedback, Evidence Reports, billing automático PayGate.to con callback RSA firmado, reconciliación de respaldo limitada, Worker proxy de checkout, admin de solo lectura, purga, páginas legales, `/app/settings`, eliminación de cuenta, auditoría, playbooks y landing actualizada; **189 tests en verde (16 archivos)**. Migración `0005` aplicada en D1 remota; Worker principal y `alertlark-paygate` desplegados con `PAYMENTS_ENABLED=false`. Pendiente pago real de prueba, revisión legal, onboarding beta y axe en navegador. Estado en `phase2/README.md`.
+**Fase 2 completa y desplegada desde el 2026-12-25:** Noise Guard, feedback, Evidence Reports, billing automático PayGate.to con callback RSA firmado, reconciliación de respaldo limitada, Worker proxy de checkout, admin de solo lectura, purga, páginas legales, `/app/settings`, eliminación de cuenta, auditoría, playbooks y landing actualizada; **209 tests en verde en 16 archivos**. Migraciones `0001`–`0005` aplicadas en D1 remota; Worker principal y `alertlark-paygate` desplegados con `PAYMENTS_ENABLED=false`. P1–P8 de la remediación completados y P3–P7 (`fa0d6ee`) desplegados el 2026-12-25. Pendiente P9–P13: validación humana de Fase 0, pago real de prueba, revisión legal/fiscal, onboarding beta/axe y rollback/restore. Estado en `phase2/README.md`.
 
-**Fase 3 aplicada en remoto:** endurecimiento SSRF/ReDoS/logs/request-id, inmutabilidad D1 (`0004_phase3_integrity.sql` aplicada el 2026-12-24), diagnóstico admin, pruebas adversariales, latencia/load y CI con backup D1; runbooks en `phase3/`. Pendiente prueba real de rollback. Fases 4–5 no iniciadas.
+**Fase 3 aplicada en remoto:** endurecimiento SSRF/ReDoS/logs/request-id, inmutabilidad D1 (`0004_phase3_integrity.sql` aplicada el 2026-12-24), diagnóstico admin, pruebas adversariales, latencia/load y CI con backup D1; runbooks en `phase3/`. Pendiente prueba real de rollback/restore (P13). Fases 4–5 no iniciadas.
 
 ## Mapa de mejoras aprobadas
 
@@ -48,7 +48,7 @@
 - **Requisitos cubiertos:** FR-1, FR-2, FR-3, FR-4, FR-5, FR-6, FR-7, FR-15, FR-16; NFR-1, NFR-2, NFR-6, NFR-9.
 - **Mejoras incluidas:** M1, M2, M5 y modelo de `client_label` (M6).
 - **Entregables:**
-  - Proyecto TypeScript + Hono con D1, migración inicial actualizada al esquema objetivo (o `0002_verified_evidence.sql` si `0001` ya se aplicó en local) y `wrangler.toml`.
+  - Proyecto TypeScript + Hono con D1, migraciones versionadas `0001`–`0005` aplicadas en remoto y `wrangler.toml`.
   - GitHub OAuth, sesiones y API keys.
   - CRUD de monitores con `client_label`, intervalo, webhook, `verify_enabled` y `verify_delay_seconds`; baseline inicial y reset al cambiar URL/selector.
   - Cron + checker con HTMLRewriter, normalización, hash, diff y validación de integridad; snapshots solo de baseline y cambios verificados.
@@ -66,14 +66,14 @@
 
 ## Fase 2: Ruido, evidencia y cobro antes de lanzar
 
-- **Objetivo:** completar el MVP vendible: reducir ruido, producir evidencia para clientes, aplicar planes/precios y operar una beta cerrada con cobro manual.
+- **Objetivo:** completar el MVP vendible: reducir ruido, producir evidencia para clientes, aplicar planes/precios y operar una beta cerrada con cobro automático.
 - **Requisitos cubiertos:** FR-8, FR-9, FR-10, FR-17, FR-18, FR-19; NFR-4, NFR-7, NFR-8, NFR-9.
 - **Mejoras incluidas:** M3, M4, M7, M8 y filtros por `client_label` (M6).
 - **Entregables:**
   - Noise Guard: reglas `ignore_line_contains` / `ignore_regex` (máx. 20 activas), validación anti-ReDoS, preview, “Ignore this change” y recálculo de baseline sin `change.detected`.
   - Feedback `useful`/`noise` por evento y métricas en dashboard.
   - Evidence Report congelado con token de 256 bits (solo hash), `/r/:token` sin login, expiración/revocación, headers `noindex/no-store/no-referrer`, sin PII y estilos de impresión; cuota Starter 10/Pro 50 por mes; sin reportes compartibles en Free.
-  - Planes Free/Starter/Pro en configuración central con límites aplicados en web, API y scheduler; retención 7/90/365 días y purga diaria que conserva el baseline vigente.
+  - Planes Free/Starter/Pro en configuración central con límites aplicados en web, API y el planificador del `checker`; retención 7/90/365 días y purga diaria que conserva el baseline vigente.
   - Pantalla de billing, creación de orden y link PayGate.to; callback GET firmado que activa o extiende automáticamente el plan por 30 días (idempotente, `tx_hash` único global); reconciliación de respaldo limitada; job de expiración que pausa monitores sobrantes y revoca links activos al bajar a Free.
   - Playbooks de arranque (Pricing Page, Terms/Policy, Client Critical Pages, Docs/Changelog).
   - Actualización de la landing con estados reales, sample/evidence y planes; accesibilidad básica.
@@ -83,7 +83,7 @@
   - Un usuario Starter crea un Evidence Report con 0 cambios que muestra cobertura y valor; el link funciona sin login, no filtra PII, expira/revoca correctamente y no se puede crear desde Free.
   - “Ignore this change” + preview crea una regla y ajusta el baseline sin emitir `change.detected`; una regex peligrosa se rechaza.
   - Un callback PayGate firmado activa una orden pagada y el usuario pasa a plan pago por 30 días; un callback repetido es idempotente; una tx reutilizada se rechaza; al expirar/bajar a Free se revocan links activos.
-  - `PAYMENTS_ENABLED=true` solo después de que M3 y M4 estén operativos y términos/privacidad/reembolso estén publicados.
+  - `PAYMENTS_ENABLED=true` solo después de que M3 y M4 estén operativos, términos/privacidad/reembolso estén publicados, la revisión legal/fiscal esté cerrada y exista un pago real de prueba documentado (P10/P11/`#1`).
   - Al menos 1 orden pagada activada automáticamente y 5 usuarios beta con monitor activo; cero violaciones críticas de axe en landing y dashboard.
 - **Dependencias:** Fase 1; pago de prueba de Fase 0; términos, privacidad y política de reembolso publicados antes de cobrar.
 

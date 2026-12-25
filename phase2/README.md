@@ -1,6 +1,6 @@
 # Fase 2 — Estado, verificación y pendientes
 
-> Documentado el 2026-12-25. Fase 2 está implementada, probada y desplegada con `PAYMENTS_ENABLED=false`; la migración `0005` está aplicada en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La Fase 0 sigue activa en paralelo (outreach, entrevistas, samples, pago real y decisión).
+> Actualizado el 2026-12-25. Fase 2 está implementada, probada y desplegada con `PAYMENTS_ENABLED=false`; las migraciones `0001`–`0005` están aplicadas en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La remediación P1–P8 está completada y la corrección P3–P7 de `fa0d6ee` fue desplegada el 2026-12-25. La Fase 0 sigue activa en paralelo (validación humana pendiente: outreach, entrevistas, samples, pago real y decisión).
 
 ## Resumen
 
@@ -32,9 +32,9 @@ Total actual: **16 archivos, 209 tests en verde** (incluye landing de Fase 0, Fa
 - Checkout: `GET {endpoint}/control/wallet.php?address={wallet}&callback={callback}` devuelve `address_in`, `polygon_address_in` e `ipn_token`; el link hospedado es `{checkoutDomain}/pay.php?address={address_in}&amount=...&email=...&currency=USD&domain={checkoutHost}`. El checkout no se incrusta en iframe.
 - Callback: GET con `order_id` propio + campos oficiales (`value_coin`, `coin`, `txid_in`, `txid_out`, `address_in`, `value_forwarded_coin`, `address_out`). Exige `X-PayGate-Signature` (RSA-2048 SHA-256 PKCS#1 v1.5) y `X-PayGate-Key-Id` sobre la URL registrada + query exacta; si falla, responde 403. Responde `ok` 200 para callbacks válidos (incluidos repetidos) y reintentos del proveedor.
 - Monto: los pagos con tarjeta llegan en USDC tras la comisión del proveedor; siguiendo el SDK/plugins oficiales de PayGate, se acepta `value_coin >= 60%` del total USD de la orden y se rechazan déficits mayores (`amount_mismatch`).
-- Suscripción: PayGate.to no ofrece cobro recurrente con tarjeta guardada. Cada pago confirmado activa o extiende 30 días desde `max(now, plan_expires_at)`; si un usuario Pro compra Starter mientras Pro está activo, conserva Pro y suma 30 días. Al vencer sin nuevo pago, el scheduler lo baja a Free, pausa monitores sobrantes y revoca links activos.
+- Suscripción: PayGate.to no ofrece cobro recurrente con tarjeta guardada. Cada pago confirmado activa o extiende 30 días desde `max(now, plan_expires_at)`; si un usuario Pro compra Starter mientras Pro está activo, conserva Pro y suma 30 días. Al vencer sin nuevo pago, el planificador del `checker` lo baja a Free, pausa monitores sobrantes y revoca links activos.
 - `tx_hash` es único global (índice parcial `0005`): una transacción no puede activar dos órdenes. Los callbacks repetidos no duplican activación ni auditoría.
-- Reconciliación de respaldo: el scheduler consulta `GET {endpoint}/control/payment-status.php?ipn_token=...` solo para órdenes pendientes con edad mínima de 2 min, espaciado de 10 min, máximo 8 intentos y 2 comprobaciones por tick. El callback firmado sigue siendo la fuente principal, tal como advierte la documentación oficial.
+- Reconciliación de respaldo: el planificador del `checker` consulta `GET {endpoint}/control/payment-status.php?ipn_token=...` solo para órdenes pendientes con edad mínima de 2 min, espaciado de 10 min, máximo 8 intentos y 2 comprobaciones por tick. El callback firmado sigue siendo la fuente principal, tal como advierte la documentación oficial.
 
 ## Migraciones
 
@@ -57,26 +57,32 @@ Total actual: **16 archivos, 209 tests en verde** (incluye landing de Fase 0, Fa
 - **P2 — FR-17:** `POST /api/v1/monitors/:id/ignore` recalcula el baseline desde `candidate_raw_content` cuando existe un candidato pendiente; sin candidato usa el `raw_content` del baseline vigente. El CRUD normal (`createRule`, `updateRule`, `deleteRule`) sigue recalculando desde el baseline. El recálculo actualiza `last_hash`, `last_raw_hash` y `baseline_snapshot_id`, marca el candidato como `superseded` con `resolved_at`, registra auditoría con `source`/`candidate_id` y no emite `change.detected`. Tests `FR-17` en `test/noise-guard.test.ts`.
 - **Verificación y deploy:** typecheck, lint, format check, 194 tests en ese momento y dry-runs en verde; commit `6bdf114` y `npx wrangler deploy` correcto (version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`). Verificado en producción `/health` 200 y que `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` muestran `sopothlark@gmail.com` sin el correo anterior. El fundador confirmó el 2026-12-25 la recepción de un correo de prueba en el buzón.
 
-## Remediación P3 (2026-12-25, implementada en local)
+## Remediación P3 (2026-12-25, commiteada y desplegada)
 
 - **UI y rutas web:** el detalle del monitor muestra el diff del candidato pendiente con el grupo accesible “Ignore this change” y `POST /app/monitors/:id/ignore/preview` muestra la preview SSR del texto normalizado/filtrado (candidato `candidate_raw_content`) sin guardar nada; al confirmar `POST /app/monitors/:id/ignore` crea una regla activa `ignore_line_contains` con `ignoreChange` y ejecuta el recálculo P2 desde `candidate_raw_content`, redirigiendo a `?notice=ignore-ok` con “Rule saved. Baseline adjusted without an alert.”. El formulario de reglas añade `POST /app/monitors/:id/rules/preview` sobre el `raw_content` del baseline vigente.
 - **Seguridad y validación:** formularios SSR sin JS inline ni dependencias nuevas (compatibles con CSP), CSRF global en `/app/*`, ownership por `user_id` (404 para otro usuario), `assertRuleCanBeCreated` compartido para validar longitud/patrón, anti-ReDoS, duplicados y máximo de 20 reglas activas antes de preview y al confirmar; no se emite `change.detected`.
 - **Tests y verificación:** `P3-01..07` en `test/noise-guard.test.ts` cubren detalle/preview/confirmación, aislamiento, CSRF, límite de 20 reglas, validación/anti-ReDoS, preview de regla general y error sin candidato. Suite total en ese momento **16 archivos, 201 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
-- **Estado:** commit y push realizados en `master` el 2026-12-25; deploy pendiente.
+- **Estado:** commit y push realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25.
 
-## Remediación P4/P5 (2026-12-25, implementada en local)
+## Remediación P4/P5 (2026-12-25, commiteadas y desplegadas)
 
 - **P4 — Evidence Reports:** `createReport` limita el título a 120 caracteres (121 devuelve 400 `invalid_report`), valida `period_start` contra `limits.retentionDays` del plan (Starter 90 días, Pro 365 días) y rechaza periodos anteriores con `period_out_of_retention` (API 422 y página web 422 con el mensaje de retención); el periodo invertido sigue devolviendo 400 `invalid_report`. El formulario de `/app/reports` usa `maxlength="120"`. No cambian `EVIDENCE_REPORTS_ENABLED` ni la cuota mensual. Tests `P4-01..04` en `test/evidence.test.ts` y docs `blueprint/SECURITY.md` y `blueprint/MODULES.md`.
 - **P5 — API keys:** se aplica la opción A: `createApiKey` solo emite `al_live_` y `authenticateApiKey` solo acepta `al_live_`; una clave `al_test_` devuelve 401 sin actualizar `last_used_at`. Se conservan hash SHA-256, visualización única y revocación inmediata. Test `P5-01` en `test/api.test.ts`; FR-7 de `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md` describen solo `al_live_`.
 - **Verificación:** suite total en ese momento **16 archivos, 206 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
-- **Estado:** commit y push realizados en `master` el 2026-12-25; deploy pendiente. P6 y P7 se implementaron en la misma pasada.
+- **Estado:** commit y push realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25. P6 y P7 se implementaron en la misma pasada.
 
-## Remediación P6/P7 (2026-12-25, implementada en local)
+## Remediación P6/P7 (2026-12-25, commiteadas y desplegadas)
 
 - **P6 — secreto anterior de webhook:** `signAndSend` solo firma con `X-AlertLark-Signature-Previous` mientras `webhook_secret_prev_expires_at` es no nulo y `> now`; un secreto vencido nunca se usa aunque la fila no se haya limpiado. `cleanupExpiredWebhookSecrets` pone `webhook_secret_previous` y `webhook_secret_prev_expires_at` en `NULL` para filas vencidas y se ejecuta en cada tick de `runScheduledTick`, sin tocar monitores sin rotación ni secretos vigentes. Tests `P6-01..02` en `test/webhook-dx.test.ts`.
 - **P7 — retención de waitlist:** `blueprint/SCHEMA.md` y `/privacy` indican “90 días desde el alta o solicitud de borrado”; se elimina “hasta contactar + 90 días”. La purga diaria mantiene `DELETE FROM waitlist WHERE created_at < now - 90 días` con el comentario de política correcto y la eliminación de cuenta sigue borrando la waitlist por email. Test `P7-01` en `test/account-settings.test.ts` y retención en `BILL-10` (`test/billing.test.ts`).
 - **Verificación:** suite total **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
-- **Estado:** commit y push realizados en `master` el 2026-12-25; deploy pendiente.
+- **Estado:** commit y push realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25.
+
+## Remediación P8 (2026-12-25, completada)
+
+- **Barrido documental:** actualizados `phase0/README.md`, `phase1/README.md`, `phase2/README.md`, `phase3/README.md`, `.specs/features/phase2-billing/tasks.md`, `blueprint/TRD.md`, `blueprint/ARCHITECTURE.md`, `blueprint/MODULES.md`, `blueprint/RULES.md`, `blueprint/MEMORY.md`, `AGENTS.md`, `README.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md` y este plan de remediación; documentación de conectores mantenida como discovery/draft sin aprobar.
+- **Verificación:** suite **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
+- **Pendiente (P9–P13):** validación humana de Fase 0, checklist legal/fiscal, runbook y pago real de prueba, QA de lanzamiento/OAuth/axe/beta y prueba de rollback/restore.
 
 ## Pendiente en Fase 2 / bloqueos operativos
 

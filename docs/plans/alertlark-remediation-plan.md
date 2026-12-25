@@ -1,7 +1,7 @@
 # Project Plan: AlertLark — Remediación de auditoría y cierre de lanzamiento
 
 **Generated:** 2026-12-25
-**Status:** Draft
+**Status:** Active — P1–P8 completados (2026-12-25); P9–P13 pendientes
 **Owner:** @albrth647-png
 **Base auditada:** `606d923` · 2026-12-25
 **Documentos relacionados:** [Plan de completitud](alertlark-completeness-plan.md) · [Prioridades P0–P4 y auditoría de cobertura](alertlark-priority-roadmap.md) · [MEMORY](../../blueprint/MEMORY.md) · [Fase 0](../../phase0/README.md) · [Fase 1](../../phase1/README.md) · [Fase 2](../../phase2/README.md) · [Fase 3](../../phase3/README.md)
@@ -11,6 +11,12 @@
 ## Overview
 
 Plan para corregir todas las brechas detectadas entre la documentación y el código real de AlertLark, migrar el correo de soporte a `sopothlark@gmail.com` y cerrar los bloqueos operativos de lanzamiento. Mantiene el alcance del MVP, el presupuesto de infraestructura de $0 y `PAYMENTS_ENABLED=false` hasta completar la validación legal/fiscal y el pago real de prueba.
+
+## Estado de ejecución (2026-12-25)
+
+- **P1–P8:** completados y desplegados en `master`: P1/P2 en `6bdf114`; P3–P7 en `fa0d6ee`, desplegados y verificados en producción el 2026-12-25 (sin migraciones nuevas, `PAYMENTS_ENABLED=false`); P8 documentado en esta pasada.
+- **P9:** bloqueado / no ejecutado; requiere outreach, samples, entrevistas, compromisos, pago real y decisión humana con evidencia verificable.
+- **P10–P13:** pendientes (checklist legal/fiscal, runbook/prueba de pago y expiración, QA de lanzamiento/beta y rollback/restore).
 
 ## Goals
 
@@ -185,7 +191,7 @@ flowchart TB
 
 **User story:** Como usuario del dashboard, quiero previsualizar el texto filtrado y pulsar “Ignore this change” desde el diff del candidato para crear una regla sin usar la API.
 
-**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/web/monitors.ts`, `src/app.ts`, `src/modules/monitors/rules.ts` (`assertRuleCanBeCreated` reutilizado por `createRule` y por las vistas previas) y `src/modules/web/assets.ts`; tests `P3-01..07` en `test/noise-guard.test.ts`.
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit `fa0d6ee` en `master`; desplegado y verificado en producción el 2026-12-25) en `src/modules/web/monitors.ts`, `src/app.ts`, `src/modules/monitors/rules.ts` (`assertRuleCanBeCreated` reutilizado por `createRule` y por las vistas previas) y `src/modules/web/assets.ts`; tests `P3-01..07` en `test/noise-guard.test.ts`.
 
 **Criterios de aceptación:**
 
@@ -203,7 +209,7 @@ flowchart TB
 - **Servicio:** `src/modules/monitors/rules.ts` extrae `assertRuleCanBeCreated` para compartir validación de longitud/patrón, anti-ReDoS, duplicados y máximo de 20 reglas activas entre `createRule` y las vistas previas web; `ignoreChange` mantiene `recalculateFromPendingCandidate: true` de P2.
 - **Tests:** 7 tests nuevos `P3-01..07` en `test/noise-guard.test.ts`; suite total **16 archivos, 201 tests en verde**.
 - **Verificación local:** `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` y ambos `wrangler deploy --dry-run` en verde.
-- **Commit y push:** realizados en `master` el 2026-12-25; deploy pendiente.
+- **Commit y push:** realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25.
 
 ### P4 — Alinear contrato de Evidence Reports: título de 120 caracteres y `period_out_of_retention`
 
@@ -211,7 +217,7 @@ flowchart TB
 
 **User story:** Como usuario, quiero que los límites de Evidence Reports coincidan con la política de retención y seguridad documentada.
 
-**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/evidence/service.ts`, `src/modules/web/reports.ts` y tests `P4-01..04` en `test/evidence.test.ts`; documentación alineada en `blueprint/SECURITY.md` y `blueprint/MODULES.md`.
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit `fa0d6ee` en `master`; desplegado y verificado en producción el 2026-12-25) en `src/modules/evidence/service.ts`, `src/modules/web/reports.ts` y tests `P4-01..04` en `test/evidence.test.ts`; documentación alineada en `blueprint/SECURITY.md` y `blueprint/MODULES.md`.
 
 **Criterios de aceptación:**
 
@@ -227,6 +233,7 @@ flowchart TB
 - **Servicio y API:** `createReport` acepta títulos de hasta 120 caracteres (121 devuelve 400 `invalid_report`) y rechaza `period_start < now - limits.retentionDays * 24 h` con 422 `period_out_of_retention`; el orden de validación mantiene el periodo invertido como 400 `invalid_report`. El mapeo de errores de la API ya propaga 422; la cuota mensual y `EVIDENCE_REPORTS_ENABLED` no cambian.
 - **Web:** el formulario de `/app/reports` usa `maxlength="120"` y los errores de retención muestran la página de error con status 422 y mensaje estable.
 - **Tests y documentación:** `P4-01..04` en `test/evidence.test.ts` (120/121, frontera 90/365 días y regresión de periodo invertido, API 422 y formulario web); `blueprint/SECURITY.md` y `blueprint/MODULES.md` documentan 120 caracteres y `period_out_of_retention`.
+- **Commit y push:** realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25.
 
 ### P5 — Unificar contrato de API keys: eliminar la ambigüedad de `al_test_`
 
@@ -234,7 +241,7 @@ flowchart TB
 
 **User story:** Como developer, quiero un contrato de API keys sin prefijos ambiguos para saber exactamente qué credenciales pueden emitirse y usarse.
 
-**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/auth/api-keys.ts` (solo `al_live_`) y tests `P5-01` en `test/api.test.ts`; documentación alineada en `blueprint/PRD.md` (FR-7), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md`. Se eligió la opción recomendada A: no se emiten ni aceptan claves `al_test_`.
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit `fa0d6ee` en `master`; desplegado y verificado en producción el 2026-12-25) en `src/modules/auth/api-keys.ts` (solo `al_live_`) y tests `P5-01` en `test/api.test.ts`; documentación alineada en `blueprint/PRD.md` (FR-7), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md`. Se eligió la opción recomendada A: no se emiten ni aceptan claves `al_test_`.
 
 **Criterios de aceptación (opción recomendada A):**
 
@@ -249,6 +256,7 @@ flowchart TB
 
 - **Servicio:** `createApiKey` sigue emitiendo únicamente `al_live_`; `authenticateApiKey` rechaza cualquier prefijo distinto de `al_live_` antes de consultar D1, por lo que una clave `al_test_` devuelve 401 sin actualizar `last_used_at`. Se conservan el hash SHA-256, la visualización única y la revocación inmediata.
 - **Tests y documentación:** `P5-01` en `test/api.test.ts` siembra una fila legada `al_test_` y verifica 401 y `last_used_at` nulo; se actualizaron FR-7 de `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md` para describir solo `al_live_`.
+- **Commit y push:** realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25.
 
 ### P6 — Eliminar el secreto anterior de webhook al vencer la gracia de 24 h
 
@@ -256,7 +264,7 @@ flowchart TB
 
 **User story:** Como dueño de un monitor, quiero que el secreto anterior deje de existir al terminar la gracia de 24 horas para reducir la exposición si se filtró.
 
-**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/notifier/webhooks.ts` y `src/modules/checker/index.ts`; tests `P6-01..02` en `test/webhook-dx.test.ts`.
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit `fa0d6ee` en `master`; desplegado y verificado en producción el 2026-12-25) en `src/modules/notifier/webhooks.ts` y `src/modules/checker/index.ts`; tests `P6-01..02` en `test/webhook-dx.test.ts`.
 
 **Criterios de aceptación:**
 
@@ -272,7 +280,7 @@ flowchart TB
 - **Limpieza:** `cleanupExpiredWebhookSecrets(db, now)` actualiza a `NULL` ambas columnas en monitores con `webhook_secret_prev_expires_at IS NOT NULL` y `<= now`; `runScheduledTick` la ejecuta en cada tick del scheduler.
 - **Tests:** `P6-01` comprueba firma doble en gracia y ausencia de firma anterior vencida o con expiración nula sin limpiar; `P6-02` comprueba columnas `NULL` tras el tick y que se preservan el secreto vigente en gracia y el monitor sin rotación.
 - **Verificación local:** suite total **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
-- **Commit y push:** realizados en `master` el 2026-12-25; deploy pendiente.
+- **Commit y push:** realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25.
 
 ### P7 — Alinear retención de waitlist y texto legal con el código real
 
@@ -280,7 +288,7 @@ flowchart TB
 
 **User story:** Como interesado en la beta, quiero que la política pública de retención coincida con lo que el sistema realmente hace con mis datos.
 
-**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `blueprint/SCHEMA.md`, `src/modules/web/legal.ts` y `src/modules/billing/service.ts`; tests `P7-01` en `test/account-settings.test.ts` y retención de waitlist en `test/billing.test.ts` (`BILL-10`).
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit `fa0d6ee` en `master`; desplegado y verificado en producción el 2026-12-25) en `blueprint/SCHEMA.md`, `src/modules/web/legal.ts` y `src/modules/billing/service.ts`; tests `P7-01` en `test/account-settings.test.ts` y retención de waitlist en `test/billing.test.ts` (`BILL-10`).
 
 **Criterios de aceptación (opción recomendada A):**
 
@@ -296,7 +304,7 @@ flowchart TB
 - **Purga y borrado:** `purgeExpiredData` mantiene `DELETE FROM waitlist WHERE created_at < now - 90 días` con comentario de política; la eliminación de cuenta sigue borrando la fila por email normalizado (`test/account-settings.test.ts`).
 - **Tests:** `P7-01` fija el texto de `/privacy`; `BILL-10` verifica la purga de entradas antiguas y conserva las recientes; la eliminación de cuenta verifica que la waitlist se borra.
 - **Verificación local:** suite total **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
-- **Commit y push:** realizados en `master` el 2026-12-25; deploy pendiente.
+- **Commit y push:** realizados en `master` el 2026-12-25 (`fa0d6ee`); deploy y verificación en producción el 2026-12-25.
 
 ### P8 — Barrido documental: estado real, flags, CI/CD, interfaces y conteos de tests
 
@@ -306,24 +314,35 @@ flowchart TB
 
 **Criterios de aceptación:**
 
-- [ ] `phase0/README.md`: eliminar la afirmación de que el resto de `0001_init.sql` sigue siendo esqueleto; reflejar migraciones `0001`–`0005` aplicadas y que la validación humana de Fase 0 sigue pendiente.
-- [ ] `phase1/README.md`: reescribir el estado actual: fases desplegadas, migraciones remotas aplicadas, `phase1-webhook-dx` commiteado, `/app/settings` existe, rama `master`, secretos de CI verificados y conteo real de tests; eliminar “no se hizo push/deploy”, “pendiente de commit” y “próximo paso commitear”.
-- [ ] `phase2/README.md` y `phase3/README.md`: actualizar fechas, conteos de tests y estado de verificación tras todas las correcciones.
-- [ ] `.specs/features/phase2-billing/tasks.md`: marcar el alcance real (billing automático y admin de solo lectura, sin activación manual) y actualizar handoff/estado.
-- [ ] `blueprint/TRD.md`: corregir `EVIDENCE_REPORTS_ENABLED` (activo desde Fase 2; no “false hasta Fase 2”) y la nota de migración inicial.
-- [ ] `blueprint/ARCHITECTURE.md`: corregir frontend (plantillas HTML/SSR con escape, no Hono JSX), rama `master`, CI real (checks, backup, deploy de ambos Workers y smoke; migraciones manuales con backup), y cualquier afirmación de auto-migración.
-- [ ] `blueprint/MODULES.md` y `blueprint/RULES.md`: usar nombres reales de módulos/funciones (`validatePublicUrl`, `runScheduledTick`, `processMonitor`, etc.; sin interfaces inexistentes ni módulo `scheduler` separado), eliminar el alias `@/` si no existe en `tsconfig.json`, cambiar `main` por `master` donde corresponda.
-- [ ] `docs/plans/alertlark-completeness-plan.md`: actualizar notas de soporte/estado, conteo de tests/verificación, enlaces y relación con este plan de remediación; mantener la tabla `#1`–`#12`.
-- [ ] `docs/plans/alertlark-priority-roadmap.md`: actualizar P0.1/PR-0A y estado del correo, enlazar este plan y dejar claro qué candidatos `PR-*` siguen pendientes y cuáles cubre la remediación.
-- [ ] `AGENTS.md`, `README.md` y `blueprint/MEMORY.md`: actualizar conteos reales de archivos/tests, fecha de verificación, decisión del correo y decisiones tomadas en P5/P7.
-- [ ] `docs/plans/alertlark-connectors-*.md`, `docs/research/*` y `docs/specs/alertlark-connectors-implementation-spec.md` permanecen como discovery/draft sin aprobación; no se presentan como implementados.
-- [ ] `npm run format:check` pasa y no quedan referencias obsoletas detectables con búsquedas de control.
+- [x] `phase0/README.md`: eliminar la afirmación de que el resto de `0001_init.sql` sigue siendo esqueleto; reflejar migraciones `0001`–`0005` aplicadas y que la validación humana de Fase 0 sigue pendiente.
+- [x] `phase1/README.md`: reescribir el estado actual: fases desplegadas, migraciones remotas aplicadas, `phase1-webhook-dx` commiteado, `/app/settings` existe, rama `master`, secretos de CI verificados y conteo real de tests; eliminar “no se hizo push/deploy”, “pendiente de commit” y “próximo paso commitear”.
+- [x] `phase2/README.md` y `phase3/README.md`: actualizar fechas, conteos de tests y estado de verificación tras todas las correcciones.
+- [x] `.specs/features/phase2-billing/tasks.md`: marcar el alcance real (billing automático y admin de solo lectura, sin activación manual) y actualizar handoff/estado.
+- [x] `blueprint/TRD.md`: corregir `EVIDENCE_REPORTS_ENABLED` (activo desde Fase 2; no “false hasta Fase 2”) y la nota de migración inicial.
+- [x] `blueprint/ARCHITECTURE.md`: corregir frontend (plantillas HTML/SSR con escape, no Hono JSX), rama `master`, CI real (checks, backup, deploy de ambos Workers y smoke; migraciones manuales con backup), y cualquier afirmación de auto-migración.
+- [x] `blueprint/MODULES.md` y `blueprint/RULES.md`: usar nombres reales de módulos/funciones (`validatePublicUrl`, `runScheduledTick`, `processMonitor`, etc.; sin interfaces inexistentes ni módulo `scheduler` separado), eliminar el alias `@/` si no existe en `tsconfig.json`, cambiar `main` por `master` donde corresponda.
+- [x] `docs/plans/alertlark-completeness-plan.md`: actualizar notas de soporte/estado, conteo de tests/verificación, enlaces y relación con este plan de remediación; mantener la tabla `#1`–`#12`.
+- [x] `docs/plans/alertlark-priority-roadmap.md`: actualizar P0.1/PR-0A y estado del correo, enlazar este plan y dejar claro qué candidatos `PR-*` siguen pendientes y cuáles cubre la remediación.
+- [x] `AGENTS.md`, `README.md` y `blueprint/MEMORY.md`: actualizar conteos reales de archivos/tests, fecha de verificación, decisión del correo y decisiones tomadas en P5/P7.
+- [x] `docs/plans/alertlark-connectors-*.md`, `docs/research/*` y `docs/specs/alertlark-connectors-implementation-spec.md` permanecen como discovery/draft sin aprobación; no se presentan como implementados.
+- [x] `npm run format:check` pasa y no quedan referencias obsoletas detectables con búsquedas de control.
+
+**Estado de implementación (2026-12-25):** completado, commiteado y desplegado en `master`. Documentación alineada con el código real y los flags vigentes; los documentos de conectores y research se mantienen como discovery/draft sin aprobación.
+
+#### Registro de ejecución P8 (2026-12-25)
+
+- **Documentación actualizada:** `phase0/README.md` (migraciones `0001`–`0005`, 16 archivos/209 tests, P9 pendiente y tracker vacío), `phase1/README.md` (estado desplegado, rama `master`, CI real, 85 tests de Fase 1 y suite de 209), `phase2/README.md` y `phase3/README.md` (fechas, conteos, P1–P8 desplegados, bloqueos P9–P13), `.specs/features/phase2-billing/tasks.md` (billing automático y admin de solo lectura, sin activación manual, handoff actualizado), `blueprint/TRD.md` (`EVIDENCE_REPORTS_ENABLED=true` desde Fase 2, migraciones aplicadas), `blueprint/ARCHITECTURE.md` (SSR con `escapeHtml`, rama `master`, CI con backups/deploy de ambos Workers/smoke y migraciones manuales), `blueprint/MODULES.md` y `blueprint/RULES.md` (módulos reales, funciones reales, sin `scheduler` separado ni alias `@/`), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md`, `blueprint/PHASES.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md`, `AGENTS.md`, `README.md`, `blueprint/MEMORY.md` y `.specs/STATE.md`.
+- **Conteos y flags:** **16 archivos, 209 tests en verde** (account-settings 10, admin 6, api 13, auth 18, billing 22, checker 19, evidence 16, feedback 6, hardening 18, landing 13, monitors 17, noise-guard 26, paygate-worker 2, performance 2, playbooks 3, webhook-dx 18); `PAYMENTS_ENABLED=false`, `EVIDENCE_REPORTS_ENABLED=true`, `VERIFICATION_ENABLED=true`.
+- **Verificación:** `npm run format:check`, `npm run typecheck`, `npm run lint`, `npm test` y dry-runs de `alertlark` y `alertlark-paygate` en verde; búsquedas de control sin referencias obsoletas a `main`, Hono JSX, alias `@/`, `assertPublicUrl`, módulo `scheduler` o “deploy pendiente” en la documentación operativa.
+- **Commit, push y deploy:** realizados en `master` el 2026-12-25; sin migraciones nuevas y sin activar pagos.
 
 ### P9 — Ejecutar la validación de Fase 0 y registrar la decisión final
 
 **Puntos:** 8 · **Labels:** `documentation`, `operations` · **Dependencias:** ninguna para iniciar; el pago real se coordina con P11 y `#1`
 
 **User story:** Como fundador, quiero validar con agencias y developers reales que el dolor, la oferta y el precio se sostienen antes de lanzar.
+
+**Estado de implementación (2026-12-25): bloqueado / no ejecutado.** La validación humana de Fase 0 no puede cerrarse con evidencia real desde el repositorio: `phase0/outreach-tracker.csv` contiene 50 filas (`A01`–`A30`, `D01`–`D10`, `R01`–`R10`) sin estado, fechas, seguimiento ni opt-out; `phase0/interviews.md` no registra entrevistas; no hay constancia de samples solicitados/entregados, compromisos de piloto/pre-venta por escrito, agencia que comparta un sample, pago real de prueba ni decisión escrita de avanzar/ajustar/abandonar. No se inventan datos ni se marca P9 como completada; el pago real depende además de P10/P11/`#1` y `PAYMENTS_ENABLED` sigue en `false`. Para desbloquearlo, el fundador debe ejecutar y documentar el outreach, los samples, las entrevistas, los compromisos y el pago de prueba, y registrar la decisión final en `blueprint/MEMORY.md`.
 
 **Criterios de aceptación:**
 

@@ -7,12 +7,13 @@
 - **Typecheck:** `npm run typecheck` con `tsc --noEmit`.
 - **Estructura del proyecto:**
   - `src/index.ts` y `src/app.ts` (router y handlers)
-  - `src/modules/{web,api,auth,monitors,scheduler,checker,notifier,evidence,billing,admin,shared}/`
+  - `src/modules/{web,api,auth,monitors,checker,notifier,evidence,billing,admin,account,shared}/` — el planificador (`runScheduled`, `runScheduledTick`) vive en `checker`; no hay módulo `scheduler` separado
+  - `paygate-worker/` (Worker proxy de checkout)
   - `migrations/` (SQL versionado)
   - `test/` (unitarias e integración con Workers)
   - `.github/workflows/ci.yml`
   - `wrangler.toml` (bindings D1, Cron y variables no secretas)
-- **Convenciones distintas al default:** IDs con prefijo (`usr_`, `mon_`, `evt_`, `ord_`, `snap_`, `cand_`, `rule_`, `fb_`, `rep_`, `dlv_`, `key_`); fechas en D1 como epoch ms UTC y en API como ISO 8601 UTC; errores JSON con forma `{ error: { code, message } }`; imports relativos dentro de módulos y alias `@/` para `src/`.
+- **Convenciones distintas al default:** IDs con prefijo (`usr_`, `mon_`, `evt_`, `ord_`, `snap_`, `cand_`, `rule_`, `fb_`, `rep_`, `dlv_`, `key_`); fechas en D1 como epoch ms UTC y en API como ISO 8601 UTC; errores JSON con forma `{ error: { code, message } }`; imports relativos dentro de módulos (no hay alias `@/` en `tsconfig.json`); plantillas HTML SSR con `escapeHtml` sin JS inline.
 - **Dependencias:** mínimas; Hono, Zod y utilidades de test; cualquier dependencia nueva requiere justificación en el PR y pasar `npm audit --omit=dev`.
 - **Alcance del MVP:** seguir [PRD.md](PRD.md) y [MODULES.md](MODULES.md). No añadir LLM/IA, MCP, screenshots, navegador headless, canales nativos, white-label ni monitoreo Amazon sin decisión en [MEMORY.md](MEMORY.md).
 
@@ -24,14 +25,14 @@
   - `checker` verificación: cambio → candidato `pending` sin evento; re-chequeo coincidente → snapshot `verified_change` + `change.detected`; vuelta al baseline → `transient`; tercer valor → `superseded`; 3 fallos → `expired`; `verify_enabled=0` confirma en el primer chequeo.
   - `checker` salud: transición `healthy→degraded` por fallo estructural/2 fallos de red, evento único, `degraded→healthy` con `monitor.recovered`, baseline intacto y `rebaseline` manual.
   - `checker` Noise Guard: reglas literales y regex, preview, recálculo de baseline sin `change.detected`, límite de 20 reglas, rechazo de regex inválida/peligrosa para ReDoS y texto acotado.
-  - `shared`: `assertPublicUrl` rechaza localhost, IPs privadas, metadata cloud, esquemas no HTTP(S), credenciales en URL y redirects a destinos privados; `validateRulePattern`; `getPlanLimits`; `purgeExpiredData` conserva baseline vigente.
-  - `auth`: callback OAuth con `state` válido/inválido, creación de sesión, logout, API key hasheada y revocación.
-  - `monitors`: CRUD, `client_label`, `verify_enabled`/`verify_delay_seconds`, aislamiento por `user_id`, límites por plan, pausa/borrado, CRUD de reglas y feedback.
-  - `notifier`: firma HMAC-SHA256 sobre `${timestamp}.${rawBody}`, headers de timestamp/event id/kind, entrega 2xx, reintentos con backoff, estado `failed` tras 3 intentos, `webhook_deliveries`, test, replay con mismo `event_id` y rotación con doble firma 24 h.
-  - `evidence`: creación congelada, cuota por plan, token de 256 bits solo hasheado, expiración/revocación, `/r/:token` sin login con headers `noindex/no-store/no-referrer`, sin PII, render con 0 cambios y reporte válido aunque se purguen eventos; bajar a Free revoca links.
-  - `billing`: transiciones de orden, activación de plan, rechazo de pago duplicado o sin `tx_hash`, expiración y pausa de monitores sobrantes.
-  - `scheduler`: lotes pequeños, fallo de un monitor no detiene el lote, selección de candidatos/reintentos, doble ejecución sin duplicar snapshot/evento, purga diaria por retención.
-  - `PHASES`: carga básica de 100 monitores simulados y presupuesto de CPU/escrituras.
+  - `shared`: `validatePublicUrl` rechaza localhost, IPs privadas, metadata cloud, esquemas no HTTP(S) y credenciales en URL; `fetchPage` valida cada redirección con `redirect: 'manual'` y máximo de saltos; `validateRulePattern`; `getPlanLimits`; `escapeHtml`.
+  - `auth`: callback OAuth con `state` válido/inválido, creación de sesión, logout, API key hasheada `al_live_` (y rechazo de `al_test_` con 401) y revocación.
+  - `monitors`: CRUD, `client_label`, `verify_enabled`/`verify_delay_seconds`, aislamiento por `user_id`, límites por plan, pausa/borrado, CRUD de reglas, preview, “Ignore this change” y feedback.
+  - `notifier`: firma HMAC-SHA256 sobre `${timestamp}.${rawBody}`, headers de timestamp/event id/kind, entrega 2xx, reintentos con backoff, estado `failed` tras 3 intentos, `webhook_deliveries`, test, replay con mismo `event_id`, rotación con doble firma 24 h y limpieza del secreto anterior vencido (`cleanupExpiredWebhookSecrets`).
+  - `evidence`: creación congelada, cuota por plan, token de 256 bits solo hasheado, expiración/revocación, `/r/:token` sin login con headers `noindex/no-store/no-referrer`, sin PII, render con 0 cambios, título máximo 120 caracteres, `period_out_of_retention` fuera de la retención del plan y reporte válido aunque se purguen eventos; bajar a Free revoca links.
+  - `billing`: transiciones de orden, callback RSA firmado fail-closed, activación/extensión automática de 30 días, `tx_hash` único global, tolerancia del 60% para tarjeta, reconciliación limitada, rechazo de pago duplicado o sin `tx_hash`, expiración, pausa de monitores sobrantes, revocación de links y `purgeExpiredData` conserva el baseline vigente.
+  - `checker` (planificador): `runScheduledTick` procesa lotes pequeños; fallo de un monitor no detiene el lote; selección de candidatos/reintentos; doble ejecución sin duplicar snapshot/evento; purga diaria por retención; limpieza de secretos vencidos.
+  - `PHASES`: carga básica de 100 monitores simulados y presupuesto de CPU/escrituras; suite actual 16 archivos, 209 tests.
 - **Checks obligatorios antes de merge:** `npm ci`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npx wrangler deploy --dry-run`; CI debe pasar en verde.
 
 ## Seguridad
@@ -45,7 +46,7 @@
 
 ## Cambios
 
-- **Ramas y merge:** rama por cambio con prefijo `feat/`, `fix/` o `docs/` y descripción corta en kebab-case; PR a `main`; `main` protegida con checks obligatorios; el fundador puede auto-aprobar en etapa solo-founder, pero sin saltar CI.
+- **Ramas y merge:** rama por cambio con prefijo `feat/`, `fix/` o `docs/` y descripción corta en kebab-case; PR a `master`; `master` protegida con checks obligatorios; el fundador puede auto-aprobar en etapa solo-founder, pero sin saltar CI.
 - **Alcance del PR:** un objetivo por PR; no mezclar refactor amplio con feature; migraciones D1 incluidas en el mismo PR que las usa.
 - **Referencia a requisitos:** cada PR describe los IDs `FR-n`/`NFR-n` que implementa o modifica y cómo se verificó su criterio de aceptación.
 - **Definición de terminado:** criterio de aceptación cumplido con test o verificación manual documentada; CI verde; documentación afectada actualizada; sin secretos ni datos personales en diffs; deploy verificado en producción si aplica.

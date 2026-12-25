@@ -3,10 +3,18 @@
 **Generated:** 2026-12-25
 **Status:** Approved
 **Owner:** @albrth647-png
+**Plan de remediación relacionado:** [Remediación de auditoría y cierre de lanzamiento](alertlark-remediation-plan.md) (P1–P8 completados; P9–P13 pendientes)
 
 ## Overview
 
 Plan para llevar a AlertLark de MVP técnico desplegado a producto cobrable, retenido y confiable, sin salir del presupuesto de infraestructura de $0 hasta tener ingresos. Cubre la validación del cobro real, retención multicanal, cobertura JSON/exportación, evidencia con marca y una base de fiabilidad y escala.
+
+## Estado de ejecución (2026-12-25)
+
+- **Cobertura técnica actual:** Fases 0–3 implementadas y desplegadas; **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de `alertlark` y `alertlark-paygate` en verde; `PAYMENTS_ENABLED=false`.
+- **Remediación de auditoría:** [P1–P8 completados y desplegados](alertlark-remediation-plan.md) (correo de soporte, FR-17, Noise Guard web, Evidence Reports, API keys `al_live_`, limpieza de secreto webhook, retención de waitlist y barrido documental); P3–P7 en commit `fa0d6ee`, desplegado el 2026-12-25.
+- **Pendientes humanos/operativos:** P9 (validación de Fase 0: outreach, samples, entrevistas, compromisos, pago real y decisión) está bloqueado porque el tracker y el registro de entrevistas están vacíos; P10 checklist legal/fiscal; P11 runbook y pago real de prueba; P12 QA OAuth/navegador/axe/beta; P13 rollback/restore documentado. `#1` sigue abierto y condicionado a P10, P11 y la revisión legal.
+- **Documentación de conectores:** [discovery](alertlark-connectors-discovery.md), [backlog](alertlark-connectors-backlog.md), [especificación](../specs/alertlark-connectors-implementation-spec.md) e investigaciones en `docs/research/` siguen como borrador/discovery sin aprobación ni implementación.
 
 ## Goals
 

@@ -130,7 +130,7 @@ sequenceDiagram
 
 | Capa | Elección | Razón |
 | --- | --- | --- |
-| Frontend | Hono JSX renderizado en el Worker + JavaScript vanilla + CSS propio | Sin build de frontend ni framework pesado; suficiente para landing, dashboard, formularios y vista pública imprimible del Evidence Report. |
+| Frontend | Plantillas HTML SSR generadas en el Worker con `escapeHtml` + JavaScript vanilla + CSS propio | Sin build de frontend ni framework pesado; SSR con escape explícito y CSP restrictiva, suficiente para landing, dashboard, formularios y vista pública imprimible del Evidence Report. |
 | Backend | TypeScript estricto + Hono sobre Cloudflare Workers | Router ligero, tipado y despliegue en el edge con costo gratuito inicial. |
 | Base de datos | Cloudflare D1 (SQLite) | Incluida en el plan gratuito, sin tarjeta; almacena monitores, snapshots de evidencia, candidatos, eventos, stats y reportes con retención controlada. |
 | Hosting | Cloudflare Workers con subdominio `workers.dev` | $0 inicial, HTTPS incluido y sin comprar dominio hasta tener ingresos. |
@@ -143,7 +143,7 @@ sequenceDiagram
 | Auth | GitHub OAuth + sesiones propias hasheadas + API keys | Evita envío de emails y hashing de contraseñas en CPU gratuita; identidad verificada por GitHub. |
 | Pagos | PayGate.to en MVP; FlatCryptoPay en Fase 5 | Checkout hospedado con tarjeta en USD y liquidación en USDC; no se almacenan datos de tarjeta. |
 | Alertas | Webhooks HTTP firmados (Slack, Discord o endpoint propio) | Sin costo de email ni proveedor externo; integración estándar para agencias/devs. |
-| CI/CD | GitHub Actions + Wrangler | Tests, migraciones y deploy automatizados con secretos cifrados de GitHub. |
+| CI/CD | GitHub Actions + Wrangler | Checks, backups D1, deploy de ambos Workers y smoke test automatizados; migraciones D1 manuales con backup previo. |
 | Observabilidad | Cloudflare Logs + estado en D1 | Diagnóstico básico sin costo adicional ni APM externo. |
 
 ## Componentes
@@ -153,7 +153,7 @@ sequenceDiagram
 | Usuario / navegador | Interactúa con landing, waitlist, dashboard, reportes y checkout hospedado. | Worker AlertLark, GitHub OAuth, pasarela de pago. |
 | Lector de evidencia (cliente de agencia) | Abre `/r/:token` sin login para revisar o imprimir el reporte congelado. | Worker AlertLark (ruta pública). |
 | Repositorio GitHub | Guarda código, migraciones y workflows. | GitHub Actions + Wrangler. |
-| GitHub Actions + Wrangler | Ejecuta tests, aplica migraciones D1 y despliega el Worker. | Repositorio GitHub, Cloudflare Workers, Cloudflare D1. |
+| GitHub Actions + Wrangler | Ejecuta checks, exporta backups D1 y despliega el Worker principal y el proxy de checkout con smoke test; las migraciones D1 se aplican manualmente con backup previo. | Repositorio GitHub, Cloudflare Workers, Cloudflare D1. |
 | Cloudflare Cron Trigger | Invoca `scheduled()` cada minuto. | Worker AlertLark. |
 | Worker AlertLark | Enruta HTTP, sirve UI/API/evidencia, ejecuta chequeos y verificaciones, envía webhooks y gestiona órdenes. | Cloudflare D1, GitHub OAuth, sitios objetivo, webhooks de clientes, pasarela de pago. |
 | Cloudflare D1 | Persiste usuarios, sesiones, API keys, monitores, reglas, snapshots, candidatos, eventos, feedback, deliveries, stats, reportes, órdenes, waitlist y auditoría. | Cloudflare Workers. |
@@ -209,7 +209,7 @@ flowchart TD
     Cron[Cloudflare Cron Trigger] --> CF
     GitHub[Repositorio GitHub] --> Actions[GitHub Actions + Wrangler]
     Actions -->|deploy| CF
-    Actions -->|migraciones| D1[(Cloudflare D1)]
+    Actions -->|backup D1| D1[(Cloudflare D1)]
     CF --> D1
     CF --> OAuth[GitHub OAuth]
     CF --> Sites[Sitios web objetivo]
@@ -221,9 +221,9 @@ flowchart TD
 ## Operaciones
 
 - **Entornos:** local con `wrangler dev` y D1 local; producción en Cloudflare con subdominio `workers.dev`. No hay entorno staging separado en el MVP; los PR usan `wrangler deploy --dry-run` y tests.
-- **CI/CD:** GitHub Actions ejecuta `npm ci`, lint, format:check, typecheck y tests en cada PR; en `main` aplica migraciones D1 y despliega con Wrangler. Secretos de Worker: `ADMIN_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BETA_ALLOWLIST`, `PAYGATE_API_ENDPOINT`, `PAYGATE_WALLET_ADDRESS`, `PAYGATE_PUBLIC_KEY` (y `PAYGATE_API_ENDPOINT` en el Worker proxy de checkout). Secretos de GitHub Actions: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Variables no secretas: `APP_NAME`, `APP_URL`, `BETA_MODE`, `PAYMENTS_ENABLED`, `PAYMENT_PROVIDER`, `PAYGATE_CHECKOUT_DOMAIN`, `VERIFICATION_ENABLED`, `EVIDENCE_REPORTS_ENABLED`.
-- **Monitoreo y alertas:** endpoint `/health` verifica Worker y una consulta trivial a D1; logs estructurados en Cloudflare Logs; dashboard admin lista monitores `degraded`/vencidos, candidatos pendientes, eventos webhook `failed`, reportes activos y órdenes pendientes. Alertas externas de infraestructura: notificaciones de Cloudflare y fallo de workflow de GitHub Actions. El Evidence Report muestra huecos de cobertura para que el usuario detecte fallos del scheduler.
-- **Feature flags de rollback:** `VERIFICATION_ENABLED=false` permite confirmar cambios sin re-chequeo si la verificación tuviera un problema operativo (el monitoreo por monitor sigue disponible); `EVIDENCE_REPORTS_ENABLED=false` deshabilita la creación/lectura de reportes nuevos sin borrar datos; `EVIDENCE_REPORTS_ENABLED` se activa en Fase 2.
+- **CI/CD:** GitHub Actions (`.github/workflows/ci.yml`) trabaja sobre la rama `master`: el job `checks` ejecuta `npm ci`, lint, format:check, typecheck, tests, `npm run audit:prod` y dry-runs de ambos Workers en PR/push; `d1-backup` semanal (domingos 03:00 UTC) y backup pre-deploy en push a `master` suben exports D1 como artefactos con 30 días de retención; el job `deploy` (solo push a `master`) hace backup, despliega `alertlark` y `alertlark-paygate` con Wrangler y ejecuta smoke test de `/health`. Las migraciones D1 son manuales con backup previo; CI no las aplica. Secretos de Worker: `ADMIN_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BETA_ALLOWLIST`, `PAYGATE_WALLET_ADDRESS`, `PAYGATE_PUBLIC_KEY` y `PAYGATE_API_ENDPOINT` (este último en el Worker proxy de checkout). Secretos de GitHub Actions: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Variables no secretas: `APP_NAME`, `APP_URL`, `BETA_MODE`, `PAYMENTS_ENABLED`, `PAYMENT_PROVIDER`, `PAYGATE_CHECKOUT_DOMAIN`, `VERIFICATION_ENABLED`, `EVIDENCE_REPORTS_ENABLED`.
+- **Monitoreo y alertas:** endpoint `/health` verifica Worker y una consulta trivial a D1; logs estructurados en Cloudflare Logs; dashboard admin lista monitores `degraded`/vencidos, candidatos pendientes, eventos webhook `failed`, reportes activos y órdenes pendientes. Alertas externas de infraestructura: notificaciones de Cloudflare y fallo de workflow de GitHub Actions. El Evidence Report muestra huecos de cobertura para que el usuario detecte fallos del Cron/checker.
+- **Feature flags de rollback:** `VERIFICATION_ENABLED=false` permite confirmar cambios sin re-chequeo si la verificación tuviera un problema operativo (el monitoreo por monitor sigue disponible); `EVIDENCE_REPORTS_ENABLED=false` deshabilita la creación/lectura de reportes nuevos sin borrar datos (`EVIDENCE_REPORTS_ENABLED=true` desde Fase 2 y activo en producción); `PAYMENTS_ENABLED=false` mantiene el cobro desactivado hasta el pago real de prueba y la revisión legal/fiscal.
 - **Backups y recuperación:** export de D1 con `wrangler d1 export` antes de cada migración; export semanal guardado como artefacto de GitHub Actions con retención de 30 días. Restauración: crear D1 nuevo desde export, verificar datos y cambiar binding. Rollback de código: `wrangler rollback` al deployment anterior.
 
 ## Riesgos
