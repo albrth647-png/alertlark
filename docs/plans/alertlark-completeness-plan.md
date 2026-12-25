@@ -179,8 +179,14 @@ gantt
 
 ## Línea en discovery: conectores de aplicaciones
 
-- **Documentos:** [investigación de apps y webs más usadas 2026](../research/alertlark-connectors-apps-2026.md) y [discovery de conectores](alertlark-connectors-discovery.md).
-- **Estado:** exploración abierta el 2026-12-25; sin issues nuevos, sin cambios de código ni de configuración.
+- **Documentos:** [investigación de apps y webs más usadas 2026](../research/alertlark-connectors-apps-2026.md), [catálogo de opciones de monitoreo](../research/alertlark-monitoring-use-cases-2026.md), [precios, redes sociales y APIs](../research/alertlark-connectors-pricing-social-2026.md), [discovery de conectores](alertlark-connectors-discovery.md), [especificación técnica propuesta](../specs/alertlark-connectors-implementation-spec.md) y [backlog propuesto](alertlark-connectors-backlog.md).
+- **Estado:** exploración abierta el 2026-12-25; sin issues nuevos, sin cambios de código ni de configuración. Los documentos ampliados incluyen apps como DocuSign, Dropbox/Box, Canva, Pipedrive, Teamwork, Google Analytics/Search Console y las limitaciones/costos de APIs de redes sociales (App Review de Meta, X pay-per-use, TikTok, YouTube, LinkedIn).
 - **Alcance:** monitoreo de fuentes autenticadas en apps usadas por agencias y sus clientes, por dos vías: SaaS con OAuth/API/MCP y app propia del cliente con OAuth/API/MCP. Es una línea distinta de #9 (canales de salida).
 - **Pendiente de decisión:** proveedores prioritarios, quién autoriza (agencia o cliente), solo lectura, planes/límites, conector personalizado y si se aprueba MCP como protocolo de acceso.
 - **Implicación si se aprueba MCP:** actualizar la exclusión vigente de MCP en `AGENTS.md` y `blueprint/MEMORY.md`; usar MCP como acceso no implica añadir IA/LLM.
+
+## Prioridades P0–P4 del fundador y auditoría de cobertura
+
+- **Documento:** [Prioridades P0–P4 y auditoría de cobertura documental](alertlark-priority-roadmap.md) (registrado el 2026-12-25; no crea issues ni cambios de código).
+- **Cobertura actual:** el plan y los issues #1–#12 cubren la mayoría de P0–P3 y todo P4. La auditoría detectó huecos concretos no documentados antes: impuestos/recibos y soporte operativo en el checklist legal, procedimiento de orden de prueba sin abrir pagos al público, expiración real controlada, onboarding con URL de ejemplo/guía de webhook/estado “esperando primer baseline”, recibos básicos y recuperación, evaluación condicional de Stripe/Paddle, diff más inteligente, PDF nativo/marca del cliente, plantillas de reporte/vistas por cliente, webhooks de eventos de cuenta, Noise Guard por cliente, backoff configurable, sharding/concurrencia, watchdog por tasa de error, métricas de verificación/D1/cola, E2E con navegador y staging, rate limiting distribuido, keyring de PayGate y prueba documentada de restore D1.
+- **Candidatos `PR-*`:** 17 tareas candidatas con criterios mínimos y 64 puntos preliminares en el documento; **ninguna es issue todavía** y no se implementan sin aprobación y criterios de aceptación.

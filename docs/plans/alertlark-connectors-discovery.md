@@ -3,6 +3,8 @@
 **Fecha:** 2026-12-25
 **Estado:** Borrador de discovery; no aprobado. Sin issues nuevos, sin cambios de código ni de configuración.
 **Investigación base:** [Apps y webs más usadas por clientes (2026)](../research/alertlark-connectors-apps-2026.md)
+**Investigación ampliada:** [Catálogo de opciones de monitoreo](../research/alertlark-monitoring-use-cases-2026.md) · [Precios, redes sociales y APIs](../research/alertlark-connectors-pricing-social-2026.md)
+**Diseño y planificación propuestos:** [Especificación técnica](../specs/alertlark-connectors-implementation-spec.md) · [Backlog](../plans/alertlark-connectors-backlog.md)
 **Plan vigente:** [Plan de completitud](alertlark-completeness-plan.md)
 
 ## 1. Objetivo
@@ -21,6 +23,9 @@ El flujo de confianza de AlertLark no cambia: el conector solo obtiene el snapsh
 - Los clientes de agencias ya trabajan en Google Workspace, Microsoft 365, WordPress/WooCommerce, Shopify, HubSpot, Notion, Jira/Confluence, Stripe y suites de gestión de proyectos.
 - El producto actual solo monitorea URLs públicas con HTML. Deja fuera hojas de precios, wikis, catálogos, tableros, landings en edición y documentos internos que son los activos que más le importan al cliente.
 - La lista priorizada y las fuentes están en [alertlark-connectors-apps-2026.md](../research/alertlark-connectors-apps-2026.md).
+- El catálogo de qué se puede monitorear (precios/stock, documentos, CRM, proyectos, pagos, firmas, diseño, analítica, publicidad, redes, agenda, app propia y umbrales futuros) está en [alertlark-monitoring-use-cases-2026.md](../research/alertlark-monitoring-use-cases-2026.md).
+- La investigación operativa de precios, redes sociales y límites de APIs está en [alertlark-connectors-pricing-social-2026.md](../research/alertlark-connectors-pricing-social-2026.md): solo APIs oficiales y cuentas propias/gestionadas; Meta requiere App Review, X cobra por uso, TikTok Research API no es comercial, YouTube tiene 10,000 unidades/día y 100 búsquedas/día, LinkedIn exige empresa verificada y vetting. No se promete monitoreo de perfiles públicos de competidores ni scraping con login.
+- Apps ampliadas en la investigación: Canva, DocuSign/PandaDoc/Dropbox Sign, Dropbox/Box, Pipedrive/Attio, Teamwork, FreshBooks, Google Analytics 4/Search Console, Zoho Desk/Help Scout/Gorgias y FreshBooks; cada una con su entrada técnica y riesgos.
 - No es lo mismo que el issue #9: #9 son canales de **salida** (Slack, Discord, Telegram, email). Los conectores de los que hablamos aquí son **fuentes de entrada**.
 
 ## 3. Flujo propuesto (sin aprobar)
@@ -92,6 +97,8 @@ La salida a Slack/Teams/email y a Zapier/Make/n8n sigue en el issue #9 y el webh
 5. Adaptador HubSpot o Microsoft 365.
 6. Conector personalizado OAuth/API/MCP y documentación para clientes.
 7. Cliente MCP (condicionado a decisión).
+
+El [backlog propuesto](alertlark-connectors-backlog.md) desglosa estos candidatos en 10 epics y tareas `CN-*` con puntos, dependencias y criterios de aceptación (incluye adaptadores prioritarios, segunda ola, redes sociales propias y publicidad). La [especificación técnica](../specs/alertlark-connectors-implementation-spec.md) detalla arquitectura, modelo de datos propuesto (`0006_connectors.sql`), cifrado AES-256-GCM, flujo OAuth/PKCE, contrato de adaptadores, integración con el checker, errores/salud, API/UI, seguridad, cuotas y pruebas. **Nada de esto está aprobado ni implementado.**
 
 ## 7. Riesgos y bloqueos
 
