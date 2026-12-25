@@ -1,0 +1,178 @@
+# Project Plan: AlertLark — Plan de completitud
+
+**Generated:** 2026-12-25
+**Status:** Approved
+**Owner:** @albrth647-png
+
+## Overview
+
+Plan para llevar a AlertLark de MVP técnico desplegado a producto cobrable, retenido y confiable, sin salir del presupuesto de infraestructura de $0 hasta tener ingresos. Cubre la validación del cobro real, retención multicanal, cobertura JSON/exportación, evidencia con marca y una base de fiabilidad y escala.
+
+## Goals
+
+- Cerrar el pago real de extremo a extremo y habilitar `PAYMENTS_ENABLED=true` solo con evidencia documentada.
+- Aumentar la retención con recordatorios de renovación, canales de alerta accesibles y avisos proactivos de salud y pagos.
+- Ampliar cobertura y valor con JSONPath, filtros/exportación, Evidence Reports con marca y reportes mensuales programados.
+- Reforzar fiabilidad, accesibilidad y escala sin activar servicios pagos antes de tener ingresos.
+
+## System Architecture
+
+```mermaid
+flowchart TB
+  subgraph Clientes[Clientes]
+    Browser[Browser App]
+    APIClient[API Client]
+    Receiver[Customer Webhook Receiver]
+  end
+
+  subgraph Edge[Cloudflare Edge]
+    Worker[Main Worker - Hono SSR y REST API]
+    Cron[Cron Trigger cada minuto]
+    Proxy[PayGate Checkout Proxy]
+    Watchdog[GitHub Actions Watchdog]
+  end
+
+  subgraph Planificados[Servicios planificados]
+    Notify[Notification Service]
+    Queue[Queue y Batch Processor]
+  end
+
+  subgraph Datos[Datos]
+    D1[(D1 SQLite)]
+  end
+
+  subgraph Externos[Externos]
+    GitHub[GitHub OAuth]
+    PayGate[PayGate.to]
+    Targets[Target Websites]
+    Channels[Email Slack Discord Telegram]
+  end
+
+  Browser --> Worker
+  APIClient --> Worker
+  Worker --> D1
+  Cron --> Worker
+  Cron -. enqueue .-> Queue
+  Queue --> Worker
+  Worker --> Targets
+  Worker --> GitHub
+  Worker --> PayGate
+  Browser --> Proxy
+  Proxy --> PayGate
+  PayGate -->|signed callback| Worker
+  Worker --> Receiver
+  Worker --> Notify
+  Notify --> Channels
+  Notify --> D1
+  Watchdog -->|health y heartbeat| Worker
+  Watchdog -->|abre issue| GitHub
+```
+
+## Issue Dependency Graph
+
+```mermaid
+flowchart LR
+  I1["#1 Pago real y activación E2E"]
+  I2["#2 Email transaccional y outbox"]
+  I3["#3 Reliability, watchdog, métricas y axe/E2E"]
+  I4["#4 Filtros, paginación y exportación"]
+  I5["#5 Monitores JSON y JSONPath"]
+  I6["#6 Branding y Evidence Report PDF"]
+  I7["#7 Biblioteca global Noise Guard"]
+  I8["#8 Recordatorios de renovación, avisos y gracia"]
+  I9["#9 Canales Slack, Discord, Telegram y email"]
+  I10["#10 Alertas proactivas de salud y pagos"]
+  I11["#11 Evidence Reports mensuales programados"]
+  I12["#12 Cola, lotes y guardrails de escala"]
+  LTE["Revisión legal y pago real"]
+  EMAIL["Proveedor de email, dominio y DNS"]
+  BUDGET["Presupuesto con ingresos"]
+
+  LTE -.-> I1
+  EMAIL -.-> I2
+  I2 --> I8
+  I2 --> I9
+  I2 --> I11
+  I9 --> I10
+  I6 --> I11
+  I3 --> I12
+  BUDGET -.-> I12
+```
+
+**Camino crítico:** #1 → #2 → #8 → #3 → #9 → #10 → #4 → #5 → #6 → #11 → #7 → #12.
+
+## Timeline
+
+```mermaid
+gantt
+    title AlertLark — Plan de completitud
+    dateFormat YYYY-MM-DD
+    axisFormat %d/%m
+    section Fase 1 - Cobrable y confiable
+    #1 Validación E2E de pago y activación :i1, 2026-12-25, 4d
+    #2 Email transaccional y outbox :i2, after i1, 8d
+    #8 Recordatorios de renovación y gracia :i8, after i2, 4d
+    #3 Watchdog, métricas y axe/E2E :i3, after i8, 8d
+    section Fase 2 - Retención multicanal
+    #9 Canales Slack, Discord, Telegram y email :i9, after i3, 8d
+    #10 Alertas proactivas de salud y pagos :i10, after i9, 4d
+    section Fase 3 - Cobertura y valor
+    #4 Filtros, paginación y exportación :i4, after i10, 4d
+    #5 Monitores JSON y JSONPath :i5, after i4, 8d
+    #6 Branding y Evidence Report PDF :i6, after i5, 4d
+    #11 Evidence Reports mensuales programados :i11, after i6, 4d
+    #7 Biblioteca global Noise Guard :i7, after i11, 4d
+    section Fase 4 - Escala
+    #12 Cola, lotes y guardrails de escala :i12, after i7, 8d
+    section Hitos
+    M1 Pago real validado :milestone, m1, after i1, 0d
+    M2 Fase 1 completa :milestone, m2, after i3, 0d
+    M3 Retención multicanal :milestone, m3, after i10, 0d
+    M4 Cobertura y evidencia :milestone, m4, after i7, 0d
+    M5 Escala preparada :milestone, m5, after i12, 0d
+```
+
+**Esfuerzo total:** 68 puntos ≈ 68 días en un carril secuencial (≈ 10 semanas de calendario). Las fechas asumen inicio el 2026-12-25 y un solo carril; #3, #4, #5, #6 y #7 pueden paralelizarse.
+
+### Hitos
+
+- **M1 — Pago real validado:** tras #1; `PAYMENTS_ENABLED=true` solo con revisión legal y pago real documentado.
+- **M2 — Fase 1 completa:** tras #3; cobro, avisos de renovación, watchdog y calidad base.
+- **M3 — Retención multicanal:** tras #10; alertas en Slack/Discord/Telegram/email y avisos proactivos.
+- **M4 — Cobertura y evidencia:** tras #7; JSONPath, exportación, reportes con marca y programados, biblioteca de reglas.
+- **M5 — Escala preparada:** tras #12; solo con decisión de presupuesto basada en ingresos.
+
+## Risks & Assumptions
+
+- **#1 depende de humanos:** la revisión legal y el pago real con tarjeta no los puede ejecutar el agente por sí solo; el calendario puede alargarse.
+- **#2 depende de infraestructura externa:** cuenta en proveedor de email, dominio y DNS. Si se retrasa, #8, #9 y #11 quedan bloqueadas.
+- **#12 no es gratis:** Workers Paid/Queues rompe el presupuesto $0; no se inicia sin ingresos o aprobación explícita del fundador.
+- **Modelo de cobro:** sigue siendo prepago de 30 días; PayGate no ofrece cobro recurrente con tarjeta guardada y cada renovación requiere un pago nuevo iniciado por el cliente, aunque la activación sea automática.
+- **Fuera de alcance de este plan:** navegador headless, screenshots, IA/MCP, equipos/white-label, app móvil, monitoreo de PDF/Word/Excel/imágenes y cobro recurrente con tarjeta guardada. Requieren discovery, presupuesto y decisión de Fase 5.
+- **Estimaciones:** puntos en escala powers-of-two; para el cronograma se asume `1 punto = 1 día` de implementación.
+- **Ejecución inline:** los sub-skills `issue-decomposition`, `dependency-mapping` y `timeline-planning` no estaban disponibles por separado en esta sesión; esos pasos se ejecutaron inline. La arquitectura usó `architecture-diagramming`.
+
+## Soporte y contacto
+
+- **Correo de soporte designado por el fundador:** `sopothlark@gmail.com`.
+- **Estado documental:** registrado en este plan y en `blueprint/MEMORY.md`. Por indicación de «solo hacer los documentos», no se modificaron `wrangler.toml`, el código ni los tests; la aplicación desplegada todavía muestra el correo anterior `support@alertlark.com`.
+- **Pendiente al aplicar cambios de código/configuración:** actualizar `SUPPORT_EMAIL`, landing, sample report, dashboard, páginas legales y tests; verificar la recepción en el Gmail y retirar el correo anterior de las páginas públicas.
+
+## Issues Created
+
+| Issue | Title                                                                                                                         | Status | Points |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| #1    | [Validación E2E de pago real y activación segura de pagos](https://github.com/albrth647-png/alertlark/issues/1)               | Open   | 4      |
+| #2    | [Infraestructura de email transaccional y outbox](https://github.com/albrth647-png/alertlark/issues/2)                        | Open   | 8      |
+| #3    | [Reliability: heartbeat, watchdog externo, métricas y axe/E2E](https://github.com/albrth647-png/alertlark/issues/3)           | Open   | 8      |
+| #4    | [Filtros, búsqueda, paginación y exportación CSV/JSON](https://github.com/albrth647-png/alertlark/issues/4)                   | Open   | 4      |
+| #5    | [Monitores JSON y extracción por JSONPath](https://github.com/albrth647-png/alertlark/issues/5)                               | Open   | 8      |
+| #6    | [Branding de agencia y Evidence Report imprimible en PDF](https://github.com/albrth647-png/alertlark/issues/6)                | Open   | 4      |
+| #7    | [Biblioteca global de reglas Noise Guard e import/export](https://github.com/albrth647-png/alertlark/issues/7)                | Open   | 4      |
+| #8    | [Recordatorios de renovación, avisos de pago y periodo de gracia](https://github.com/albrth647-png/alertlark/issues/8)        | Open   | 4      |
+| #9    | [Canales de alerta: Slack, Discord, Telegram y email](https://github.com/albrth647-png/alertlark/issues/9)                    | Open   | 8      |
+| #10   | [Alertas proactivas de salud, overdue, webhook fallido y pago atascado](https://github.com/albrth647-png/alertlark/issues/10) | Open   | 4      |
+| #11   | [Evidence Reports mensuales programados y entrega automática](https://github.com/albrth647-png/alertlark/issues/11)           | Open   | 4      |
+| #12   | [Cola, procesamiento por lotes y guardrails de escala](https://github.com/albrth647-png/alertlark/issues/12)                  | Open   | 8      |
+
+**Labels usados:** existentes `enhancement`, `documentation`, `accessibility`; creados `billing`, `retention`, `reliability`.
