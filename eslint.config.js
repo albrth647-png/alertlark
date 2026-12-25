@@ -21,6 +21,17 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      'no-empty': 'off',
+    },
+  },
+  {
     files: ['src/**/*.ts', 'test/**/*.ts', 'paygate-worker/**/*.ts', 'vitest.config.ts'],
     languageOptions: {
       globals: {

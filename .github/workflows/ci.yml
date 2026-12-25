@@ -22,8 +22,12 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
-      - run: npm test
-      - run: npm run audit:prod
+      - name: Run Workers, accessibility and route-contract tests
+        run: npm test
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Validate operational scripts
+        run: bash -n scripts/d1-restore-drill.sh scripts/worker-rollback.sh scripts/lightpanda-nav-check.sh && node --check scripts/lightpanda-click-nav.mjs
       - run: npx wrangler deploy --dry-run
       - run: npx wrangler deploy --dry-run --config paygate-worker/wrangler.toml
 

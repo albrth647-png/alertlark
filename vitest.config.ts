@@ -24,6 +24,7 @@ export default defineConfig(async () => {
         'skills/**',
         'blueprint/**',
         'test/a11y/**',
+        'test/route-contract.test.ts',
       ],
       setupFiles: ['./test/apply-migrations.ts'],
     },

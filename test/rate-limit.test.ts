@@ -350,4 +350,113 @@ describe('RL-05 distributed counter and RL-06 cleanup', () => {
     ).first<{ total: number }>();
     expect(raw?.total).toBe(0);
   });
+
+  it('RL-07 keeps legitimate users working within limits and isolates buckets by IP and user', async () => {
+    // Waitlist: two different IPs can submit within the limit.
+    for (const [index, ip] of ['203.0.113.20', '203.0.113.21'].entries()) {
+      const response = await app.request(
+        'https://alertlark.test/waitlist',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+          body: JSON.stringify({
+            email: `legit_${index}@example.com`,
+            role: 'developer',
+            main_pain: 'Noise',
+            willingness_to_pay: '$19',
+            consent: true,
+          }),
+        },
+        makeEnv(),
+      );
+      expect(response.status).toBe(200);
+    }
+
+    // Login: a second IP keeps starting OAuth while the first stays under its own bucket.
+    for (const ip of ['203.0.113.22', '203.0.113.23']) {
+      const response = await app.request(
+        'https://alertlark.test/auth/github',
+        { headers: { 'cf-connecting-ip': ip } },
+        makeEnv(),
+      );
+      expect(response.status).toBe(302);
+    }
+
+    // Avoid a fixed-window rollover between filling a bucket and checking it.
+    const waitForFreshMinute = async () => {
+      const remaining = 60000 - (Date.now() % 60000);
+      if (remaining < 5000) await new Promise((resolve) => setTimeout(resolve, remaining + 100));
+    };
+
+    // API: exhausting one user's bucket does not block a second user.
+    await waitForFreshMinute();
+    const firstUser = await seedUser('starter');
+    const secondUser = await seedUser('starter');
+    for (let index = 0; index < 60; index += 1) {
+      await consumeRateLimit(env.DB, 'api', firstUser.userId);
+    }
+    const blocked = await app.request(
+      'https://alertlark.test/api/v1/monitors',
+      { headers: { authorization: `Bearer ${firstUser.apiKey}` } },
+      makeEnv(),
+    );
+    expect(blocked.status).toBe(429);
+    const otherUserResponse = await app.request(
+      'https://alertlark.test/api/v1/monitors',
+      { headers: { authorization: `Bearer ${secondUser.apiKey}` } },
+      makeEnv(),
+    );
+    expect(otherUserResponse.status).toBe(200);
+
+    // Orders: exhausting one user's order bucket does not block another user.
+    const billingFetcher: Fetcher = async (url) => {
+      const callback = new URL(url).searchParams.get('callback');
+      return new Response(
+        JSON.stringify({
+          address_in: `0x${crypto.randomUUID().replace(/-/g, '').padEnd(40, '0').slice(0, 40)}`,
+          polygon_address_in: `0x${crypto.randomUUID().replace(/-/g, '').padEnd(40, '1').slice(0, 40)}`,
+          callback_url: callback,
+          ipn_token: 'test-ipn-token',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+    const billingApp = createApp({ paygateFetcher: billingFetcher });
+    const billingEnv = makeEnv({
+      PAYMENTS_ENABLED: 'true',
+      PAYGATE_API_ENDPOINT: 'https://api.paygate.test',
+      PAYGATE_CHECKOUT_DOMAIN: 'https://checkout.paygate.test',
+      PAYGATE_WALLET_ADDRESS: TEST_PAYGATE_WALLET,
+      PAYGATE_PUBLIC_KEY: TEST_PAYGATE_PUBLIC_KEY_PEM,
+    });
+    await waitForFreshMinute();
+    const firstBuyer = await seedUser('free');
+    const secondBuyer = await seedUser('free');
+    for (let index = 0; index < 8; index += 1) {
+      await consumeRateLimit(env.DB, 'order', firstBuyer.userId);
+    }
+    const blockedOrder = await billingApp.request(
+      'https://alertlark.test/app/billing',
+      {
+        method: 'POST',
+        headers: { cookie: firstBuyer.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'plan=starter',
+      },
+      billingEnv,
+    );
+    expect(blockedOrder.status).toBe(429);
+    const otherBuyer = await billingApp.request(
+      'https://alertlark.test/app/billing',
+      {
+        method: 'POST',
+        headers: {
+          cookie: secondBuyer.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: 'plan=starter',
+      },
+      billingEnv,
+    );
+    expect(otherBuyer.status).toBe(303);
+  });
 });
