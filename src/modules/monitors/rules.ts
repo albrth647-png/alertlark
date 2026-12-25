@@ -57,12 +57,18 @@ export async function listRules(
   return result.results;
 }
 
+export interface RuleCreateOptions {
+  /** Recalculate from the pending candidate raw content when present. */
+  recalculateFromPendingCandidate?: boolean;
+}
+
 export async function createRule(
   db: D1Database,
   userId: string,
   monitorId: string,
   input: RuleCreateInput,
   now = Date.now(),
+  options: RuleCreateOptions = {},
 ): Promise<RuleRow> {
   await ensureOwnedMonitor(db, userId, monitorId);
 
@@ -117,7 +123,9 @@ export async function createRule(
 
   if (active === 1) {
     const { recalculateBaseline } = await import('../checker');
-    await recalculateBaseline(db, userId, monitorId, now);
+    await recalculateBaseline(db, userId, monitorId, now, {
+      fromPendingCandidate: options.recalculateFromPendingCandidate === true,
+    });
   }
 
   const created = await db
@@ -308,5 +316,6 @@ export async function ignoreChange(
       created_from_event_id: eventId,
     },
     now,
+    { recalculateFromPendingCandidate: true },
   );
 }

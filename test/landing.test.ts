@@ -77,7 +77,8 @@ describe('landing page', () => {
     expect(html).toContain('href="/terms"');
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/refund-policy"');
-    expect(html).toContain('support@alertlark.com');
+    expect(html).toContain('mailto:sopothlark@gmail.com');
+    expect(html).not.toMatch(/support@alertlark\.com/i);
 
     for (const name of [
       'email',
@@ -124,6 +125,18 @@ describe('landing page', () => {
     expect(html).toContain('Monitor health incidents');
     expect(html).toContain('Scope and limits');
     expect(html).toContain('Print / Save as PDF');
+    expect(html).toContain('mailto:sopothlark@gmail.com');
+    expect(html).not.toMatch(/support@alertlark\.com/i);
+  });
+
+  it('shows the configured support email on legal pages', async () => {
+    for (const path of ['/terms', '/privacy', '/refund-policy']) {
+      const response = await SELF.fetch(`https://alertlark.test${path}`);
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain('mailto:sopothlark@gmail.com');
+      expect(html).not.toMatch(/support@alertlark\.com/i);
+    }
   });
 
   it('serves assets with the right content types', async () => {

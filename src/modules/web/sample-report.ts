@@ -1,7 +1,11 @@
+import { escapeHtml } from '../shared/html';
+import { DEFAULT_SUPPORT_EMAIL } from './legal';
+
 const BRAND_MARK =
   '<svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="8" fill="#0e1223" stroke="#334155" stroke-width="1.5"/><path d="M8 11h16" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round"/><path d="M8 16h16" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/><path d="M16 21h8" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/><path d="M11 19v4M9 21h4" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/></svg>';
 
-export function renderSampleReport(): string {
+export function renderSampleReport(support?: string): string {
+  const email = escapeHtml(support?.trim() || DEFAULT_SUPPORT_EMAIL);
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -242,7 +246,7 @@ export function renderSampleReport(): string {
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/refund-policy">Refund policy</a>
-          <a href="mailto:support@alertlark.com">Contact</a>
+          <a href="mailto:${email}">Contact</a>
         </nav>
         <p class="footer-meta">© 2026 AlertLark · Illustrative sample with fictional data.</p>
       </div>

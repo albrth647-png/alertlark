@@ -892,15 +892,23 @@ export type RecalculateResult =
   | { ok: true; snapshot_id: string | null; monitor: MonitorRow }
   | { ok: false; reason: 'not_found' };
 
+export interface RecalculateBaselineOptions {
+  /** Use the pending candidate's raw content when present (Ignore this change). */
+  fromPendingCandidate?: boolean;
+}
+
 /**
  * FR-17: recalculates the baseline from the raw text of the current baseline
- * after Noise Guard rules change. No fetch is performed and no event is created.
+ * after Noise Guard rules change. When recalculating from an ignored pending
+ * candidate, its raw content is used instead. No fetch is performed and no
+ * event is created.
  */
 export async function recalculateBaseline(
   db: D1Database,
   userId: string,
   monitorId: string,
   now = Date.now(),
+  options: RecalculateBaselineOptions = {},
 ): Promise<RecalculateResult> {
   const monitor = await getMonitor(db, userId, monitorId);
   if (!monitor) return { ok: false, reason: 'not_found' };
@@ -912,13 +920,23 @@ export async function recalculateBaseline(
     .bind(monitorId)
     .all<{ type: 'ignore_line_contains' | 'ignore_regex'; pattern: string; active: number }>();
 
-  if (!monitor.baseline_snapshot_id) {
+  let pendingCandidate: { id: string; candidate_raw_content: string } | null = null;
+  if (options.fromPendingCandidate) {
+    pendingCandidate = await db
+      .prepare(
+        "SELECT id, candidate_raw_content FROM change_candidates WHERE monitor_id = ? AND status = 'pending' LIMIT 1",
+      )
+      .bind(monitorId)
+      .first<{ id: string; candidate_raw_content: string }>();
+  }
+
+  if (!monitor.baseline_snapshot_id && !pendingCandidate) {
     await writeAuditLog(db, {
       actorUserId: userId,
       action: 'monitor.noise_rule_recalculate',
       targetType: 'monitor',
       targetId: monitor.id,
-      metadata: { snapshot_id: null, rules: rules.results.length },
+      metadata: { snapshot_id: null, rules: rules.results.length, source: 'baseline' },
       now,
     });
     const updated = await getMonitor(db, userId, monitor.id);
@@ -926,12 +944,20 @@ export async function recalculateBaseline(
     return { ok: true, snapshot_id: null, monitor: updated };
   }
 
-  const baseline = await db
-    .prepare('SELECT raw_content FROM snapshots WHERE id = ? AND monitor_id = ?')
-    .bind(monitor.baseline_snapshot_id, monitor.id)
-    .first<{ raw_content: string }>();
+  let rawContent: string;
+  let source: 'baseline' | 'pending_candidate';
+  if (pendingCandidate) {
+    rawContent = pendingCandidate.candidate_raw_content;
+    source = 'pending_candidate';
+  } else {
+    const baseline = await db
+      .prepare('SELECT raw_content FROM snapshots WHERE id = ? AND monitor_id = ?')
+      .bind(monitor.baseline_snapshot_id, monitor.id)
+      .first<{ raw_content: string }>();
+    rawContent = baseline?.raw_content ?? monitor.last_raw_hash ?? '';
+    source = 'baseline';
+  }
 
-  const rawContent = baseline?.raw_content ?? monitor.last_raw_hash ?? '';
   const filtered = applyNoiseRules(rawContent, rules.results);
   const fallbackContent = filtered.text.length > 0 ? filtered.text : rawContent;
   const contentHash = await sha256Hex(fallbackContent);
@@ -981,6 +1007,8 @@ export async function recalculateBaseline(
       snapshot_id: snapshotId,
       rules: rules.results.length,
       removed_lines: filtered.removedLines,
+      source,
+      candidate_id: pendingCandidate?.id ?? null,
     },
     now,
   });

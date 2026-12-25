@@ -155,8 +155,8 @@ gantt
 ## Soporte y contacto
 
 - **Correo de soporte designado por el fundador:** `sopothlark@gmail.com`.
-- **Estado documental:** registrado en este plan y en `blueprint/MEMORY.md`. Por indicación de «solo hacer los documentos», no se modificaron `wrangler.toml`, el código ni los tests; la aplicación desplegada todavía muestra el correo anterior `support@alertlark.com`.
-- **Pendiente al aplicar cambios de código/configuración:** actualizar `SUPPORT_EMAIL`, landing, sample report, dashboard, páginas legales y tests; verificar la recepción en el Gmail y retirar el correo anterior de las páginas públicas.
+- **Estado del código/configuración (2026-12-25):** `SUPPORT_EMAIL` en `wrangler.toml`, `DEFAULT_SUPPORT_EMAIL` en `src/modules/web/legal.ts`, landing, sample report, dashboard, páginas legales y tests usan `sopothlark@gmail.com`; el correo anterior quedó reemplazado y hay tests que comprueban su ausencia en el HTML público y el dashboard. Detalle en `docs/plans/alertlark-remediation-plan.md` (P1).
+- **Pendiente operativo:** desplegar el Worker para que producción muestre el nuevo correo, verificar HTTP/HTML de las páginas públicas y confirmar manualmente que `sopothlark@gmail.com` recibe un correo de prueba. Hasta entonces, la aplicación desplegada sigue siendo la verificada antes de este cambio.
 
 ## Issues Created
 

@@ -141,6 +141,36 @@ describe('LGL-01 legal pages', () => {
     expect(refund).toContain('30-day');
     expect(refund).toContain('do not charge or renew automatically');
   });
+
+  it('uses sopothlark@gmail.com by default and honors SUPPORT_EMAIL overrides', async () => {
+    const account = await seedAccount('free');
+    const defaultEnv = makeEnv({ SUPPORT_EMAIL: undefined });
+
+    const dashboard = await app.request(
+      'https://alertlark.test/app',
+      { headers: { cookie: account.cookie } },
+      defaultEnv,
+    );
+    expect(dashboard.status).toBe(200);
+    const dashboardHtml = await dashboard.text();
+    expect(dashboardHtml).toContain('mailto:sopothlark@gmail.com');
+    expect(dashboardHtml).not.toMatch(/support@alertlark\.com/i);
+
+    for (const path of ['/', '/sample-report', '/terms', '/privacy', '/refund-policy']) {
+      const response = await app.request(`https://alertlark.test${path}`, {}, defaultEnv);
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain('sopothlark@gmail.com');
+      expect(html).not.toMatch(/support@alertlark\.com/i);
+    }
+
+    const overrideDashboard = await app.request(
+      'https://alertlark.test/app',
+      { headers: { cookie: account.cookie } },
+      makeEnv(),
+    );
+    expect(await overrideDashboard.text()).toContain('mailto:support@example.test');
+  });
 });
 
 describe('SET-01 to SET-03 settings and API keys', () => {

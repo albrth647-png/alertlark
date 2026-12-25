@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import type { AppEnv } from '../shared/env';
 import { escapeHtml } from '../shared/html';
 
-export const DEFAULT_SUPPORT_EMAIL = 'support@alertlark.com';
+export const DEFAULT_SUPPORT_EMAIL = 'sopothlark@gmail.com';
 const LEGAL_UPDATED = 'December 24, 2026';
 
 const BRAND_MARK =

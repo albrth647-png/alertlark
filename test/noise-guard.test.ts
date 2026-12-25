@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
+import { runScheduledTick } from '../src/modules/checker';
 import { createMonitor } from '../src/modules/monitors/service';
 import { sha256Hex } from '../src/modules/auth/tokens';
 import { SESSION_COOKIE } from '../src/modules/auth/session';
@@ -77,6 +78,36 @@ async function makeMonitor(userId: string, plan = 'free') {
     },
     Date.now(),
   );
+}
+
+async function runCheck(monitorId: string, now: number, html: string): Promise<void> {
+  await env.DB.prepare('UPDATE monitors SET next_check_at = 0 WHERE id = ?').bind(monitorId).run();
+  await runScheduledTick(
+    env.DB,
+    now,
+    async () => new Response(`<html><body>${html}</body></html>`, { status: 200 }),
+  );
+}
+
+async function currentBaselineSnapshot(monitorId: string) {
+  return env.DB.prepare(
+    `SELECT s.id, s.kind, s.reason, s.content, s.content_hash, s.raw_content,
+            s.raw_content_hash, s.previous_snapshot_id
+       FROM monitors m
+       JOIN snapshots s ON s.id = m.baseline_snapshot_id
+      WHERE m.id = ?`,
+  )
+    .bind(monitorId)
+    .first<{
+      id: string;
+      kind: string;
+      reason: string;
+      content: string;
+      content_hash: string;
+      raw_content: string;
+      raw_content_hash: string;
+      previous_snapshot_id: string | null;
+    }>();
 }
 
 beforeEach(async () => {
@@ -397,6 +428,286 @@ describe('NG-13 ignore this change', () => {
     const body = (await response.json()) as { data: { type: string; pattern: string } };
     expect(body.data.type).toBe('ignore_line_contains');
     expect(body.data.pattern).toBe('Noise line here.');
+  });
+});
+
+describe('FR-17 baseline recalculation source', () => {
+  it('FR-17 ignore with a pending candidate recalculates from candidate raw content', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId);
+    await env.DB.prepare(
+      'UPDATE monitors SET verify_enabled = 1, verify_delay_seconds = 30 WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .run();
+
+    const initialNow = Date.now() - 60_000;
+    await runCheck(monitor.id, initialNow, '<p>Price old.</p><p>Noise line here.</p>');
+    const initialBaseline = await currentBaselineSnapshot(monitor.id);
+    expect(initialBaseline?.raw_content).toBe('Price old.\nNoise line here.');
+
+    await runCheck(monitor.id, initialNow + 1000, '<p>Price updated.</p><p>Noise line here.</p>');
+    const pending = await env.DB.prepare(
+      "SELECT id, candidate_raw_content FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+    )
+      .bind(monitor.id)
+      .first<{ id: string; candidate_raw_content: string }>();
+    expect(pending).not.toBeNull();
+    expect(pending?.candidate_raw_content).toBe('Price updated.\nNoise line here.');
+    const eventsBefore = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM events WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(eventsBefore?.total).toBe(0);
+
+    const response = await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/ignore`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Noise line here.' }),
+      },
+      makeEnv(),
+    );
+    expect(response.status).toBe(201);
+
+    const snapshot = await currentBaselineSnapshot(monitor.id);
+    expect(snapshot?.kind).toBe('baseline');
+    expect(snapshot?.reason).toBe('noise_rule');
+    expect(snapshot?.content).toBe('Price updated.');
+    expect(snapshot?.raw_content).toBe(pending?.candidate_raw_content);
+    expect(snapshot?.previous_snapshot_id).toBe(initialBaseline?.id);
+    expect(snapshot?.content_hash).toBe(await sha256Hex('Price updated.'));
+    expect(snapshot?.raw_content_hash).toBe(await sha256Hex(pending?.candidate_raw_content ?? ''));
+
+    const updatedMonitor = await env.DB.prepare(
+      'SELECT last_hash, last_raw_hash, baseline_snapshot_id FROM monitors WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ last_hash: string; last_raw_hash: string; baseline_snapshot_id: string }>();
+    expect(updatedMonitor?.last_hash).toBe(await sha256Hex('Price updated.'));
+    expect(updatedMonitor?.last_raw_hash).toBe(
+      await sha256Hex(pending?.candidate_raw_content ?? ''),
+    );
+    expect(updatedMonitor?.baseline_snapshot_id).toBe(snapshot?.id);
+
+    const resolved = await env.DB.prepare(
+      'SELECT status, resolved_at FROM change_candidates WHERE id = ?',
+    )
+      .bind(pending?.id)
+      .first<{ status: string; resolved_at: number | null }>();
+    expect(resolved?.status).toBe('superseded');
+    expect(resolved?.resolved_at).not.toBeNull();
+
+    const eventsAfter = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM events WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(eventsAfter?.total).toBe(0);
+
+    const audit = await env.DB.prepare(
+      "SELECT metadata FROM audit_logs WHERE target_id = ? AND action = 'monitor.noise_rule_recalculate' AND metadata LIKE ?",
+    )
+      .bind(monitor.id, `%${snapshot?.id ?? ''}%`)
+      .first<{ metadata: string }>();
+    const metadata = JSON.parse(audit?.metadata ?? '{}') as {
+      source?: string;
+      candidate_id?: string | null;
+      snapshot_id?: string;
+    };
+    expect(metadata.source).toBe('pending_candidate');
+    expect(metadata.candidate_id).toBe(pending?.id);
+    expect(metadata.snapshot_id).toBe(snapshot?.id);
+
+    await runCheck(monitor.id, Date.now() + 1000, '<p>Price updated.</p><p>Noise line here.</p>');
+    const pendingAfter = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(pendingAfter?.total).toBe(0);
+    const eventsAfterNextCheck = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM events WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(eventsAfterNextCheck?.total).toBe(0);
+  });
+
+  it('FR-17 ignore without a pending candidate recalculates from the current baseline raw content', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId);
+    await runCheck(monitor.id, Date.now() - 60_000, '<p>Price old.</p><p>Noise line here.</p>');
+    const initialBaseline = await currentBaselineSnapshot(monitor.id);
+    expect(initialBaseline?.raw_content).toBe('Price old.\nNoise line here.');
+
+    const response = await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/ignore`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Noise line here.' }),
+      },
+      makeEnv(),
+    );
+    expect(response.status).toBe(201);
+
+    const snapshot = await currentBaselineSnapshot(monitor.id);
+    expect(snapshot?.kind).toBe('baseline');
+    expect(snapshot?.reason).toBe('noise_rule');
+    expect(snapshot?.content).toBe('Price old.');
+    expect(snapshot?.raw_content).toBe(initialBaseline?.raw_content);
+    expect(snapshot?.previous_snapshot_id).toBe(initialBaseline?.id);
+    expect(snapshot?.content_hash).toBe(await sha256Hex('Price old.'));
+    expect(snapshot?.raw_content_hash).toBe(await sha256Hex(initialBaseline?.raw_content ?? ''));
+
+    const events = await env.DB.prepare('SELECT COUNT(*) AS total FROM events WHERE monitor_id = ?')
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(events?.total).toBe(0);
+
+    const audit = await env.DB.prepare(
+      "SELECT metadata FROM audit_logs WHERE target_id = ? AND action = 'monitor.noise_rule_recalculate' AND metadata LIKE ?",
+    )
+      .bind(monitor.id, `%${snapshot?.id ?? ''}%`)
+      .first<{ metadata: string }>();
+    const metadata = JSON.parse(audit?.metadata ?? '{}') as {
+      source?: string;
+      candidate_id?: string | null;
+    };
+    expect(metadata.source).toBe('baseline');
+    expect(metadata.candidate_id).toBeNull();
+  });
+
+  it('FR-17 normal rule CRUD keeps recalculating from the current baseline instead of candidates', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId);
+    await env.DB.prepare(
+      'UPDATE monitors SET verify_enabled = 1, verify_delay_seconds = 30 WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .run();
+    const t0 = Date.now() - 120_000;
+    await runCheck(monitor.id, t0, '<p>Price baseline.</p><p>Noise baseline line.</p>');
+    const initialBaseline = await currentBaselineSnapshot(monitor.id);
+    expect(initialBaseline?.raw_content).toBe('Price baseline.\nNoise baseline line.');
+
+    await runCheck(monitor.id, t0 + 1000, '<p>Price candidate.</p><p>Noise candidate line.</p>');
+    const pendingBeforeCreate = await env.DB.prepare(
+      "SELECT id FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+    )
+      .bind(monitor.id)
+      .first<{ id: string }>();
+    expect(pendingBeforeCreate).not.toBeNull();
+
+    const createResponse = await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/rules`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'ignore_line_contains', pattern: 'Noise baseline line.' }),
+      },
+      makeEnv(),
+    );
+    expect(createResponse.status).toBe(201);
+    const createdRule = (await createResponse.json()) as { data: { id: string } };
+
+    const afterCreate = await currentBaselineSnapshot(monitor.id);
+    expect(afterCreate?.reason).toBe('noise_rule');
+    expect(afterCreate?.raw_content).toBe(initialBaseline?.raw_content);
+    expect(afterCreate?.content).toBe('Price baseline.');
+    expect(afterCreate?.previous_snapshot_id).toBe(initialBaseline?.id);
+    const candidateAfterCreate = await env.DB.prepare(
+      'SELECT status FROM change_candidates WHERE id = ?',
+    )
+      .bind(pendingBeforeCreate!.id)
+      .first<{ status: string }>();
+    expect(candidateAfterCreate?.status).toBe('superseded');
+
+    await runCheck(monitor.id, t0 + 2000, '<p>Price candidate two.</p><p>Noise baseline line.</p>');
+    const pendingBeforeUpdate = await env.DB.prepare(
+      "SELECT id FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+    )
+      .bind(monitor.id)
+      .first<{ id: string }>();
+    expect(pendingBeforeUpdate).not.toBeNull();
+
+    const updateResponse = await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/rules/${createdRule.data.id}`,
+      {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ pattern: 'Noise candidate line.' }),
+      },
+      makeEnv(),
+    );
+    expect(updateResponse.status).toBe(200);
+    const afterUpdate = await currentBaselineSnapshot(monitor.id);
+    expect(afterUpdate?.reason).toBe('noise_rule');
+    expect(afterUpdate?.raw_content).toBe('Price baseline.\nNoise baseline line.');
+    expect(afterUpdate?.content).toBe('Price baseline.\nNoise baseline line.');
+    expect(afterUpdate?.previous_snapshot_id).toBe(afterCreate?.id);
+    const candidateAfterUpdate = await env.DB.prepare(
+      'SELECT status FROM change_candidates WHERE id = ?',
+    )
+      .bind(pendingBeforeUpdate!.id)
+      .first<{ status: string }>();
+    expect(candidateAfterUpdate?.status).toBe('superseded');
+
+    await runCheck(
+      monitor.id,
+      t0 + 3000,
+      '<p>Price candidate three.</p><p>Noise baseline line.</p>',
+    );
+    const pendingBeforeDelete = await env.DB.prepare(
+      "SELECT id FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+    )
+      .bind(monitor.id)
+      .first<{ id: string }>();
+    expect(pendingBeforeDelete).not.toBeNull();
+
+    const deleteResponse = await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/rules/${createdRule.data.id}`,
+      {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${user.apiKey}` },
+      },
+      makeEnv(),
+    );
+    expect(deleteResponse.status).toBe(204);
+    const afterDelete = await currentBaselineSnapshot(monitor.id);
+    expect(afterDelete?.reason).toBe('noise_rule');
+    expect(afterDelete?.raw_content).toBe('Price baseline.\nNoise baseline line.');
+    expect(afterDelete?.content).toBe('Price baseline.\nNoise baseline line.');
+    expect(afterDelete?.previous_snapshot_id).toBe(afterUpdate?.id);
+    const candidateAfterDelete = await env.DB.prepare(
+      'SELECT status FROM change_candidates WHERE id = ?',
+    )
+      .bind(pendingBeforeDelete!.id)
+      .first<{ status: string }>();
+    expect(candidateAfterDelete?.status).toBe('superseded');
+
+    const recalculations = await env.DB.prepare(
+      "SELECT metadata FROM audit_logs WHERE target_id = ? AND action = 'monitor.noise_rule_recalculate'",
+    )
+      .bind(monitor.id)
+      .all<{ metadata: string }>();
+    expect(recalculations.results).toHaveLength(3);
+    for (const row of recalculations.results) {
+      const metadata = JSON.parse(row.metadata) as {
+        source?: string;
+        candidate_id?: string | null;
+      };
+      expect(metadata.source).toBe('baseline');
+      expect(metadata.candidate_id).toBeNull();
+    }
+
+    const events = await env.DB.prepare('SELECT COUNT(*) AS total FROM events WHERE monitor_id = ?')
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(events?.total).toBe(0);
   });
 });
 

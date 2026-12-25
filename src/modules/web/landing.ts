@@ -1,5 +1,7 @@
+import { escapeHtml } from '../shared/html';
 import type { PlanLimits } from '../shared/plans';
 import { PLAN_LIST, formatInterval } from '../shared/plans';
+import { DEFAULT_SUPPORT_EMAIL } from './legal';
 
 const CHECK_ICON =
   '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -47,6 +49,7 @@ function renderPlanCard(plan: PlanLimits): string {
 export interface LandingOptions {
   waitlistState?: string;
   source?: string;
+  supportEmail?: string;
 }
 
 export function renderLanding(options: LandingOptions = {}): string {
@@ -58,6 +61,7 @@ export function renderLanding(options: LandingOptions = {}): string {
     typeof options.source === 'string' && options.source.length > 0 && options.source.length <= 100
       ? options.source.replace(/[^a-zA-Z0-9_-]/g, '')
       : 'landing';
+  const support = escapeHtml(options.supportEmail?.trim() || DEFAULT_SUPPORT_EMAIL);
   const statusMessage =
     waitlistState === 'joined'
       ? "You're on the list. If you asked for a sample Evidence Report, we'll reply by email to confirm one or two public pages. No card required."
@@ -594,10 +598,10 @@ export function renderLanding(options: LandingOptions = {}): string {
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/refund-policy">Refund policy</a>
-          <a href="mailto:support@alertlark.com">Contact</a>
+          <a href="mailto:${support}">Contact</a>
         </nav>
         <p class="footer-meta">
-          © 2026 AlertLark · Questions? <a href="mailto:support@alertlark.com">support@alertlark.com</a>
+          © 2026 AlertLark · Questions? <a href="mailto:${support}">${support}</a>
           · No cookies or third-party trackers on this page.
         </p>
       </div>

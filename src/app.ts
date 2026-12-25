@@ -66,7 +66,12 @@ import {
 } from './modules/web/reports';
 import { handleBillingPage, handleCreateOrder, handlePayGateCallback } from './modules/web/billing';
 import { handlePlaybooksPage } from './modules/web/playbooks';
-import { handlePrivacyPage, handleRefundPolicyPage, handleTermsPage } from './modules/web/legal';
+import {
+  handlePrivacyPage,
+  handleRefundPolicyPage,
+  handleTermsPage,
+  supportEmail,
+} from './modules/web/legal';
 import {
   handleCreateApiKeyWeb,
   handleDeleteAccountWeb,
@@ -106,12 +111,12 @@ export function createApp(dependencies: AppDependencies = {}) {
     const waitlistState = c.req.query('waitlist');
     const source = sanitizeSource(c.req.query('source'));
     c.header('Cache-Control', 'no-store');
-    return c.html(renderLanding({ waitlistState, source }));
+    return c.html(renderLanding({ waitlistState, source, supportEmail: supportEmail(c) }));
   });
 
   app.get('/sample-report', (c) => {
     c.header('Cache-Control', 'public, max-age=300');
-    return c.html(renderSampleReport());
+    return c.html(renderSampleReport(supportEmail(c)));
   });
 
   app.get('/terms', handleTermsPage);

@@ -18,7 +18,7 @@ PAYMENT_PROVIDER = "paygate"
 PAYGATE_CHECKOUT_DOMAIN = "https://alertlark-paygate.relvidra.workers.dev"
 VERIFICATION_ENABLED = "true"
 EVIDENCE_REPORTS_ENABLED = "true"
-SUPPORT_EMAIL = "support@alertlark.com"
+SUPPORT_EMAIL = "sopothlark@gmail.com"
 
 [triggers]
 crons = ["* * * * *"]

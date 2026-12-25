@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { AppEnv } from '../shared/env';
 import { escapeHtml } from '../shared/html';
 import type { PlanLimits } from '../shared/plans';
+import { DEFAULT_SUPPORT_EMAIL, supportEmail } from './legal';
 import { getSessionUser, readCookie, SESSION_COOKIE, type SessionUser } from '../auth/session';
 import { listMonitors, planLimitsForPlan, type MonitorRow } from '../monitors/service';
 
@@ -195,8 +196,10 @@ export function renderDashboardPage(
     deliveries?: DeliveryRow[];
     now?: number;
     notice?: string;
+    supportEmail?: string;
   } = {},
 ): string {
+  const support = escapeHtml(extras.supportEmail?.trim() || DEFAULT_SUPPORT_EMAIL);
   const pending = extras.pending ?? [];
   const events = extras.events ?? [];
   const deliveries = extras.deliveries ?? [];
@@ -286,7 +289,7 @@ export function renderDashboardPage(
     </main>
     <footer class="site-footer">
       <div class="container footer-inner">
-        <p class="footer-meta">© 2026 AlertLark · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund-policy">Refund policy</a> · <a href="mailto:support@alertlark.com">Contact</a></p>
+        <p class="footer-meta">© 2026 AlertLark · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refund-policy">Refund policy</a> · <a href="mailto:${support}">Contact</a></p>
       </div>
     </footer>
   </body>
@@ -350,6 +353,7 @@ export async function handleAppPage(c: Context<AppEnv>): Promise<Response> {
       deliveries: deliveries.results,
       now,
       notice: DASHBOARD_NOTICES[noticeKey],
+      supportEmail: supportEmail(c),
     }),
   );
 }

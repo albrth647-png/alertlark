@@ -27,13 +27,13 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 ## Verificación (2026-12-24)
 
-| Comando                         | Resultado                    |
-| ------------------------------- | ---------------------------- |
-| `npm run typecheck`             | Pasa (exit 0)                |
-| `npm run lint`                  | Pasa (exit 0)                |
-| `npm run format:check`          | Pasa (exit 0)                |
-| `npm test`                      | Pasa: 16 archivos, 189 tests |
-| `npx wrangler deploy --dry-run` | Pasa (exit 0)                |
+| Comando                         | Resultado                                             |
+| ------------------------------- | ----------------------------------------------------- |
+| `npm run typecheck`             | Pasa (exit 0)                                         |
+| `npm run lint`                  | Pasa (exit 0)                                         |
+| `npm run format:check`          | Pasa (exit 0)                                         |
+| `npm test`                      | Pasa: 16 archivos, 194 tests (actualizado 2026-12-25) |
+| `npx wrangler deploy --dry-run` | Pasa (exit 0)                                         |
 
 ## Revisión contra `blueprint/SECURITY.md`
 
