@@ -20,6 +20,7 @@ import {
 } from '../billing/paygate';
 import { getPlanLimits, type PlanId } from '../shared/plans';
 import { planLimitsForPlan } from '../monitors/service';
+import { checkRateLimit } from '../shared/rate-limit';
 
 const MAX_FORM_BYTES = 16 * 1024;
 const DEFAULT_APP_URL = 'https://alertlark.relvidra.workers.dev';
@@ -28,7 +29,7 @@ function errorPage(
   c: Context<AppEnv>,
   title: string,
   message: string,
-  status: 400 | 403 | 422 | 502 | 503 = 400,
+  status: 400 | 403 | 422 | 429 | 502 | 503 = 400,
 ): Response {
   c.header('Cache-Control', 'no-store');
   return c.html(
@@ -159,6 +160,10 @@ export async function handleCreateOrder(
 ): Promise<Response> {
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
+  const limit = await checkRateLimit(c, 'order', user.id);
+  if (!limit.allowed) {
+    return errorPage(c, 'Too many requests', 'Too many orders were created. Try again later.', 429);
+  }
   if (!paymentsEnabled(c.env.PAYMENTS_ENABLED)) {
     return errorPage(c, 'Payments disabled', 'Payments are disabled in this environment.');
   }

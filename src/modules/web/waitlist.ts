@@ -3,6 +3,7 @@ import type { AppEnv } from '../shared/env';
 import { jsonError } from '../shared/http';
 import { log } from '../shared/log';
 import { waitlistSchema } from '../shared/validation';
+import { checkRateLimit, clientIp, rateLimitedHtml, rateLimitedJson } from '../shared/rate-limit';
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -44,6 +45,11 @@ export async function handleWaitlist(c: Context<AppEnv>): Promise<Response> {
 
   if (!isJson && !isForm) {
     return jsonError(c, 415, 'unsupported_media_type', 'Use form encoding or JSON.');
+  }
+
+  const limit = await checkRateLimit(c, 'waitlist', clientIp(c));
+  if (!limit.allowed) {
+    return isJson ? rateLimitedJson(c, limit) : rateLimitedHtml(c, limit);
   }
 
   const contentLength = Number(c.req.header('content-length') ?? '0');

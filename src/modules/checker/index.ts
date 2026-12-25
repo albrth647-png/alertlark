@@ -15,6 +15,7 @@ import {
 import { expirePlans, purgeExpiredData, paymentsEnabled } from '../billing/service';
 import { getPayGateConfig, type PayGateConfig } from '../billing/paygate';
 import { reconcilePendingOrders } from '../billing/reconcile';
+import { cleanupRateLimits } from '../shared/rate-limit';
 
 interface CandidateRow {
   id: string;
@@ -787,6 +788,7 @@ export async function runScheduledTick(
     await purgeExpiredData(db, now);
   }
   await cleanupExpiredWebhookSecrets(db, now);
+  await cleanupRateLimits(db, now);
   await deliverDueEventRetries(db, now, fetcher, appUrl);
 }
 

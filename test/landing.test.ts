@@ -47,6 +47,7 @@ async function waitlistRows(): Promise<WaitlistRow[]> {
 
 beforeEach(async () => {
   await env.DB.prepare('DELETE FROM waitlist').run();
+  await env.DB.prepare('DELETE FROM rate_limits').run();
 });
 
 describe('landing page', () => {

@@ -18,6 +18,7 @@ import {
   STATE_TTL_SECONDS,
 } from './session';
 import { generateToken, sha256Hex } from './tokens';
+import { checkRateLimit, clientIp, rateLimitedHtml } from '../shared/rate-limit';
 
 export interface AuthPageOptions {
   title: string;
@@ -76,6 +77,11 @@ export async function beginGithubAuth(c: Context<AppEnv>): Promise<Response> {
       'Sign-in unavailable',
       'GitHub sign-in is not configured for this environment.',
     );
+  }
+
+  const limit = await checkRateLimit(c, 'login', clientIp(c));
+  if (!limit.allowed) {
+    return rateLimitedHtml(c, limit, 'Too many sign-in attempts');
   }
 
   const state = generateToken(32);

@@ -134,6 +134,7 @@ beforeEach(async () => {
   await env.DB.prepare('DELETE FROM sessions').run();
   await env.DB.prepare('DELETE FROM users').run();
   await env.DB.prepare('DELETE FROM oauth_states').run();
+  await env.DB.prepare('DELETE FROM rate_limits').run();
 });
 
 afterEach(() => {

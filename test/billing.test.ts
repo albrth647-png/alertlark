@@ -100,6 +100,7 @@ const app = createApp({ paygateFetcher });
 beforeEach(async () => {
   paygateCallCount = 0;
   paygateCalls.length = 0;
+  await env.DB.prepare('DELETE FROM rate_limits').run();
   await env.DB.prepare('DELETE FROM audit_logs').run();
   await env.DB.prepare('DELETE FROM orders').run();
   await env.DB.prepare('DELETE FROM evidence_reports').run();
