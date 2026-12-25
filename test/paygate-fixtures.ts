@@ -62,6 +62,34 @@ function encodeBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+export async function generatePayGateTestKeyPair(): Promise<{
+  privateKey: CryptoKey;
+  publicKeyPem: string;
+}> {
+  const pair = (await crypto.subtle.generateKey(
+    {
+      name: 'RSASSA-PKCS1-v1_5',
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: 'SHA-256',
+    },
+    true,
+    ['sign', 'verify'],
+  )) as CryptoKeyPair;
+  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+  const base64 = encodeBase64(spki);
+  const lines = base64.match(/.{1,64}/g) ?? [base64];
+  const publicKeyPem = `-----BEGIN PUBLIC KEY-----\n${lines.join('\n')}\n-----END PUBLIC KEY-----`;
+  return { privateKey: pair.privateKey, publicKeyPem };
+}
+
+export async function signPayGateUrlWithKey(privateKey: CryptoKey, url: string): Promise<string> {
+  const signature = new Uint8Array(
+    await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, new TextEncoder().encode(url)),
+  );
+  return encodeBase64(signature);
+}
+
 export async function signPayGateUrl(url: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     'pkcs8',

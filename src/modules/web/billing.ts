@@ -16,7 +16,7 @@ import {
 import {
   createPayGateCheckout,
   getPayGateConfig,
-  verifyPayGateSignature,
+  verifyPayGateSignatureWithKeyring,
 } from '../billing/paygate';
 import { getPlanLimits, type PlanId } from '../shared/plans';
 import { planLimitsForPlan } from '../monitors/service';
@@ -240,12 +240,11 @@ export async function handlePayGateCallback(c: Context<AppEnv>): Promise<Respons
   const signature = c.req.header('x-paygate-signature') ?? '';
   const keyId = c.req.header('x-paygate-key-id');
   const signedUrl = `${appOrigin(c)}/billing/paygate/callback${rawQuery ? `?${rawQuery}` : ''}`;
-  const valid = await verifyPayGateSignature(
-    config.publicKeyPem,
+  const valid = await verifyPayGateSignatureWithKeyring(
+    config.publicKeys,
     signedUrl,
     signature,
     keyId,
-    config.publicKeyId,
   );
   if (!valid) {
     return c.text('Forbidden', 403);

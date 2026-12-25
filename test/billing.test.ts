@@ -10,7 +10,9 @@ import { reconcilePendingOrders } from '../src/modules/billing/reconcile';
 import type { Fetcher } from '../src/modules/checker/fetch';
 import type { Env } from '../src/modules/shared/env';
 import {
+  generatePayGateTestKeyPair,
   signPayGateUrl,
+  signPayGateUrlWithKey,
   TEST_PAYGATE_PUBLIC_KEY_PEM,
   TEST_PAYGATE_WALLET,
 } from './paygate-fixtures';
@@ -1034,5 +1036,157 @@ describe('BILL-10 retention alignment', () => {
       .bind(now - 2 * day)
       .first<{ c: number }>();
     expect(recentWaitlist?.c).toBe(1);
+  });
+});
+
+describe('PGKEY-01 to PGKEY-03 PayGate signing keyring', () => {
+  async function createOrder(
+    user: SeededUser,
+    envOverrides: Partial<Env>,
+  ): Promise<{
+    id: string;
+    provider_order_id: string;
+  }> {
+    const response = await app.request(
+      'https://alertlark.test/app/billing',
+      {
+        method: 'POST',
+        headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'plan=pro',
+      },
+      makeEnv(envOverrides),
+    );
+    expect(response.status).toBe(303);
+    const order = await env.DB.prepare(
+      'SELECT id, provider_order_id FROM orders WHERE user_id = ? ORDER BY rowid DESC LIMIT 1',
+    )
+      .bind(user.userId)
+      .first<{ id: string; provider_order_id: string }>();
+    expect(order).not.toBeNull();
+    return order!;
+  }
+
+  function callbackUrl(order: { id: string; provider_order_id: string }, txHash: string): string {
+    const params = new URLSearchParams({
+      order_id: order.id,
+      value_coin: '49.00',
+      coin: 'polygon_usdc',
+      txid_in: txHash,
+      txid_out: `0x${'12'.repeat(32)}`,
+      address_in: order.provider_order_id,
+      value_forwarded_coin: '48.50',
+      address_out: JSON.stringify({ [TEST_PAYGATE_WALLET]: '0.9900' }),
+    });
+    return `https://alertlark.test/billing/paygate/callback?${params.toString()}`;
+  }
+
+  it('PGKEY-01 accepts a signature made with the previous key id during rotation and rejects a wrong key id', async () => {
+    const previous = await generatePayGateTestKeyPair();
+    const envOverrides: Partial<Env> = {
+      PAYGATE_PUBLIC_KEY_PREVIOUS: previous.publicKeyPem,
+      PAYGATE_PUBLIC_KEY_ID_PREVIOUS: 'v0',
+    };
+    const config = getPayGateConfig(makeEnv(envOverrides));
+    expect(config?.publicKeys.v1).toBe(TEST_PAYGATE_PUBLIC_KEY_PEM);
+    expect(config?.publicKeys.v0).toBe(previous.publicKeyPem);
+
+    const user = await seedUser('free');
+    const order = await createOrder(user, envOverrides);
+    const url = callbackUrl(order, `0x${'0a'.repeat(32)}`);
+    const previousSignature = await signPayGateUrlWithKey(previous.privateKey, url);
+
+    const mismatchedId = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': previousSignature, 'x-paygate-key-id': 'v1' } },
+      makeEnv(envOverrides),
+    );
+    expect(mismatchedId.status).toBe(403);
+
+    const unknownId = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': previousSignature, 'x-paygate-key-id': 'v9' } },
+      makeEnv(envOverrides),
+    );
+    expect(unknownId.status).toBe(403);
+
+    const pending = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ status: string }>();
+    expect(pending?.status).toBe('pending');
+
+    const accepted = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': previousSignature, 'x-paygate-key-id': 'v0' } },
+      makeEnv(envOverrides),
+    );
+    expect(accepted.status).toBe(200);
+    expect(await accepted.text()).toBe('ok');
+    const plan = await env.DB.prepare('SELECT plan FROM users WHERE id = ?')
+      .bind(user.userId)
+      .first<{ plan: string }>();
+    expect(plan?.plan).toBe('pro');
+  });
+
+  it('PGKEY-02 still accepts the current key id when a previous key is configured and rejects unknown key ids', async () => {
+    const previous = await generatePayGateTestKeyPair();
+    const envOverrides: Partial<Env> = {
+      PAYGATE_PUBLIC_KEY_PREVIOUS: previous.publicKeyPem,
+      PAYGATE_PUBLIC_KEY_ID_PREVIOUS: 'v0',
+    };
+    const user = await seedUser('free');
+    const order = await createOrder(user, envOverrides);
+    const url = callbackUrl(order, `0x${'0b'.repeat(32)}`);
+    const currentSignature = await signPayGateUrl(url);
+
+    const unknown = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': currentSignature, 'x-paygate-key-id': 'v9' } },
+      makeEnv(envOverrides),
+    );
+    expect(unknown.status).toBe(403);
+    const missing = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': currentSignature } },
+      makeEnv(envOverrides),
+    );
+    expect(missing.status).toBe(403);
+
+    const accepted = await app.request(
+      url,
+      { headers: { 'x-paygate-signature': currentSignature, 'x-paygate-key-id': 'v1' } },
+      makeEnv(envOverrides),
+    );
+    expect(accepted.status).toBe(200);
+  });
+
+  it('PGKEY-03 fails closed when the previous key configuration is incomplete, duplicated or malformed', () => {
+    const base = makeEnv();
+    expect(getPayGateConfig(base)?.publicKeys).toEqual({ v1: TEST_PAYGATE_PUBLIC_KEY_PEM });
+    expect(
+      getPayGateConfig({ ...base, PAYGATE_PUBLIC_KEY_PREVIOUS: TEST_PAYGATE_PUBLIC_KEY_PEM }),
+    ).toBeNull();
+    expect(getPayGateConfig({ ...base, PAYGATE_PUBLIC_KEY_ID_PREVIOUS: 'v0' })).toBeNull();
+    expect(
+      getPayGateConfig({
+        ...base,
+        PAYGATE_PUBLIC_KEY_PREVIOUS: TEST_PAYGATE_PUBLIC_KEY_PEM,
+        PAYGATE_PUBLIC_KEY_ID_PREVIOUS: 'v1',
+      }),
+    ).toBeNull();
+    expect(
+      getPayGateConfig({
+        ...base,
+        PAYGATE_PUBLIC_KEY_PREVIOUS: 'not-a-pem',
+        PAYGATE_PUBLIC_KEY_ID_PREVIOUS: 'v0',
+      }),
+    ).toBeNull();
+    expect(
+      getPayGateConfig({
+        ...base,
+        PAYGATE_PUBLIC_KEY_PREVIOUS: TEST_PAYGATE_PUBLIC_KEY_PEM,
+        PAYGATE_PUBLIC_KEY_ID_PREVIOUS: 'bad id',
+      }),
+    ).toBeNull();
+    expect(getPayGateConfig({ ...base, PAYGATE_PUBLIC_KEY: 'not-a-pem' })).toBeNull();
   });
 });

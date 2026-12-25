@@ -12,6 +12,8 @@ export interface PayGateConfig {
   walletAddress: string;
   publicKeyPem: string;
   publicKeyId: string;
+  /** Key id -> public key PEM accepted for signed callbacks. Includes the current key and optional previous key. */
+  publicKeys: Record<string, string>;
 }
 
 export interface PayGateCheckoutRequest {
@@ -68,6 +70,8 @@ export function getPayGateConfig(
     | 'PAYGATE_WALLET'
     | 'PAYGATE_PUBLIC_KEY'
     | 'PAYGATE_PUBLIC_KEY_ID'
+    | 'PAYGATE_PUBLIC_KEY_PREVIOUS'
+    | 'PAYGATE_PUBLIC_KEY_ID_PREVIOUS'
   >,
 ): PayGateConfig | null {
   const apiEndpointRaw = env.PAYGATE_API_ENDPOINT ?? env.PAYGATE_API_BASE ?? '';
@@ -78,6 +82,19 @@ export function getPayGateConfig(
   if (!apiEndpointRaw || !checkoutDomainRaw || !walletAddress || !publicKeyPem) return null;
   if (!EVM_ADDRESS_PATTERN.test(walletAddress)) return null;
   if (!/^[A-Za-z0-9._-]{1,32}$/.test(publicKeyId)) return null;
+  if (!isValidPublicKey(publicKeyPem)) return null;
+
+  const publicKeys: Record<string, string> = { [publicKeyId]: publicKeyPem };
+  const previousKeyPem = parsePayGatePublicKey(env.PAYGATE_PUBLIC_KEY_PREVIOUS);
+  const previousKeyId = (env.PAYGATE_PUBLIC_KEY_ID_PREVIOUS ?? '').trim();
+  if (previousKeyPem.length > 0 || previousKeyId.length > 0) {
+    if (!previousKeyPem || !previousKeyId) return null;
+    if (!/^[A-Za-z0-9._-]{1,32}$/.test(previousKeyId)) return null;
+    if (previousKeyId === publicKeyId) return null;
+    if (!isValidPublicKey(previousKeyPem)) return null;
+    publicKeys[previousKeyId] = previousKeyPem;
+  }
+
   try {
     return {
       apiEndpoint: normalizeBaseUrl(apiEndpointRaw, 'PayGate API endpoint'),
@@ -85,6 +102,7 @@ export function getPayGateConfig(
       walletAddress,
       publicKeyPem,
       publicKeyId,
+      publicKeys,
     };
   } catch {
     return null;
@@ -111,6 +129,23 @@ function pemToDer(pem: string): Uint8Array | null {
     .replace(/\s+/g, '');
   if (body.length === 0) return null;
   return decodeBase64(body);
+}
+
+function isValidPublicKey(pem: string): boolean {
+  return pemToDer(pem) !== null;
+}
+
+export async function verifyPayGateSignatureWithKeyring(
+  publicKeys: Record<string, string>,
+  signedUrl: string,
+  signatureBase64: string,
+  keyId: string | undefined,
+): Promise<boolean> {
+  const normalizedId = (keyId ?? '').trim();
+  if (!normalizedId || !/^[A-Za-z0-9._-]{1,32}$/.test(normalizedId)) return false;
+  const pem = publicKeys[normalizedId];
+  if (!pem) return false;
+  return verifyPayGateSignature(pem, signedUrl, signatureBase64, normalizedId, normalizedId);
 }
 
 export async function verifyPayGateSignature(
