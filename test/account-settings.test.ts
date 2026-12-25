@@ -142,6 +142,14 @@ describe('LGL-01 legal pages', () => {
     expect(refund).toContain('do not charge or renew automatically');
   });
 
+  it('P7-01 publishes waitlist retention as 90 days from signup or deletion request', async () => {
+    const response = await app.request('https://alertlark.test/privacy', {}, makeEnv());
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('90 days from signup or deletion request');
+    expect(html).not.toContain('Until contacted plus 90 days');
+  });
+
   it('uses sopothlark@gmail.com by default and honors SUPPORT_EMAIL overrides', async () => {
     const account = await seedAccount('free');
     const defaultEnv = makeEnv({ SUPPORT_EMAIL: undefined });

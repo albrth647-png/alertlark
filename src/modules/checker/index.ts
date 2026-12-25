@@ -7,6 +7,7 @@ import { computeDiff } from './diff';
 import { applyNoiseRules } from './noise';
 import {
   DEFAULT_APP_URL,
+  cleanupExpiredWebhookSecrets,
   deliverDueEventRetries,
   deliverEventWebhook,
   writeAuditLog,
@@ -785,6 +786,7 @@ export async function runScheduledTick(
   if (now % 86400000 < 60000) {
     await purgeExpiredData(db, now);
   }
+  await cleanupExpiredWebhookSecrets(db, now);
   await deliverDueEventRetries(db, now, fetcher, appUrl);
 }
 

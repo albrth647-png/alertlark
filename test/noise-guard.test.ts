@@ -110,6 +110,45 @@ async function currentBaselineSnapshot(monitorId: string) {
     }>();
 }
 
+function postWebForm(
+  path: string,
+  cookie: string | undefined,
+  data: Record<string, string>,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    'content-type': 'application/x-www-form-urlencoded',
+    origin: 'https://alertlark.test',
+    ...extraHeaders,
+  };
+  if (cookie) headers.cookie = cookie;
+  return Promise.resolve(
+    app.request(
+      path,
+      { method: 'POST', headers, body: new URLSearchParams(data).toString() },
+      makeEnv(),
+    ),
+  );
+}
+
+async function makeMonitorWithPendingCandidate(userId: string) {
+  const monitor = await makeMonitor(userId);
+  await env.DB.prepare(
+    'UPDATE monitors SET verify_enabled = 1, verify_delay_seconds = 30 WHERE id = ?',
+  )
+    .bind(monitor.id)
+    .run();
+  const t0 = Date.now() - 60_000;
+  await runCheck(monitor.id, t0, '<p>Price old.</p><p>Noise line here.</p>');
+  await runCheck(monitor.id, t0 + 1000, '<p>Price updated.</p><p>Noise line here.</p>');
+  const pending = await env.DB.prepare(
+    "SELECT id, candidate_raw_content, diff FROM change_candidates WHERE monitor_id = ? AND status = 'pending'",
+  )
+    .bind(monitor.id)
+    .first<{ id: string; candidate_raw_content: string; diff: string }>();
+  return { monitor, pending };
+}
+
 beforeEach(async () => {
   await env.DB.prepare('DELETE FROM webhook_deliveries').run();
   await env.DB.prepare('DELETE FROM events').run();
@@ -786,5 +825,324 @@ describe('NG-15 and NG-16 web rules', () => {
       makeEnv(),
     );
     expect(response.status).toBe(400);
+  });
+});
+
+describe('P3 Noise Guard web preview and Ignore this change', () => {
+  it('P3-01 previews the filtered candidate and ignores the pending change without change.detected', async () => {
+    const user = await seedUser('free');
+    const { monitor, pending } = await makeMonitorWithPendingCandidate(user.userId);
+    expect(pending).not.toBeNull();
+    const baselineBefore = await currentBaselineSnapshot(monitor.id);
+
+    const detail = await app.request(
+      `https://alertlark.test/app/monitors/${monitor.id}`,
+      { headers: { cookie: user.cookie } },
+      makeEnv(),
+    );
+    expect(detail.status).toBe(200);
+    const detailHtml = await detail.text();
+    expect(detailHtml).toContain('Pending candidate');
+    expect(detailHtml).toContain('Price updated.');
+    expect(detailHtml).toContain('Ignore this change');
+    expect(detailHtml).toContain(`action="/app/monitors/${monitor.id}/ignore/preview"`);
+    expect(detailHtml).toContain('for="ignore-text"');
+    expect(detailHtml).toContain('maxlength="500"');
+    expect(detailHtml).not.toContain('<script');
+
+    const preview = await postWebForm(`/app/monitors/${monitor.id}/ignore/preview`, user.cookie, {
+      text: 'Noise line here.',
+    });
+    expect(preview.status).toBe(200);
+    const previewHtml = await preview.text();
+    expect(previewHtml).toContain('Preview filtered text');
+    expect(previewHtml).toContain('ignore_line_contains');
+    expect(previewHtml).toContain(`action="/app/monitors/${monitor.id}/ignore"`);
+    expect(previewHtml).toContain('name="text" value="Noise line here."');
+    expect(previewHtml).toContain('1 line(s)');
+    expect(previewHtml).not.toContain('<script');
+    const filtered = previewHtml.match(/<pre[^>]*id="filtered-text"[^>]*>([\s\S]*?)<\/pre>/)?.[1];
+    expect(filtered).toBe('Price updated.');
+
+    const rulesAfterPreview = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(rulesAfterPreview?.total).toBe(0);
+    const candidateAfterPreview = await env.DB.prepare(
+      'SELECT status FROM change_candidates WHERE id = ?',
+    )
+      .bind(pending?.id)
+      .first<{ status: string }>();
+    expect(candidateAfterPreview?.status).toBe('pending');
+    expect((await currentBaselineSnapshot(monitor.id))?.id).toBe(baselineBefore?.id);
+
+    const confirm = await postWebForm(`/app/monitors/${monitor.id}/ignore`, user.cookie, {
+      text: 'Noise line here.',
+    });
+    expect(confirm.status).toBe(303);
+    expect(confirm.headers.get('location')).toBe(`/app/monitors/${monitor.id}?notice=ignore-ok`);
+
+    const rules = await env.DB.prepare(
+      'SELECT type, pattern, active, created_by_user_id FROM monitor_rules WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .all<{
+        type: string;
+        pattern: string;
+        active: number;
+        created_by_user_id: string;
+      }>();
+    expect(rules.results).toHaveLength(1);
+    expect(rules.results[0]).toEqual({
+      type: 'ignore_line_contains',
+      pattern: 'Noise line here.',
+      active: 1,
+      created_by_user_id: user.userId,
+    });
+
+    const snapshot = await currentBaselineSnapshot(monitor.id);
+    expect(snapshot?.kind).toBe('baseline');
+    expect(snapshot?.reason).toBe('noise_rule');
+    expect(snapshot?.content).toBe('Price updated.');
+    expect(snapshot?.raw_content).toBe(pending?.candidate_raw_content);
+    expect(snapshot?.previous_snapshot_id).toBe(baselineBefore?.id);
+    expect(snapshot?.content_hash).toBe(await sha256Hex('Price updated.'));
+
+    const resolved = await env.DB.prepare(
+      'SELECT status, resolved_at FROM change_candidates WHERE id = ?',
+    )
+      .bind(pending?.id)
+      .first<{ status: string; resolved_at: number | null }>();
+    expect(resolved?.status).toBe('superseded');
+    expect(resolved?.resolved_at).not.toBeNull();
+
+    const events = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM events WHERE monitor_id = ? AND type = 'change.detected'",
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(events?.total).toBe(0);
+
+    const after = await app.request(
+      `https://alertlark.test/app/monitors/${monitor.id}?notice=ignore-ok`,
+      { headers: { cookie: user.cookie } },
+      makeEnv(),
+    );
+    expect(after.status).toBe(200);
+    const afterHtml = await after.text();
+    expect(afterHtml).toContain('Rule saved. Baseline adjusted without an alert.');
+    expect(afterHtml).toContain('Noise line here.');
+    expect(afterHtml).not.toContain('Pending candidate');
+
+    const duplicatePreview = await postWebForm(
+      `/app/monitors/${monitor.id}/ignore/preview`,
+      user.cookie,
+      { text: 'Noise line here.' },
+    );
+    expect(duplicatePreview.status).toBe(400);
+    expect(await duplicatePreview.text()).toContain('This rule already exists.');
+  });
+
+  it('P3-02 isolates preview and ignore by user_id', async () => {
+    const owner = await seedUser('free');
+    const other = await seedUser('free');
+    const { monitor, pending } = await makeMonitorWithPendingCandidate(owner.userId);
+    const baselineBefore = await currentBaselineSnapshot(monitor.id);
+
+    const preview = await postWebForm(`/app/monitors/${monitor.id}/ignore/preview`, other.cookie, {
+      text: 'Noise line here.',
+    });
+    expect(preview.status).toBe(404);
+
+    const confirm = await postWebForm(`/app/monitors/${monitor.id}/ignore`, other.cookie, {
+      text: 'Noise line here.',
+    });
+    expect(confirm.status).toBe(404);
+
+    const rulePreview = await postWebForm(
+      `/app/monitors/${monitor.id}/rules/preview`,
+      other.cookie,
+      { type: 'ignore_line_contains', pattern: 'Noise line here.' },
+    );
+    expect(rulePreview.status).toBe(404);
+
+    const rules = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(rules?.total).toBe(0);
+    const candidate = await env.DB.prepare('SELECT status FROM change_candidates WHERE id = ?')
+      .bind(pending?.id)
+      .first<{ status: string }>();
+    expect(candidate?.status).toBe('pending');
+    expect((await currentBaselineSnapshot(monitor.id))?.id).toBe(baselineBefore?.id);
+
+    const unauthenticated = await postWebForm(`/app/monitors/${monitor.id}/ignore`, undefined, {
+      text: 'Noise line here.',
+    });
+    expect(unauthenticated.status).toBe(302);
+    expect(unauthenticated.headers.get('location')).toBe('/');
+  });
+
+  it('P3-03 blocks cross-site preview and ignore requests with CSRF protection', async () => {
+    const user = await seedUser('free');
+    const { monitor, pending } = await makeMonitorWithPendingCandidate(user.userId);
+
+    const crossOriginPreview = await postWebForm(
+      `/app/monitors/${monitor.id}/ignore/preview`,
+      user.cookie,
+      { text: 'Noise line here.' },
+      { origin: 'https://evil.example' },
+    );
+    expect(crossOriginPreview.status).toBe(403);
+    expect(await crossOriginPreview.text()).toContain('Cross-site request blocked.');
+
+    const crossSiteConfirm = await postWebForm(
+      `/app/monitors/${monitor.id}/ignore`,
+      user.cookie,
+      { text: 'Noise line here.' },
+      { 'sec-fetch-site': 'cross-site' },
+    );
+    expect(crossSiteConfirm.status).toBe(403);
+    expect(await crossSiteConfirm.text()).toContain('Cross-site request blocked.');
+
+    const rules = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(rules?.total).toBe(0);
+    const candidate = await env.DB.prepare('SELECT status FROM change_candidates WHERE id = ?')
+      .bind(pending?.id)
+      .first<{ status: string }>();
+    expect(candidate?.status).toBe('pending');
+  });
+
+  it('P3-04 enforces the limit of 20 active rules in preview and confirmation', async () => {
+    const user = await seedUser('free');
+    const { monitor, pending } = await makeMonitorWithPendingCandidate(user.userId);
+    const now = Date.now();
+    for (let i = 0; i < 20; i += 1) {
+      await env.DB.prepare(
+        `INSERT INTO monitor_rules (
+           id, monitor_id, type, pattern, active, created_from_event_id,
+           created_by_user_id, created_at, updated_at
+         ) VALUES (?, ?, 'ignore_line_contains', ?, 1, NULL, ?, ?, ?)`,
+      )
+        .bind(
+          `rule_${crypto.randomUUID()}`,
+          monitor.id,
+          `Existing line ${i}`,
+          user.userId,
+          now + i,
+          now + i,
+        )
+        .run();
+    }
+
+    const preview = await postWebForm(`/app/monitors/${monitor.id}/ignore/preview`, user.cookie, {
+      text: 'Noise line here.',
+    });
+    expect(preview.status).toBe(400);
+    expect(await preview.text()).toContain('20 active rules');
+
+    const confirm = await postWebForm(`/app/monitors/${monitor.id}/ignore`, user.cookie, {
+      text: 'Noise line here.',
+    });
+    expect(confirm.status).toBe(400);
+    expect(await confirm.text()).toContain('20 active rules');
+
+    const rules = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ? AND active = 1',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(rules?.total).toBe(20);
+    const candidate = await env.DB.prepare('SELECT status FROM change_candidates WHERE id = ?')
+      .bind(pending?.id)
+      .first<{ status: string }>();
+    expect(candidate?.status).toBe('pending');
+  });
+
+  it('P3-05 validates web rule input and anti-ReDoS patterns before preview or save', async () => {
+    const user = await seedUser('free');
+    const { monitor } = await makeMonitorWithPendingCandidate(user.userId);
+
+    const empty = await postWebForm(`/app/monitors/${monitor.id}/ignore/preview`, user.cookie, {
+      text: '   ',
+    });
+    expect(empty.status).toBe(400);
+    expect(await empty.text()).toContain('Pattern is required.');
+
+    const dangerousPreview = await postWebForm(
+      `/app/monitors/${monitor.id}/rules/preview`,
+      user.cookie,
+      { type: 'ignore_regex', pattern: '(a+)+$' },
+    );
+    expect(dangerousPreview.status).toBe(400);
+    expect(await dangerousPreview.text()).toContain('dangerous or unsupported construct');
+
+    const dangerousCreate = await postWebForm(`/app/monitors/${monitor.id}/rules`, user.cookie, {
+      type: 'ignore_regex',
+      pattern: '(a+)+$',
+    });
+    expect(dangerousCreate.status).toBe(400);
+    expect(await dangerousCreate.text()).toContain('dangerous or unsupported construct');
+
+    const rules = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(rules?.total).toBe(0);
+  });
+
+  it('P3-06 previews a general Noise Guard rule against the current baseline text', async () => {
+    const user = await seedUser('free');
+    const { monitor } = await makeMonitorWithPendingCandidate(user.userId);
+
+    const preview = await postWebForm(`/app/monitors/${monitor.id}/rules/preview`, user.cookie, {
+      type: 'ignore_line_contains',
+      pattern: 'Noise line here.',
+    });
+    expect(preview.status).toBe(200);
+    const html = await preview.text();
+    expect(html).toContain('Preview filtered text');
+    expect(html).toContain('current baseline');
+    expect(html).toContain(`action="/app/monitors/${monitor.id}/rules"`);
+    expect(html).toContain('name="type" value="ignore_line_contains"');
+    expect(html).toContain('name="pattern" value="Noise line here."');
+    expect(html).not.toContain('<script');
+    const filtered = html.match(/<pre[^>]*id="filtered-text"[^>]*>([\s\S]*?)<\/pre>/)?.[1];
+    expect(filtered).toBe('Price old.');
+
+    const rules = await env.DB.prepare(
+      'SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ?',
+    )
+      .bind(monitor.id)
+      .first<{ total: number }>();
+    expect(rules?.total).toBe(0);
+  });
+
+  it('P3-07 shows a stable error when there is no pending candidate to preview', async () => {
+    const user = await seedUser('free');
+    const monitor = await makeMonitor(user.userId);
+
+    const preview = await postWebForm(`/app/monitors/${monitor.id}/ignore/preview`, user.cookie, {
+      text: 'Noise line here.',
+    });
+    expect(preview.status).toBe(400);
+    expect(await preview.text()).toContain('There is no pending change to preview');
+
+    const rulePreview = await postWebForm(
+      `/app/monitors/${monitor.id}/rules/preview`,
+      user.cookie,
+      { type: 'ignore_line_contains', pattern: 'Noise line here.' },
+    );
+    expect(rulePreview.status).toBe(400);
+    expect(await rulePreview.text()).toContain('There is no baseline text to preview yet');
   });
 });

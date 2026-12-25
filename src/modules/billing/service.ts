@@ -841,7 +841,7 @@ export async function purgeExpiredData(
     .run();
   const deletedApiKeys = apiKeys.meta?.changes ?? 0;
 
-  // Waitlist: 90 days after capture unless the user asked for earlier deletion.
+  // Waitlist: 90 days from signup or earlier deletion request.
   const waitlistCutoff = now - 90 * DAY_MS;
   const waitlist = await db
     .prepare('DELETE FROM waitlist WHERE created_at < ?')

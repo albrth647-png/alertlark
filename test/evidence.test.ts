@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { createMonitor } from '../src/modules/monitors/service';
+import { createReport } from '../src/modules/evidence/service';
 import { sha256Hex } from '../src/modules/auth/tokens';
 import { SESSION_COOKIE } from '../src/modules/auth/session';
 import type { Env } from '../src/modules/shared/env';
@@ -237,6 +238,155 @@ describe('ER-03 invalid input', () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as { error: { code: string } };
     expect(body.error.code).toBe('invalid_report');
+  });
+});
+
+describe('P4 evidence report contract', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it('P4-01 accepts a 120-character title and rejects 121 with invalid_report', async () => {
+    const user = await seedUser('starter');
+    await makeMonitor(user.userId, 'starter');
+    const now = Date.now();
+    const accepted = await app.request(
+      'https://alertlark.test/api/v1/reports',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'a'.repeat(120),
+          period_start: now - 1000,
+          period_end: now,
+        }),
+      },
+      makeEnv(),
+    );
+    expect(accepted.status).toBe(201);
+    const acceptedBody = (await accepted.json()) as {
+      data: { report: { title: string } };
+    };
+    expect(acceptedBody.data.report.title).toHaveLength(120);
+
+    const rejected = await app.request(
+      'https://alertlark.test/api/v1/reports',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'b'.repeat(121),
+          period_start: now - 1000,
+          period_end: now,
+        }),
+      },
+      makeEnv(),
+    );
+    expect(rejected.status).toBe(400);
+    const rejectedBody = (await rejected.json()) as { error: { code: string; message: string } };
+    expect(rejectedBody.error.code).toBe('invalid_report');
+    expect(rejectedBody.error.message).toContain('120');
+  });
+
+  it('P4-02 enforces Starter 90-day and Pro 365-day period boundaries', async () => {
+    const now = Date.UTC(2026, 11, 25, 12, 0, 0);
+    for (const { plan, retentionDays } of [
+      { plan: 'starter', retentionDays: 90 },
+      { plan: 'pro', retentionDays: 365 },
+    ] as const) {
+      const user = await seedUser(plan);
+      await makeMonitor(user.userId, plan);
+      const accepted = await createReport(
+        env.DB,
+        user.userId,
+        plan,
+        {
+          title: `${plan} boundary`,
+          period_start: now - retentionDays * DAY,
+          period_end: now,
+        },
+        now,
+      );
+      expect(accepted.report.title).toBe(`${plan} boundary`);
+
+      await expect(
+        createReport(
+          env.DB,
+          user.userId,
+          plan,
+          {
+            title: `${plan} too old`,
+            period_start: now - retentionDays * DAY - 1,
+            period_end: now,
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ status: 422, code: 'period_out_of_retention' });
+
+      await expect(
+        createReport(
+          env.DB,
+          user.userId,
+          plan,
+          {
+            title: `${plan} inverted`,
+            period_start: now - retentionDays * DAY - 1,
+            period_end: now - retentionDays * DAY - 2,
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ status: 400, code: 'invalid_report' });
+    }
+  });
+
+  it('P4-03 returns API 422 period_out_of_retention for an old period', async () => {
+    const user = await seedUser('starter');
+    await makeMonitor(user.userId, 'starter');
+    const now = Date.now();
+    const response = await app.request(
+      'https://alertlark.test/api/v1/reports',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${user.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Too old',
+          period_start: now - 91 * DAY,
+          period_end: now,
+        }),
+      },
+      makeEnv(),
+    );
+    expect(response.status).toBe(422);
+    const body = (await response.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('period_out_of_retention');
+  });
+
+  it('P4-04 exposes maxlength 120 in the web form and shows retention errors', async () => {
+    const user = await seedUser('starter');
+    await makeMonitor(user.userId, 'starter');
+    const page = await app.request(
+      'https://alertlark.test/app/reports',
+      { headers: { cookie: user.cookie } },
+      makeEnv(),
+    );
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('name="title" type="text" required maxlength="120"');
+
+    const oldDate = new Date(Date.now() - 120 * DAY).toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    const response = await app.request(
+      'https://alertlark.test/app/reports',
+      {
+        method: 'POST',
+        headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          title: 'Too old web report',
+          period_start: oldDate,
+          period_end: today,
+        }).toString(),
+      },
+      makeEnv(),
+    );
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain('retention');
   });
 });
 

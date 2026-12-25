@@ -62,6 +62,43 @@ export interface RuleCreateOptions {
   recalculateFromPendingCandidate?: boolean;
 }
 
+/**
+ * Shared validation for rule creation so web preview and confirm follow the
+ * same anti-ReDoS, length, 20-active-rule and duplicate checks as createRule.
+ */
+export async function assertRuleCanBeCreated(
+  db: D1Database,
+  monitorId: string,
+  type: RuleType,
+  pattern: string,
+  active = 1,
+): Promise<void> {
+  const validation = validateRulePattern(type, pattern);
+  if (!validation.ok) {
+    throw new DomainError(400, validation.code, validation.message);
+  }
+
+  if (active !== 1) return;
+
+  const count = await db
+    .prepare('SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ? AND active = 1')
+    .bind(monitorId)
+    .first<{ total: number }>();
+  if ((count?.total ?? 0) >= 20) {
+    throw new DomainError(400, 'rule_limit', 'This monitor already has 20 active rules.');
+  }
+
+  const duplicate = await db
+    .prepare(
+      'SELECT id FROM monitor_rules WHERE monitor_id = ? AND type = ? AND pattern = ? AND active = 1',
+    )
+    .bind(monitorId, type, pattern)
+    .first<{ id: string }>();
+  if (duplicate) {
+    throw new DomainError(400, 'invalid_rule', 'This rule already exists.');
+  }
+}
+
 export async function createRule(
   db: D1Database,
   userId: string,
@@ -76,30 +113,7 @@ export async function createRule(
   const pattern = input.pattern;
   const active = input.active === 0 ? 0 : 1;
 
-  const validation = validateRulePattern(type, pattern);
-  if (!validation.ok) {
-    throw new DomainError(400, validation.code, validation.message);
-  }
-
-  if (active === 1) {
-    const count = await db
-      .prepare('SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ? AND active = 1')
-      .bind(monitorId)
-      .first<{ total: number }>();
-    if ((count?.total ?? 0) >= 20) {
-      throw new DomainError(400, 'rule_limit', 'This monitor already has 20 active rules.');
-    }
-
-    const duplicate = await db
-      .prepare(
-        'SELECT id FROM monitor_rules WHERE monitor_id = ? AND type = ? AND pattern = ? AND active = 1',
-      )
-      .bind(monitorId, type, pattern)
-      .first<{ id: string }>();
-    if (duplicate) {
-      throw new DomainError(400, 'invalid_rule', 'This rule already exists.');
-    }
-  }
+  await assertRuleCanBeCreated(db, monitorId, type, pattern, active);
 
   const id = `rule_${crypto.randomUUID()}`;
   await db

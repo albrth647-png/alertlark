@@ -147,7 +147,7 @@ async function signAndSend(
 
   const previousSecret = secrets.webhook_secret_previous;
   const previousExpires = secrets.webhook_secret_prev_expires_at;
-  if (previousSecret && (previousExpires === null || previousExpires > now)) {
+  if (previousSecret && previousExpires !== null && previousExpires > now) {
     headers['X-AlertLark-Signature-Previous'] = `sha256=${await hmacSha256Hex(
       previousSecret,
       `${timestamp}.${rawBody}`,
@@ -448,6 +448,24 @@ export async function replayEvent(
   });
 
   return { event_id: event.id, delivery_id: deliveryId, status: nextStatus, outcome };
+}
+
+export async function cleanupExpiredWebhookSecrets(
+  db: D1Database,
+  now = Date.now(),
+): Promise<number> {
+  const result = await db
+    .prepare(
+      `UPDATE monitors
+          SET webhook_secret_previous = NULL,
+              webhook_secret_prev_expires_at = NULL
+        WHERE webhook_secret_previous IS NOT NULL
+          AND webhook_secret_prev_expires_at IS NOT NULL
+          AND webhook_secret_prev_expires_at <= ?`,
+    )
+    .bind(now)
+    .run();
+  return result.meta?.changes ?? 0;
 }
 
 export async function rotateWebhookSecret(

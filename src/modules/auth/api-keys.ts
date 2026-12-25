@@ -95,7 +95,7 @@ export async function authenticateApiKey(
   rawKey: string,
   now = Date.now(),
 ): Promise<{ userId: string; keyId: string } | null> {
-  if (!rawKey.startsWith('al_live_') && !rawKey.startsWith('al_test_')) {
+  if (!rawKey.startsWith('al_live_')) {
     return null;
   }
   const keyHash = await sha256Hex(rawKey);

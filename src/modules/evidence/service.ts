@@ -355,11 +355,11 @@ export async function createReport(
   }
 
   const title = typeof input.title === 'string' ? input.title.trim() : '';
-  if (title.length === 0 || title.length > 200) {
+  if (title.length === 0 || title.length > 120) {
     throw new DomainError(
       400,
       'invalid_report',
-      'title is required and must be at most 200 characters.',
+      'title is required and must be at most 120 characters.',
     );
   }
 
@@ -367,6 +367,15 @@ export async function createReport(
   const periodEnd = toNumber(input.period_end);
   if (periodStart === null || periodEnd === null || periodStart >= periodEnd) {
     throw new DomainError(400, 'invalid_report', 'period_start must be before period_end.');
+  }
+
+  const retentionCutoff = now - limits.retentionDays * 24 * 60 * 60 * 1000;
+  if (periodStart < retentionCutoff) {
+    throw new DomainError(
+      422,
+      'period_out_of_retention',
+      `period_start is outside the ${limits.name} plan's ${limits.retentionDays}-day retention window.`,
+    );
   }
 
   const used = await countReportsThisMonth(db, userId, now);

@@ -43,9 +43,12 @@ import {
   handleCreateRule,
   handleDeleteMonitor,
   handleDeleteRule,
+  handleIgnoreChange,
   handleMonitorDetail,
   handleNewMonitorPage,
   handlePauseMonitor,
+  handlePreviewIgnoreChange,
+  handlePreviewRule,
   handleRebaselineMonitor,
   handleSetEventFeedback,
   handleReplayWebhook,
@@ -131,7 +134,10 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/app/monitors/:id', handleMonitorDetail);
   app.post('/app/monitors/:id', handleUpdateMonitor);
   app.post('/app/monitors/:id/rules', handleCreateRule);
+  app.post('/app/monitors/:id/rules/preview', handlePreviewRule);
   app.post('/app/monitors/:id/rules/:ruleId/delete', handleDeleteRule);
+  app.post('/app/monitors/:id/ignore/preview', handlePreviewIgnoreChange);
+  app.post('/app/monitors/:id/ignore', handleIgnoreChange);
   app.post('/app/monitors/:id/pause', handlePauseMonitor);
   app.post('/app/monitors/:id/resume', handleResumeMonitor);
   app.post('/app/monitors/:id/rebaseline', (c) => handleRebaselineMonitor(c, webhookFetcher));

@@ -947,6 +947,41 @@ textarea {
   font-size: 0.76rem;
 }
 
+.stack-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.ignore-change {
+  border-top: 1px solid var(--color-border);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.ignore-change h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.monitor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.stack-form .monitor-actions {
+  margin-bottom: 0;
+}
+
 .checkbox-field {
   display: flex;
   align-items: flex-start;

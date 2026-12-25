@@ -6,7 +6,11 @@ import { sha256Hex } from '../src/modules/auth/tokens';
 import { createMonitor } from '../src/modules/monitors/service';
 import { runScheduledTick, rebaselineMonitor } from '../src/modules/checker';
 import type { Fetcher } from '../src/modules/checker/fetch';
-import { hmacSha256Hex } from '../src/modules/notifier/webhooks';
+import {
+  hmacSha256Hex,
+  rotateWebhookSecret,
+  SECRET_ROTATION_GRACE_MS,
+} from '../src/modules/notifier/webhooks';
 import type { Env } from '../src/modules/shared/env';
 
 interface WebhookCapture {
@@ -590,6 +594,170 @@ describe('FR-5 webhook DX API', () => {
       .bind(body.data.snapshot_id)
       .first<{ reason: string }>();
     expect(snapshot?.reason).toBe('manual_rebaseline');
+  });
+});
+
+describe('P6 webhook secret rotation cleanup', () => {
+  it('P6-01 signs with current and previous only while the grace window is active', async () => {
+    const user = await seedUser();
+    const monitor = await makeMonitor(user.userId, 'free', { verify_enabled: 0 });
+    const key = await createApiKey(user.cookie);
+    const before = await env.DB.prepare('SELECT webhook_secret FROM monitors WHERE id = ?')
+      .bind(monitor.id)
+      .first<{ webhook_secret: string }>();
+    const oldSecret = before?.webhook_secret ?? '';
+
+    const rotate = await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/webhook/rotate`,
+      { method: 'POST', headers: { authorization: `Bearer ${key}` } },
+      makeEnv(),
+    );
+    expect(rotate.status).toBe(200);
+    const rotated = (await rotate.json()) as {
+      data: { webhook_secret: string; previous_expires_at: number };
+    };
+
+    webhookState.captures = [];
+    await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/webhook/test`,
+      { method: 'POST', headers: { authorization: `Bearer ${key}` } },
+      makeEnv(),
+    );
+    const graceCapture = webhookState.captures[0]!;
+    const graceTimestamp = graceCapture.headers['X-AlertLark-Timestamp']!;
+    expect(graceCapture.headers['X-AlertLark-Signature']).toBe(
+      `sha256=${await hmacSha256Hex(
+        rotated.data.webhook_secret,
+        `${graceTimestamp}.${graceCapture.body}`,
+      )}`,
+    );
+    expect(graceCapture.headers['X-AlertLark-Signature-Previous']).toBe(
+      `sha256=${await hmacSha256Hex(oldSecret, `${graceTimestamp}.${graceCapture.body}`)}`,
+    );
+
+    await env.DB.prepare('UPDATE monitors SET webhook_secret_prev_expires_at = ? WHERE id = ?')
+      .bind(Date.now() - 1000, monitor.id)
+      .run();
+    webhookState.captures = [];
+    await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/webhook/test`,
+      { method: 'POST', headers: { authorization: `Bearer ${key}` } },
+      makeEnv(),
+    );
+    expect(webhookState.captures[0]!.headers['X-AlertLark-Signature-Previous']).toBeUndefined();
+    const expiredRow = await env.DB.prepare(
+      'SELECT webhook_secret_previous, webhook_secret_prev_expires_at FROM monitors WHERE id = ?',
+    )
+      .bind(monitor.id)
+      .first<{
+        webhook_secret_previous: string | null;
+        webhook_secret_prev_expires_at: number | null;
+      }>();
+    expect(expiredRow?.webhook_secret_previous).toBe(oldSecret);
+    expect(expiredRow?.webhook_secret_prev_expires_at).not.toBeNull();
+
+    await env.DB.prepare('UPDATE monitors SET webhook_secret_prev_expires_at = NULL WHERE id = ?')
+      .bind(monitor.id)
+      .run();
+    webhookState.captures = [];
+    await app.request(
+      `https://alertlark.test/api/v1/monitors/${monitor.id}/webhook/test`,
+      { method: 'POST', headers: { authorization: `Bearer ${key}` } },
+      makeEnv(),
+    );
+    expect(webhookState.captures[0]!.headers['X-AlertLark-Signature-Previous']).toBeUndefined();
+  });
+
+  it('P6-02 purges expired previous secrets without affecting active or unrotated monitors', async () => {
+    const user = await seedUser('starter');
+    const expired = await makeMonitor(user.userId, 'starter', { verify_enabled: 0 });
+    const active = await makeMonitor(user.userId, 'starter', { verify_enabled: 0 });
+    const unrotated = await makeMonitor(user.userId, 'starter', { verify_enabled: 0 });
+    const now = Date.UTC(2026, 11, 25, 12, 0, 0);
+
+    const expiredInitial = await env.DB.prepare('SELECT webhook_secret FROM monitors WHERE id = ?')
+      .bind(expired.id)
+      .first<{ webhook_secret: string }>();
+    const expiredRotated = await rotateWebhookSecret(
+      env.DB,
+      user.userId,
+      expired.id,
+      now - SECRET_ROTATION_GRACE_MS - 1000,
+    );
+    const activeInitial = await env.DB.prepare('SELECT webhook_secret FROM monitors WHERE id = ?')
+      .bind(active.id)
+      .first<{ webhook_secret: string }>();
+    const activeRotated = await rotateWebhookSecret(env.DB, user.userId, active.id, now);
+    const unrotatedBefore = await env.DB.prepare('SELECT webhook_secret FROM monitors WHERE id = ?')
+      .bind(unrotated.id)
+      .first<{ webhook_secret: string }>();
+
+    expect(expiredRotated).not.toBeNull();
+    expect(expiredRotated!.previous_expires_at).toBeLessThan(now);
+    expect(activeRotated).not.toBeNull();
+    expect(activeRotated!.previous_expires_at).toBeGreaterThan(now);
+    const expiredBeforeCleanup = await env.DB.prepare(
+      'SELECT webhook_secret_previous, webhook_secret_prev_expires_at FROM monitors WHERE id = ?',
+    )
+      .bind(expired.id)
+      .first<{
+        webhook_secret_previous: string | null;
+        webhook_secret_prev_expires_at: number | null;
+      }>();
+    expect(expiredBeforeCleanup).toEqual({
+      webhook_secret_previous: expiredInitial?.webhook_secret ?? null,
+      webhook_secret_prev_expires_at: expiredRotated!.previous_expires_at,
+    });
+
+    await env.DB.prepare('UPDATE monitors SET next_check_at = ?')
+      .bind(now + 3600000)
+      .run();
+    await runScheduledTick(env.DB, now, fakeFetcher, 'https://alertlark.test');
+
+    const expiredAfter = await env.DB.prepare(
+      'SELECT webhook_secret, webhook_secret_previous, webhook_secret_prev_expires_at FROM monitors WHERE id = ?',
+    )
+      .bind(expired.id)
+      .first<{
+        webhook_secret: string;
+        webhook_secret_previous: string | null;
+        webhook_secret_prev_expires_at: number | null;
+      }>();
+    expect(expiredAfter).toEqual({
+      webhook_secret: expiredRotated!.webhook_secret,
+      webhook_secret_previous: null,
+      webhook_secret_prev_expires_at: null,
+    });
+
+    const activeAfter = await env.DB.prepare(
+      'SELECT webhook_secret, webhook_secret_previous, webhook_secret_prev_expires_at FROM monitors WHERE id = ?',
+    )
+      .bind(active.id)
+      .first<{
+        webhook_secret: string;
+        webhook_secret_previous: string | null;
+        webhook_secret_prev_expires_at: number | null;
+      }>();
+    expect(activeAfter).toEqual({
+      webhook_secret: activeRotated!.webhook_secret,
+      webhook_secret_previous: activeInitial?.webhook_secret ?? null,
+      webhook_secret_prev_expires_at: activeRotated!.previous_expires_at,
+    });
+
+    const unrotatedAfter = await env.DB.prepare(
+      'SELECT webhook_secret, webhook_secret_previous, webhook_secret_prev_expires_at FROM monitors WHERE id = ?',
+    )
+      .bind(unrotated.id)
+      .first<{
+        webhook_secret: string;
+        webhook_secret_previous: string | null;
+        webhook_secret_prev_expires_at: number | null;
+      }>();
+    expect(unrotatedAfter).toEqual({
+      webhook_secret: unrotatedBefore?.webhook_secret ?? null,
+      webhook_secret_previous: null,
+      webhook_secret_prev_expires_at: null,
+    });
   });
 });
 

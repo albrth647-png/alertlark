@@ -1027,5 +1027,11 @@ describe('BILL-10 retention alignment', () => {
       .bind(now - 95 * day)
       .first<{ c: number }>();
     expect(waitlist?.c).toBe(0);
+    const recentWaitlist = await env.DB.prepare(
+      'SELECT COUNT(*) AS c FROM waitlist WHERE created_at > ?',
+    )
+      .bind(now - 2 * day)
+      .first<{ c: number }>();
+    expect(recentWaitlist?.c).toBe(1);
   });
 });

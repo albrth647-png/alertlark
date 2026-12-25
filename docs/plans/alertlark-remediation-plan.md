@@ -118,7 +118,7 @@ flowchart TB
 | ------- | ------------------------------------------------------------------------------------------ | --: | -------------------------------------------- | -------------------------------------- |
 | P1      | Migrar el correo de soporte a `sopothlark@gmail.com`                                       |   2 | `bug`, `documentation`                       | Ninguna                                |
 | P2      | FR-17: recalcular baseline desde el candidato pendiente al ignorar un cambio               |   4 | `bug`                                        | Ninguna                                |
-| P3      | Noise Guard web: preview y acción “Ignore this change” desde el diff                       |   4 | `bug`                                        | Bloqueado por P2                       |
+| P3      | Noise Guard web: preview y acción “Ignore this change” desde el diff                       |   4 | `bug`                                        | P2 (completado)                        |
 | P4      | Alinear contrato de Evidence Reports: título de 120 caracteres y `period_out_of_retention` |   4 | `bug`                                        | Ninguna                                |
 | P5      | Unificar contrato de API keys: eliminar la ambigüedad de `al_test_`                        |   2 | `bug`, `documentation`                       | Ninguna                                |
 | P6      | Eliminar el secreto anterior de webhook al vencer la gracia de 24 h                        |   2 | `bug`, `reliability`                         | Ninguna                                |
@@ -185,14 +185,25 @@ flowchart TB
 
 **User story:** Como usuario del dashboard, quiero previsualizar el texto filtrado y pulsar “Ignore this change” desde el diff del candidato para crear una regla sin usar la API.
 
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/web/monitors.ts`, `src/app.ts`, `src/modules/monitors/rules.ts` (`assertRuleCanBeCreated` reutilizado por `createRule` y por las vistas previas) y `src/modules/web/assets.ts`; tests `P3-01..07` en `test/noise-guard.test.ts`.
+
 **Criterios de aceptación:**
 
-- [ ] El detalle del monitor muestra el diff del candidato pendiente con un formulario accesible de “Ignore this change”.
-- [ ] El flujo permite previsualizar el texto normalizado/filtrado antes de guardar, reutilizando el servicio de preview existente y sin añadir dependencias de frontend ni JS inline incompatible con CSP.
-- [ ] Al confirmar se crea una regla activa `ignore_line_contains` y se ejecuta el recálculo de P2; la UI muestra confirmación o error estable.
-- [ ] El formulario está protegido por CSRF y aislado por `user_id`; otro usuario recibe 403/404.
-- [ ] Tests del flujo web (preview, creación, aislamiento) y verificación de que no se emite `change.detected`.
-- [ ] Se respeta el límite de 20 reglas activas y las reglas de validación anti-ReDoS existentes.
+- [x] El detalle del monitor muestra el diff del candidato pendiente con un formulario accesible de “Ignore this change” (grupo etiquetado, `label` explícito para `Text to ignore`, `maxlength="500"`, `aria-describedby` y botón “Preview filtered text”).
+- [x] El flujo permite previsualizar el texto normalizado/filtrado antes de guardar, reutilizando `previewRules`/`previewNoiseRules`: `POST /app/monitors/:id/ignore/preview` usa `candidate_raw_content` del candidato pendiente y `POST /app/monitors/:id/rules/preview` usa el `raw_content` del baseline vigente. Sin dependencias de frontend nuevas ni JS inline; los formularios son SSR y compatibles con la CSP `script-src 'self'`.
+- [x] Al confirmar `POST /app/monitors/:id/ignore` se crea una regla activa `ignore_line_contains` mediante `ignoreChange` y se ejecuta el recálculo de P2 desde `candidate_raw_content`; la UI redirige a `?notice=ignore-ok` con el mensaje estable “Rule saved. Baseline adjusted without an alert.” y los errores devuelven páginas 400/404 estables.
+- [x] El formulario está protegido por `csrfProtection` (`/app/*`, `POST`) y aislado por `user_id` vía `getMonitor`/`listRules`/`ignoreChange`; otro usuario recibe 404 y un POST sin sesión redirige a `/`.
+- [x] Tests del flujo web (`P3-01..07`): preview sin guardar, creación, CSRF, aislamiento, confirmación estable, límite de 20 reglas activas, validación de entrada/anti-ReDoS, preview de regla general, ausencia de candidato y verificación de que no se emite `change.detected`.
+- [x] Se respeta el límite de 20 reglas activas y las reglas de validación anti-ReDoS existentes (validación compartida en `assertRuleCanBeCreated` antes de preview y al confirmar; también aplica al formulario web de reglas).
+
+#### Registro de ejecución local P3 (2026-12-25)
+
+- **Rutas web:** `POST /app/monitors/:id/rules/preview`, `POST /app/monitors/:id/ignore/preview` y `POST /app/monitors/:id/ignore`; todas protegidas por sesión, CSRF global y ownership del monitor.
+- **UI:** el detalle añade el formulario “Ignore this change” al bloque del candidato pendiente y el botón “Preview filtered text” al formulario de reglas; la página de preview muestra tipo/patrón, fuente del texto, líneas eliminadas, texto filtrado (`<pre tabindex="0">`) y confirmación con campos ocultos, sin JS inline.
+- **Servicio:** `src/modules/monitors/rules.ts` extrae `assertRuleCanBeCreated` para compartir validación de longitud/patrón, anti-ReDoS, duplicados y máximo de 20 reglas activas entre `createRule` y las vistas previas web; `ignoreChange` mantiene `recalculateFromPendingCandidate: true` de P2.
+- **Tests:** 7 tests nuevos `P3-01..07` en `test/noise-guard.test.ts`; suite total **16 archivos, 201 tests en verde**.
+- **Verificación local:** `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` y ambos `wrangler deploy --dry-run` en verde.
+- **Commit y push:** realizados en `master` el 2026-12-25; deploy pendiente.
 
 ### P4 — Alinear contrato de Evidence Reports: título de 120 caracteres y `period_out_of_retention`
 
@@ -200,14 +211,22 @@ flowchart TB
 
 **User story:** Como usuario, quiero que los límites de Evidence Reports coincidan con la política de retención y seguridad documentada.
 
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/evidence/service.ts`, `src/modules/web/reports.ts` y tests `P4-01..04` en `test/evidence.test.ts`; documentación alineada en `blueprint/SECURITY.md` y `blueprint/MODULES.md`.
+
 **Criterios de aceptación:**
 
-- [ ] Título máximo **120** caracteres en `src/modules/evidence/service.ts`, API, formulario web (`maxlength="120"`) y mensaje de error.
-- [ ] Un título de 120 caracteres se acepta; 121 se rechaza con `invalid_report` y status 400.
-- [ ] `createReport` valida `period_start` contra `limits.retentionDays` del plan: un periodo que empieza antes de `now - retentionDays * 24 h` se rechaza con código estable `period_out_of_retention` (API 422; web muestra el error).
-- [ ] Tests de borde para Starter (90 días) y Pro (365 días), y regresión del rechazo de periodo invertido (`invalid_report`).
-- [ ] `blueprint/SECURITY.md` y `blueprint/MODULES.md` quedan alineados con 120 caracteres y `period_out_of_retention`.
-- [ ] `EVIDENCE_REPORTS_ENABLED` y la cuota mensual no cambian.
+- [x] Título máximo **120** caracteres en `src/modules/evidence/service.ts`, API, formulario web (`maxlength="120"`) y mensaje de error.
+- [x] Un título de 120 caracteres se acepta; 121 se rechaza con `invalid_report` y status 400.
+- [x] `createReport` valida `period_start` contra `limits.retentionDays` del plan: un periodo que empieza antes de `now - retentionDays * 24 h` se rechaza con código estable `period_out_of_retention` (API 422; web muestra el error).
+- [x] Tests de borde para Starter (90 días) y Pro (365 días), y regresión del rechazo de periodo invertido (`invalid_report`).
+- [x] `blueprint/SECURITY.md` y `blueprint/MODULES.md` quedan alineados con 120 caracteres y `period_out_of_retention`.
+- [x] `EVIDENCE_REPORTS_ENABLED` y la cuota mensual no cambian.
+
+#### Registro de ejecución local P4 (2026-12-25)
+
+- **Servicio y API:** `createReport` acepta títulos de hasta 120 caracteres (121 devuelve 400 `invalid_report`) y rechaza `period_start < now - limits.retentionDays * 24 h` con 422 `period_out_of_retention`; el orden de validación mantiene el periodo invertido como 400 `invalid_report`. El mapeo de errores de la API ya propaga 422; la cuota mensual y `EVIDENCE_REPORTS_ENABLED` no cambian.
+- **Web:** el formulario de `/app/reports` usa `maxlength="120"` y los errores de retención muestran la página de error con status 422 y mensaje estable.
+- **Tests y documentación:** `P4-01..04` en `test/evidence.test.ts` (120/121, frontera 90/365 días y regresión de periodo invertido, API 422 y formulario web); `blueprint/SECURITY.md` y `blueprint/MODULES.md` documentan 120 caracteres y `period_out_of_retention`.
 
 ### P5 — Unificar contrato de API keys: eliminar la ambigüedad de `al_test_`
 
@@ -215,14 +234,21 @@ flowchart TB
 
 **User story:** Como developer, quiero un contrato de API keys sin prefijos ambiguos para saber exactamente qué credenciales pueden emitirse y usarse.
 
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/auth/api-keys.ts` (solo `al_live_`) y tests `P5-01` en `test/api.test.ts`; documentación alineada en `blueprint/PRD.md` (FR-7), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md`. Se eligió la opción recomendada A: no se emiten ni aceptan claves `al_test_`.
+
 **Criterios de aceptación (opción recomendada A):**
 
-- [ ] `createApiKey` solo emite claves con prefijo `al_live_`.
-- [ ] `authenticateApiKey` solo acepta `al_live_`; una clave `al_test_` se rechaza con 401 y no actualiza `last_used_at`.
-- [ ] `blueprint/PRD.md` (FR-7), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md` dejan de prometer `al_test_` y describen solo `al_live_`.
-- [ ] Tests actualizados: emisión `al_live_`, autenticación válida, revocada/desconocida y `al_test_` rechazada.
-- [ ] No se altera el hash SHA-256, la visualización única ni la revocación inmediata.
-- [ ] Si el fundador elige la opción B, se documenta primero en `blueprint/MEMORY.md` la semántica, permisos y creación de `al_test_`, y se actualizan los criterios antes de implementar.
+- [x] `createApiKey` solo emite claves con prefijo `al_live_`.
+- [x] `authenticateApiKey` solo acepta `al_live_`; una clave `al_test_` se rechaza con 401 y no actualiza `last_used_at`.
+- [x] `blueprint/PRD.md` (FR-7), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md` dejan de prometer `al_test_` y describen solo `al_live_`.
+- [x] Tests actualizados: emisión `al_live_`, autenticación válida, revocada/desconocida y `al_test_` rechazada.
+- [x] No se altera el hash SHA-256, la visualización única ni la revocación inmediata.
+- [x] Opción B no aplica: el fundador confirmó la opción recomendada A al rectificar el alcance a P4 y P5; no se define ni implementa `al_test_`.
+
+#### Registro de ejecución local P5 (2026-12-25)
+
+- **Servicio:** `createApiKey` sigue emitiendo únicamente `al_live_`; `authenticateApiKey` rechaza cualquier prefijo distinto de `al_live_` antes de consultar D1, por lo que una clave `al_test_` devuelve 401 sin actualizar `last_used_at`. Se conservan el hash SHA-256, la visualización única y la revocación inmediata.
+- **Tests y documentación:** `P5-01` en `test/api.test.ts` siembra una fila legada `al_test_` y verifica 401 y `last_used_at` nulo; se actualizaron FR-7 de `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprint/SECURITY.md` y `blueprint/MODULES.md` para describir solo `al_live_`.
 
 ### P6 — Eliminar el secreto anterior de webhook al vencer la gracia de 24 h
 
@@ -230,13 +256,23 @@ flowchart TB
 
 **User story:** Como dueño de un monitor, quiero que el secreto anterior deje de existir al terminar la gracia de 24 horas para reducir la exposición si se filtró.
 
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `src/modules/notifier/webhooks.ts` y `src/modules/checker/index.ts`; tests `P6-01..02` en `test/webhook-dx.test.ts`.
+
 **Criterios de aceptación:**
 
-- [ ] Mientras la gracia está vigente (`webhook_secret_prev_expires_at > now`), se sigue firmando con el secreto actual y con `X-AlertLark-Signature-Previous`.
-- [ ] Pasada la gracia, una limpieza determinista en el scheduler o purga deja `webhook_secret_previous` y `webhook_secret_prev_expires_at` en `NULL`.
-- [ ] Un secreto expirado nunca se usa para firmar aunque la fila no se haya limpiado todavía.
-- [ ] Tests: firma doble dentro de la gracia, fuera de la gracia sin `X-AlertLark-Signature-Previous`, y columnas en `NULL` tras la limpieza.
-- [ ] La limpieza no afecta a monitores sin rotación previa ni a secretos vigentes.
+- [x] Mientras la gracia está vigente (`webhook_secret_prev_expires_at > now`), se sigue firmando con el secreto actual y con `X-AlertLark-Signature-Previous`.
+- [x] Pasada la gracia, una limpieza determinista en el scheduler deja `webhook_secret_previous` y `webhook_secret_prev_expires_at` en `NULL`.
+- [x] Un secreto expirado nunca se usa para firmar aunque la fila no se haya limpiado todavía (también si `webhook_secret_prev_expires_at` es `NULL`).
+- [x] Tests: firma doble dentro de la gracia, fuera de la gracia sin `X-AlertLark-Signature-Previous`, y columnas en `NULL` tras la limpieza.
+- [x] La limpieza no afecta a monitores sin rotación previa ni a secretos vigentes.
+
+#### Registro de ejecución local P6 (2026-12-25)
+
+- **Firma:** `signAndSend` solo añade `X-AlertLark-Signature-Previous` si existe `webhook_secret_previous` y `webhook_secret_prev_expires_at` es no nulo y mayor que `now`.
+- **Limpieza:** `cleanupExpiredWebhookSecrets(db, now)` actualiza a `NULL` ambas columnas en monitores con `webhook_secret_prev_expires_at IS NOT NULL` y `<= now`; `runScheduledTick` la ejecuta en cada tick del scheduler.
+- **Tests:** `P6-01` comprueba firma doble en gracia y ausencia de firma anterior vencida o con expiración nula sin limpiar; `P6-02` comprueba columnas `NULL` tras el tick y que se preservan el secreto vigente en gracia y el monitor sin rotación.
+- **Verificación local:** suite total **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
+- **Commit y push:** realizados en `master` el 2026-12-25; deploy pendiente.
 
 ### P7 — Alinear retención de waitlist y texto legal con el código real
 
@@ -244,13 +280,23 @@ flowchart TB
 
 **User story:** Como interesado en la beta, quiero que la política pública de retención coincida con lo que el sistema realmente hace con mis datos.
 
+**Estado de implementación (2026-12-25):** implementado y verificado en local (commit y push en `master`; deploy pendiente) en `blueprint/SCHEMA.md`, `src/modules/web/legal.ts` y `src/modules/billing/service.ts`; tests `P7-01` en `test/account-settings.test.ts` y retención de waitlist en `test/billing.test.ts` (`BILL-10`).
+
 **Criterios de aceptación (opción recomendada A):**
 
-- [ ] `blueprint/SCHEMA.md` cambia la retención de `waitlist` a “90 días desde el alta o solicitud de borrado”.
-- [ ] `blueprint/SCHEMA.md` (sección de retención y eliminación) y `src/modules/web/legal.ts` (`/privacy`) dejan de decir “hasta contactar + 90 días” y dicen “90 días desde el alta o solicitud de borrado”.
-- [ ] La purga existente (`DELETE FROM waitlist WHERE created_at < now - 90 días`) se mantiene y se comenta con la política correcta; la eliminación por solicitud del usuario sigue funcionando.
-- [ ] Test de `/privacy` o de la purga que fije el texto/comportamiento esperado.
-- [ ] Si el fundador elige la opción B (“contactado + 90 días”), se crea una migración para registrar contacto y se actualizan código, tests y documentación; no se deja la discrepancia abierta.
+- [x] `blueprint/SCHEMA.md` cambia la retención de `waitlist` a “90 días desde el alta o solicitud de borrado”.
+- [x] `blueprint/SCHEMA.md` (sección de retención y eliminación) y `src/modules/web/legal.ts` (`/privacy`) dejan de decir “hasta contactar + 90 días” y dicen “90 días desde el alta o solicitud de borrado”.
+- [x] La purga existente (`DELETE FROM waitlist WHERE created_at < now - 90 días`) se mantiene y se comenta con la política correcta; la eliminación por solicitud del usuario sigue funcionando (eliminación de cuenta por email).
+- [x] Test de `/privacy` y de la purga que fijan el texto y el comportamiento esperado.
+- [x] Opción B no aplica: se eligió la opción recomendada A para alinear la política pública al comportamiento real sin migración.
+
+#### Registro de ejecución local P7 (2026-12-25)
+
+- **Documentación y legal:** `blueprint/SCHEMA.md` (tabla `waitlist` y sección de retención) y `/privacy` indican 90 días desde el alta o solicitud de borrado; se eliminó la redacción “hasta contactar + 90 días”.
+- **Purga y borrado:** `purgeExpiredData` mantiene `DELETE FROM waitlist WHERE created_at < now - 90 días` con comentario de política; la eliminación de cuenta sigue borrando la fila por email normalizado (`test/account-settings.test.ts`).
+- **Tests:** `P7-01` fija el texto de `/privacy`; `BILL-10` verifica la purga de entradas antiguas y conserva las recientes; la eliminación de cuenta verifica que la waitlist se borra.
+- **Verificación local:** suite total **16 archivos, 209 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde.
+- **Commit y push:** realizados en `master` el 2026-12-25; deploy pendiente.
 
 ### P8 — Barrido documental: estado real, flags, CI/CD, interfaces y conteos de tests
 

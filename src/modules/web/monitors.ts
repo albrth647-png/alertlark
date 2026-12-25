@@ -15,7 +15,15 @@ import {
   updateMonitor,
 } from '../monitors/service';
 import { rebaselineMonitor } from '../checker';
-import { createRule, deleteRule, listRules } from '../monitors/rules';
+import {
+  assertRuleCanBeCreated,
+  createRule,
+  deleteRule,
+  ignoreChange,
+  listRules,
+  previewRules,
+} from '../monitors/rules';
+import type { RuleType } from '../shared/validation';
 import { findPlaybook } from './playbooks';
 import { feedbackCountsForMonitor, setEventFeedback } from '../notifier/feedback';
 import type { Fetcher } from '../checker/fetch';
@@ -333,11 +341,92 @@ interface DeliverySummary {
 
 const NOTICE_TEXT: Record<string, string> = {
   'rebaseline-ok': 'Baseline reset to the current page content. No change alert was sent.',
+  'ignore-ok': 'Rule saved. Baseline adjusted without an alert.',
   'test-delivered': 'Test webhook delivered.',
   'test-failed': 'Test webhook failed. Check the delivery log below.',
   'replay-delivered': 'Event replayed and delivered with the same event ID.',
   'replay-failed': 'Replay failed. Check the delivery log below.',
 };
+
+interface NoisePreviewOptions {
+  monitor: { id: string; name: string };
+  mode: 'ignore' | 'rule';
+  ruleType: RuleType;
+  pattern: string;
+  sourceLabel: string;
+  filtered: string;
+  removedLines: number;
+}
+
+function renderNoisePreviewPage(options: NoisePreviewOptions): string {
+  const { monitor, mode, ruleType, pattern, sourceLabel, filtered, removedLines } = options;
+  const safeId = encodeURIComponent(monitor.id);
+  const isIgnore = mode === 'ignore';
+  const confirmAction = isIgnore
+    ? `/app/monitors/${safeId}/ignore`
+    : `/app/monitors/${safeId}/rules`;
+  const confirmFields = isIgnore
+    ? `<input type="hidden" name="text" value="${escapeHtml(pattern)}" />`
+    : `<input type="hidden" name="type" value="${escapeHtml(ruleType)}" /><input type="hidden" name="pattern" value="${escapeHtml(pattern)}" />`;
+  const confirmLabel = isIgnore ? 'Ignore this change' : 'Add rule';
+  const filteredDisplay = filtered.length > 0 ? filtered : '(no lines remain after filtering)';
+  const emptyNote =
+    filtered.length === 0
+      ? '<p class="form-hint">All lines matched. Baseline recalculation falls back to the unfiltered normalized text when no lines remain.</p>'
+      : '';
+  const lead = isIgnore
+    ? `Ignoring lines containing "${escapeHtml(pattern)}" would remove ${removedLines} line(s) from the pending candidate. Nothing is saved until you confirm.`
+    : `Adding the ${escapeHtml(ruleType)} rule "${escapeHtml(pattern)}" would remove ${removedLines} line(s) from the ${escapeHtml(sourceLabel)}. Nothing is saved until you confirm.`;
+  const confirmNote = isIgnore
+    ? 'Confirmation creates an active ignore_line_contains rule and recalculates the baseline from the pending candidate without sending a change alert.'
+    : 'Confirmation creates the rule and recalculates the baseline from the current baseline text without sending a change alert.';
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Preview filtered text — AlertLark</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <main class="container section">
+      <p class="eyebrow">Noise Guard · ${escapeHtml(monitor.name)}</p>
+      <h1>Preview filtered text</h1>
+      <p class="section-lead">${lead}</p>
+      <section class="report-window" aria-labelledby="preview-rule-title">
+        <h2 id="preview-rule-title">Rule preview</h2>
+        <table class="report-table">
+          <tbody>
+            <tr><th>Rule type</th><td>${escapeHtml(ruleType)}</td></tr>
+            <tr><th>Pattern</th><td><code>${escapeHtml(pattern)}</code></td></tr>
+            <tr><th>Text source</th><td>${escapeHtml(sourceLabel)}</td></tr>
+            <tr><th>Lines removed</th><td>${removedLines}</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="report-window" aria-labelledby="filtered-title">
+        <h2 id="filtered-title">Filtered text</h2>
+        <pre class="diff-snippet" id="filtered-text" tabindex="0" aria-label="Filtered text">${escapeHtml(filteredDisplay)}</pre>
+        ${emptyNote}
+      </section>
+      <section class="report-window" aria-labelledby="confirm-title">
+        <h2 id="confirm-title">${escapeHtml(confirmLabel)}</h2>
+        <p class="report-meta">${escapeHtml(confirmNote)}</p>
+        <form class="stack-form" method="post" action="${confirmAction}">
+          ${confirmFields}
+          <button class="btn btn-primary" type="submit">${escapeHtml(confirmLabel)}</button>
+        </form>
+        <p><a href="/app/monitors/${safeId}">Back to monitor</a></p>
+      </section>
+    </main>
+  </body>
+</html>`;
+}
+
+function monitorBackAction(monitorId: string): { href: string; label: string } {
+  return { href: `/app/monitors/${encodeURIComponent(monitorId)}`, label: 'Back to monitor' };
+}
 
 export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response> {
   const user = await getRequestUser(c);
@@ -391,6 +480,17 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         <h2 id="pending-title">Pending candidate</h2>
         <p class="report-meta">Detected ${formatUtc(pendingRow.detected_at)}. Verification due ${formatUtc(pendingRow.verify_after)}. Attempts: ${pendingRow.verify_attempts}/3${pendingRow.last_verify_error ? ` (${escapeHtml(pendingRow.last_verify_error)})` : ''}.</p>
         <pre class="diff-snippet diff">${escapeHtml(pendingRow.diff)}</pre>
+        <div class="ignore-change" role="group" aria-labelledby="ignore-change-title">
+          <h3 id="ignore-change-title">Ignore this change</h3>
+          <p class="form-hint" id="ignore-text-hint">Enter literal text from the diff (without the +/- prefix). Lines containing it will be ignored. Preview the filtered candidate before saving.</p>
+          <form class="stack-form" method="post" action="/app/monitors/${safeId}/ignore/preview">
+            <div class="form-field">
+              <label for="ignore-text">Text to ignore</label>
+              <input id="ignore-text" name="text" type="text" required maxlength="500" autocomplete="off" aria-describedby="ignore-text-hint" />
+            </div>
+            <button class="btn btn-secondary btn-sm" type="submit">Preview filtered text</button>
+          </form>
+        </div>
       </section>`
     : '';
 
@@ -479,7 +579,10 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         </select>
       </label>
       <label class="field"><span>Pattern</span><input name="pattern" type="text" required maxlength="500" /></label>
-      <button class="btn btn-primary btn-sm" type="submit">Add rule</button>
+      <div class="monitor-actions">
+        <button class="btn btn-primary btn-sm" type="submit">Add rule</button>
+        <button class="btn btn-secondary btn-sm" type="submit" formaction="/app/monitors/${safeId}/rules/preview" formmethod="post">Preview filtered text</button>
+      </div>
     </form>
   </section>`;
 
@@ -858,6 +961,187 @@ export async function handleDeleteRule(c: Context<AppEnv>): Promise<Response> {
     throw error;
   }
   return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handlePreviewIgnoreChange(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      { href: '/app', label: 'Back to dashboard' },
+    );
+  }
+  const back = monitorBackAction(monitor.id);
+  const form = await parseFormBody(c);
+  if (!form) {
+    return errorPage(c, 415, 'Invalid form', 'Submit the ignore form as form data.', back);
+  }
+  const text = (form.text ?? '').trim();
+  try {
+    await assertRuleCanBeCreated(c.env.DB, monitor.id, 'ignore_line_contains', text, 1);
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(
+        c,
+        error.status === 403 ? 403 : error.status === 404 ? 404 : 400,
+        'Change not ignored',
+        error.message,
+        back,
+      );
+    }
+    throw error;
+  }
+  const pending = await c.env.DB.prepare(
+    "SELECT candidate_raw_content FROM change_candidates WHERE monitor_id = ? AND status = 'pending' LIMIT 1",
+  )
+    .bind(monitor.id)
+    .first<{ candidate_raw_content: string }>();
+  if (!pending) {
+    return errorPage(
+      c,
+      400,
+      'Nothing to preview',
+      'There is no pending change to preview for this monitor.',
+      back,
+    );
+  }
+  const rules = await listRules(c.env.DB, user.id, monitor.id);
+  const preview = await previewRules(pending.candidate_raw_content, [
+    ...rules.map((rule) => ({ type: rule.type, pattern: rule.pattern, active: rule.active })),
+    { type: 'ignore_line_contains', pattern: text, active: 1 },
+  ]);
+  c.header('Cache-Control', 'no-store');
+  return c.html(
+    renderNoisePreviewPage({
+      monitor,
+      mode: 'ignore',
+      ruleType: 'ignore_line_contains',
+      pattern: text,
+      sourceLabel: 'pending candidate',
+      filtered: preview.filtered,
+      removedLines: preview.removedLines,
+    }),
+  );
+}
+
+export async function handleIgnoreChange(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      { href: '/app', label: 'Back to dashboard' },
+    );
+  }
+  const back = monitorBackAction(monitor.id);
+  const form = await parseFormBody(c);
+  if (!form) {
+    return errorPage(c, 415, 'Invalid form', 'Submit the ignore form as form data.', back);
+  }
+  const text = (form.text ?? '').trim();
+  try {
+    await ignoreChange(c.env.DB, user.id, monitor.id, text, null, Date.now());
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(
+        c,
+        error.status === 403 ? 403 : error.status === 404 ? 404 : 400,
+        'Change not ignored',
+        error.message,
+        back,
+      );
+    }
+    throw error;
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitor.id)}?notice=ignore-ok`, 303);
+}
+
+export async function handlePreviewRule(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      { href: '/app', label: 'Back to dashboard' },
+    );
+  }
+  const back = monitorBackAction(monitor.id);
+  const form = await parseFormBody(c);
+  if (!form) {
+    return errorPage(c, 415, 'Invalid form', 'Submit the rule form as form data.', back);
+  }
+  const ruleType: RuleType = form.type === 'ignore_regex' ? 'ignore_regex' : 'ignore_line_contains';
+  const pattern = (form.pattern ?? '').trim();
+  try {
+    await assertRuleCanBeCreated(c.env.DB, monitor.id, ruleType, pattern, 1);
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(
+        c,
+        error.status === 403 ? 403 : error.status === 404 ? 404 : 400,
+        'Rule preview failed',
+        error.message,
+        back,
+      );
+    }
+    throw error;
+  }
+  if (!monitor.baseline_snapshot_id) {
+    return errorPage(
+      c,
+      400,
+      'Nothing to preview',
+      'There is no baseline text to preview yet. Wait for the first check.',
+      back,
+    );
+  }
+  const baseline = await c.env.DB.prepare(
+    'SELECT raw_content FROM snapshots WHERE id = ? AND monitor_id = ?',
+  )
+    .bind(monitor.baseline_snapshot_id, monitor.id)
+    .first<{ raw_content: string }>();
+  if (!baseline || baseline.raw_content.length === 0) {
+    return errorPage(
+      c,
+      400,
+      'Nothing to preview',
+      'There is no baseline text to preview yet.',
+      back,
+    );
+  }
+  const rules = await listRules(c.env.DB, user.id, monitor.id);
+  const preview = await previewRules(baseline.raw_content, [
+    ...rules.map((rule) => ({ type: rule.type, pattern: rule.pattern, active: rule.active })),
+    { type: ruleType, pattern, active: 1 },
+  ]);
+  c.header('Cache-Control', 'no-store');
+  return c.html(
+    renderNoisePreviewPage({
+      monitor,
+      mode: 'rule',
+      ruleType,
+      pattern,
+      sourceLabel: 'current baseline',
+      filtered: preview.filtered,
+      removedLines: preview.removedLines,
+    }),
+  );
 }
 
 export async function handleSetEventFeedback(c: Context<AppEnv>): Promise<Response> {

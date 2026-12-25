@@ -19,7 +19,7 @@ const MAX_FORM_BYTES = 16 * 1024;
 
 function errorPage(
   c: Context<AppEnv>,
-  status: 400 | 403 | 404 | 415,
+  status: 400 | 403 | 404 | 415 | 422,
   title: string,
   message: string,
   action = { href: '/app/reports', label: 'Back to reports' },
@@ -121,7 +121,7 @@ export async function handleReportsPage(c: Context<AppEnv>): Promise<Response> {
       <section class="report-window" aria-labelledby="create-title">
         <h2 id="create-title">Create report</h2>
         <form method="post" action="/app/reports" class="stack-form">
-          <label class="field"><span>Title</span><input name="title" type="text" required maxlength="200" /></label>
+          <label class="field"><span>Title</span><input name="title" type="text" required maxlength="120" /></label>
           <label class="field"><span>Client label (optional filter)</span><input name="client_label" type="text" maxlength="100" /></label>
           <label class="field"><span>Period start</span><input name="period_start" type="date" required /></label>
           <label class="field"><span>Period end</span><input name="period_end" type="date" required /></label>
@@ -213,7 +213,8 @@ export async function handleCreateReport(c: Context<AppEnv>): Promise<Response> 
 </html>`);
   } catch (error) {
     if (error instanceof DomainError) {
-      return errorPage(c, error.status === 403 ? 403 : 400, 'Report not created', error.message);
+      const status = error.status === 403 ? 403 : error.status === 422 ? 422 : 400;
+      return errorPage(c, status, 'Report not created', error.message);
     }
     throw error;
   }

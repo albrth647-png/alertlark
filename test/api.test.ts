@@ -210,6 +210,37 @@ describe('API-01 to API-07 API keys', () => {
     );
     expect(response.status).toBe(404);
   });
+
+  it('P5-01 rejects legacy al_test_ keys without updating last_used_at', async () => {
+    const user = await seedUser();
+    const legacyKey = `al_test_${crypto.randomUUID().replace(/-/g, '')}`;
+    const keyId = `key_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      'INSERT INTO api_keys (id, user_id, prefix, key_hash, label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+      .bind(
+        keyId,
+        user.userId,
+        'al_test_',
+        await sha256Hex(legacyKey),
+        'legacy test key',
+        Date.now(),
+      )
+      .run();
+
+    const response = await app.request(
+      'https://alertlark.test/api/v1/monitors',
+      { headers: { authorization: `Bearer ${legacyKey}` } },
+      makeEnv(),
+    );
+    expect(response.status).toBe(401);
+    const body = (await response.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('unauthorized');
+    const row = await env.DB.prepare('SELECT last_used_at FROM api_keys WHERE id = ?')
+      .bind(keyId)
+      .first<{ last_used_at: number | null }>();
+    expect(row?.last_used_at).toBeNull();
+  });
 });
 
 describe('API-08 to API-11 monitors', () => {

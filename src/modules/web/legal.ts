@@ -192,7 +192,7 @@ function privacyBody(support: string): string {
             <tr><td>Evidence Reports and frozen payloads</td><td>90 days after expiry or revocation</td></tr>
             <tr><td>Sessions</td><td>7 days after expiry or revocation</td></tr>
             <tr><td>Revoked API keys</td><td>30 days after revocation</td></tr>
-            <tr><td>Waitlist entries</td><td>Until contacted plus 90 days, or until you request deletion</td></tr>
+            <tr><td>Waitlist entries</td><td>90 days from signup or deletion request</td></tr>
             <tr><td>Audit logs</td><td>180 days</td></tr>
             <tr><td>Orders</td><td>At least 3 years (target 7 years) for accounting and legal obligations; no card data</td></tr>
           </tbody>
