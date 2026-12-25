@@ -10,7 +10,8 @@
   - `src/modules/{web,api,auth,monitors,checker,notifier,evidence,billing,admin,account,shared}/` — el planificador (`runScheduled`, `runScheduledTick`) vive en `checker`; no hay módulo `scheduler` separado
   - `paygate-worker/` (Worker proxy de checkout)
   - `migrations/` (SQL versionado)
-  - `test/` (unitarias e integración con Workers)
+  - `test/` (unitarias e integración con Workers y tests Node de axe/contrato)
+  - `scripts/` (`d1-restore-drill.sh`, `worker-rollback.sh`, `lightpanda-nav-check.sh`, `lightpanda-click-nav.mjs`)
   - `.github/workflows/ci.yml`
   - `wrangler.toml` (bindings D1, Cron y variables no secretas)
 - **Convenciones distintas al default:** IDs con prefijo (`usr_`, `mon_`, `evt_`, `ord_`, `snap_`, `cand_`, `rule_`, `fb_`, `rep_`, `dlv_`, `key_`); fechas en D1 como epoch ms UTC y en API como ISO 8601 UTC; errores JSON con forma `{ error: { code, message } }`; imports relativos dentro de módulos (no hay alias `@/` en `tsconfig.json`); plantillas HTML SSR con `escapeHtml` sin JS inline.
@@ -19,7 +20,7 @@
 
 ## Testing
 
-- **Comando:** `npm test` ejecuta dos suites: `vitest run` (Workers con `@cloudflare/vitest-plugin`, archivos `test/**/*.test.ts` excepto `test/a11y/`) y `vitest run --config vitest.a11y.config.ts` (Node + jsdom + axe-core, archivos `test/a11y/**/*.test.ts`). Comandos separados: `npm run test:workers` y `npm run test:a11y`.
+- **Comando:** `npm test` ejecuta dos suites: `vitest run` (Workers con `@cloudflare/vitest-plugin`, archivos `test/**/*.test.ts` excepto `test/a11y/` y `test/route-contract.test.ts`) y `vitest run --config vitest.a11y.config.ts` (Node: `test/a11y/**/*.test.ts` con jsdom + axe-core y `test/route-contract.test.ts`). Comandos separados: `npm run test:workers` y `npm run test:a11y`.
 - **Qué debe testearse:**
   - `checker`: extracción por selector CSS, fallback a body, normalización, hash, diff, selector inexistente, extracción vacía/encogida, fallo de red/HTTP y JSON inválido (cuando aplique).
   - `checker` verificación: cambio → candidato `pending` sin evento; re-chequeo coincidente → snapshot `verified_change` + `change.detected`; vuelta al baseline → `transient`; tercer valor → `superseded`; 3 fallos → `expired`; `verify_enabled=0` confirma en el primer chequeo.
@@ -29,14 +30,16 @@
   - `auth`: callback OAuth con `state` válido/inválido, creación de sesión, logout, API key hasheada `al_live_` (y rechazo de `al_test_` con 401) y revocación.
   - `monitors`: CRUD, `client_label`, `verify_enabled`/`verify_delay_seconds`, aislamiento por `user_id`, límites por plan, pausa/borrado, CRUD de reglas, preview, “Ignore this change” y feedback.
   - `notifier`: firma HMAC-SHA256 sobre `${timestamp}.${rawBody}`, headers de timestamp/event id/kind, entrega 2xx, reintentos con backoff exponencial y jitter determinista (`webhookRetryDelayMs`), intentos configurables por monitor (1–3, default 3; `RT-01..05`), base de espera 10–3600 s (default 60, tope 6 h), estado `failed` al agotar intentos, `webhook_deliveries`, test, replay con mismo `event_id`, rotación con doble firma 24 h y limpieza del secreto anterior vencido (`cleanupExpiredWebhookSecrets`).
-  - `rate-limit`: `RL-01..06` cubren 429 con `Retry-After` y headers `RateLimit-*` en waitlist (JSON y formulario), login, creación de órdenes y API v1, aislamiento por IP/usuario, contador compartido entre instancias y limpieza de buckets vencidos; la clave se guarda como SHA-256 sin IP ni user id en claro.
+  - `rate-limit`: `RL-01..07` cubren 429 con `Retry-After` y headers `RateLimit-*` en waitlist (JSON y formulario), login, creación de órdenes y API v1, aislamiento por IP/usuario, contador compartido entre instancias, limpieza de buckets vencidos y que los usuarios legítimos dentro del límite no se bloquean; la clave se guarda como SHA-256 sin IP ni user id en claro.
   - `evidence`: creación congelada, cuota por plan, token de 256 bits solo hasheado, expiración/revocación, `/r/:token` sin login con headers `noindex/no-store/no-referrer`, sin PII, render con 0 cambios, título máximo 120 caracteres, `period_out_of_retention` fuera de la retención del plan y reporte válido aunque se purguen eventos; bajar a Free revoca links.
   - `billing`: transiciones de orden, callback RSA firmado fail-closed, activación/extensión automática de 30 días, `tx_hash` único global, tolerancia del 60% para tarjeta, reconciliación limitada, rechazo de pago duplicado o sin `tx_hash`, expiración, pausa de monitores sobrantes, revocación de links y `purgeExpiredData` conserva el baseline vigente.
   - `checker` (planificador): `runScheduledTick` procesa lotes pequeños; fallo de un monitor no detiene el lote; selección de candidatos/reintentos; doble ejecución sin duplicar snapshot/evento; purga diaria por retención; limpieza de secretos vencidos.
   - `a11y` (NFR-4): axe-core sobre landing, sample report, dashboard, reporte público, páginas legales y página de auth; falla con violaciones `critical`/`serious`; la regla `color-contrast` queda desactivada en jsdom (sin layout) y se verifica en la revisión de navegador (P12); un test de control confirma que axe detecta una violación real (`image-alt`).
-  - `e2e` (E2E-01/E2E-02): smoke HTTP de páginas públicas, redirecciones de rutas protegidas y recorrido completo monitor → chequeo → alerta → Evidence Report → vista pública → revocación.
-  - `PHASES`: carga básica de 100 monitores simulados y presupuesto de CPU/escrituras; suite actual 20 archivos, 234 tests (19 archivos/225 en Workers + 1 archivo/9 de axe en Node).
-- **Checks obligatorios antes de merge:** `npm ci`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npx wrangler deploy --dry-run`; CI debe pasar en verde.
+  - `e2e` (E2E-01..E2E-08): smoke HTTP de páginas públicas, redirecciones de rutas protegidas, recorrido completo monitor → chequeo → alerta → Evidence Report → vista pública → revocación, login OAuth y logout, edición/pausa/reanudación/borrado de monitor, Noise Guard con preview e ignore sin `change.detected`, ciclo de API keys en settings, login/diagnóstico admin y creación de orden con callback PayGate firmado.
+  - `route-contract` (`ROUTE-01`, suite Node): compara las rutas registradas en `src/app.ts` (`app.routes`) con la sección “Contrato de rutas HTTP” de `blueprint/MODULES.md` y falla ante cualquier drift en ambos sentidos.
+  - `PHASES`: carga básica de 100 monitores simulados y presupuesto de CPU/escrituras; suite actual **21 archivos, 242 tests** (19 archivos/232 en Workers + 2 archivos/10 en Node: 9 de axe y 1 de contrato).
+  - `scripts/` (verificación operativa, no forma parte de `npm test`): `scripts/d1-restore-drill.sh` restaura el export más reciente de `backups/` en D1 local (`--local --persist-to` temporal), compara conteos de 17 tablas y hashes SHA-256 de 6 tablas críticas contra SQLite en memoria e imprime tiempos sin tocar producción; `scripts/worker-rollback.sh` lista deployments y comprueba `/health` (rollback real solo con `--rollback <id>` explícito); `scripts/lightpanda-nav-check.sh` verifica rutas con Lightpanda; `node scripts/lightpanda-click-nav.mjs` recorre enlaces y logout con clics reales en Lightpanda. Verificación 2026-12-25: drill OK (17 tablas/6 hashes), inspección de rollback OK (`/health` 200), Lightpanda 1.0.8 OK (10 rutas públicas en producción, 9 autenticadas locales y 13 pasos de clic autenticados + 8 públicos).
+- **Checks obligatorios antes de merge:** `npm ci`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm audit --omit=dev --audit-level=high`, chequeo de sintaxis de `scripts/` (`bash -n` y `node --check`) y dry-runs de ambos Workers (`npx wrangler deploy --dry-run` y con `--config paygate-worker/wrangler.toml`); CI debe pasar en verde.
 
 ## Seguridad
 

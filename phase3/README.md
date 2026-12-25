@@ -14,7 +14,8 @@
 | Backups y CI                      | Workflow en rama `master`; export D1 antes de cada deploy y export semanal programado como artefacto de GitHub Actions.                                                                                                                                                                                                                                     | `.github/workflows/ci.yml`                                                                    |
 | Respuesta a incidentes y rollback | Runbooks en `phase3/incident-response.md` y `phase3/rollback.md`.                                                                                                                                                                                                                                                                                           | Revisión operativa                                                                            |
 | Aislamiento y carga               | Un monitor que falla no detiene el lote; prueba de fallo aislado y medición de latencia de endpoints.                                                                                                                                                                                                                                                       | `test/checker.test.ts` (`CHECK-01`), `test/performance.test.ts`                               |
-| Accesibilidad automática          | Suite axe-core en Node/jsdom sobre landing, sample report, dashboard, reporte público, términos, privacidad, reembolsos y página de auth; falla con violaciones `critical`/`serious`; `color-contrast` desactivado por falta de layout en jsdom (se verifica en navegador real, P12).                                                                       | `test/a11y/pages.test.ts` (`NFR-4`), `test/e2e-flows.test.ts` (`E2E-01`, `E2E-02`)            |
+| Accesibilidad automática          | Suite axe-core en Node/jsdom sobre landing, sample report, dashboard, reporte público, términos, privacidad, reembolsos y página de auth; falla con violaciones `critical`/`serious`; `color-contrast` desactivado por falta de layout en jsdom (se verifica en navegador real, P12).                                                                       | `test/a11y/pages.test.ts` (`NFR-4`), `test/e2e-flows.test.ts` (`E2E-01..08`)                  |
+| Contrato y operación              | `ROUTE-01` compara las 77 rutas de `src/app.ts` con `blueprint/MODULES.md`; `scripts/d1-restore-drill.sh` simula restore local (17 tablas y 6 hashes SHA-256); `scripts/worker-rollback.sh` lista deployments y comprueba `/health`; Lightpanda 1.0.8 verifica navegación pública, autenticada y con clics.                                                 | `test/route-contract.test.ts`, scripts `scripts/*`, verificación del 2026-12-25               |
 
 ## Migración nueva
 
@@ -28,14 +29,14 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 ## Verificación (2026-12-25)
 
-| Comando                                              | Resultado                                                         |
-| ---------------------------------------------------- | ----------------------------------------------------------------- |
-| `npm run typecheck`                                  | Pasa (exit 0)                                                     |
-| `npm run lint`                                       | Pasa (exit 0)                                                     |
-| `npm run format:check`                               | Pasa (exit 0)                                                     |
-| `npm test`                                           | Pasa: 20 archivos, 234 tests, 0 fallos (19/225 Workers + 1/9 axe) |
-| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                                     |
-| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                                     |
+| Comando                                              | Resultado                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------- |
+| `npm run typecheck`                                  | Pasa (exit 0)                                                       |
+| `npm run lint`                                       | Pasa (exit 0)                                                       |
+| `npm run format:check`                               | Pasa (exit 0)                                                       |
+| `npm test`                                           | Pasa: 21 archivos, 242 tests, 0 fallos (19/232 Workers + 2/10 Node) |
+| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                                       |
+| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                                       |
 
 ## Revisión contra `blueprint/SECURITY.md`
 
@@ -49,10 +50,11 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 ## Pendiente operativo
 
-- Probar rollback de Worker y restore D1 documentado (P13) y registrar el resultado en `phase3/rollback.md`.
+- Rollback real de Worker y restore de producción (P13): el drill local de restore (`scripts/d1-restore-drill.sh`) pasó con 17 tablas y 6 hashes críticos OK, y `scripts/worker-rollback.sh` verifica deployments y `/health` en modo lectura; ejecutar rollback/restore real queda como decisión explícita del fundador y debe registrarse en `phase3/rollback.md`.
 - Revisión legal/fiscal final de `/terms`, `/privacy` y `/refund-policy` (P10) y checklist operativo.
 - Completar un pago real de prueba y confirmar la activación automática por callback firmado (P11/`#1`) antes de evaluar `PAYMENTS_ENABLED=true`.
 - Confirmar en la OAuth App de GitHub la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback` (el Worker ya emite esa `redirect_uri`) y ejecutar el QA de navegador real, contraste, OAuth y onboarding beta (P12). La parte automática de axe y el smoke E2E HTTP ya están cubiertos por `test/a11y/pages.test.ts` y `test/e2e-flows.test.ts` (Fase 1 del plan de corrección de código, 2026-12-25).
 - Validación humana de Fase 0: outreach, samples, entrevistas, compromisos y decisión (P9); el tracker y el registro de entrevistas siguen vacíos.
 - Secretos de GitHub Actions y de Worker verificados el 2026-12-25; P3–P7 (`fa0d6ee`) desplegados el 2026-12-25.
-- Fase 3 del plan de corrección de código (contrato ruta↔docs, script de drill de restore PR-3E y endurecer CI con `npm audit`) sigue pendiente de ejecución.
+- Fase 3 del plan de corrección de código completada el 2026-12-25: contrato ruta↔docs (`ROUTE-01`), `scripts/d1-restore-drill.sh` (PR-3E, drill local OK), `scripts/worker-rollback.sh`, CI con `npm audit --omit=dev --audit-level=high` y verificación de navegación con Lightpanda 1.0.8 (`scripts/lightpanda-nav-check.sh` y `scripts/lightpanda-click-nav.mjs`). La revisión visual de contraste/teclado en navegador real sigue en P12.
+- `test/route-contract.test.ts` (`ROUTE-01`) mantiene sincronizadas las rutas de `src/app.ts` y la tabla “Contrato de rutas HTTP” de `blueprint/MODULES.md` (77 rutas).

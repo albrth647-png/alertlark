@@ -14,7 +14,7 @@ Fase 1 tiene cinco features implementadas, probadas, commiteadas y desplegadas:
 | `phase1-checker`    | 19 verdes (`test/checker.test.ts`, CHECK-01..CHECK-16 + regresiones)   | Cron `runScheduled`, baseline inicial, chequeo sin cambios, candidatos con verificación (confirmado, transitorio, superseded, expirado), salud `healthy`/`degraded`, eventos `monitor.degraded`/`monitor.recovered`, stats diarias, snapshot `verified_change`, webhook HMAC-SHA256, reintentos con backoff hasta 3 intentos y log `webhook_deliveries`.                                                                                                                                                       |
 | `phase1-webhook-dx` | 18 verdes (`test/webhook-dx.test.ts`, FR-4/FR-5/FR-6/FR-16 + P6-01/02) | Webhook DX completo (`webhook.test`, replay con mismo `event_id`, rotación con gracia 24 h y doble firma solo mientras la gracia sigue vigente, limpieza del secreto anterior vencido en cada tick, log visible en dashboard y API, payload `WebhookEvent` del contrato), rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard con candidatos/overdue/eventos/entregas y botones, y endpoints API nuevos. Commiteado; la última corrección P6 quedó en `fa0d6ee`. |
 
-Total de Fase 1: **85 tests**. Suite completa actual: **20 archivos, 234 tests en verde** (19 archivos/225 en Workers, incluidos smoke E2E HTTP, rate limit y reintentos configurables, más 1 archivo/9 de accesibilidad axe en Node; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3 y proxy de checkout). Cada feature tiene `spec.md`, `proofs.md` y `verification.md` en `.specs/features/`; `phase1-webhook-dx` está documentada en `.specs/features/phase1-webhook-dx/spec.md`.
+Total de Fase 1: **85 tests**. Suite completa actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers, incluidos smoke E2E HTTP E2E-01..08, rate limit y reintentos configurables, más 2 archivos/10 en Node: 9 de accesibilidad axe y 1 de contrato ruta↔docs; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3 y proxy de checkout). Cada feature tiene `spec.md`, `proofs.md` y `verification.md` en `.specs/features/`; `phase1-webhook-dx` está documentada en `.specs/features/phase1-webhook-dx/spec.md`.
 
 ## Migraciones
 
@@ -47,7 +47,7 @@ Las migraciones son manuales y requieren backup D1 previo; el workflow de CI no 
 | `npm run typecheck`                                  | Pasa (exit 0)                          |
 | `npm run lint`                                       | Pasa (exit 0)                          |
 | `npm run format:check`                               | Pasa (exit 0)                          |
-| `npm test`                                           | Pasa: 20 archivos, 234 tests, 0 fallos |
+| `npm test`                                           | Pasa: 21 archivos, 242 tests, 0 fallos |
 | `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                          |
 | `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                          |
 
@@ -59,7 +59,7 @@ Revisión de código contra `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprin
 - Backup D1 semanal programado (domingos 03:00 UTC) y backup D1 pre-deploy en cada push a `master`, subidos como artefactos de GitHub Actions con retención de 30 días.
 - Job `deploy` en push a `master`: backup D1, deploy del Worker principal, deploy del proxy de checkout y smoke test de `/health`. No aplica migraciones.
 - Secretos de GitHub Actions (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) verificados en el repositorio `albrth647-png/alertlark` el 2026-12-25; secretos de Worker, variables de OAuth/PayGate y `BETA_ALLOWLIST` verificados.
-- Estado desplegado: https://alertlark.relvidra.workers.dev (principal) y https://alertlark-paygate.relvidra.workers.dev (proxy), con `PAYMENTS_ENABLED=false`, migraciones `0001`–`0007` aplicadas y health OK. P3–P7 de la remediación quedaron en el commit `fa0d6ee` y se desplegaron el 2026-12-25; la Fase 2 del plan de corrección de código (rate limiting D1, keyring PayGate y reintentos configurables) quedó en `master` y desplegada el 2026-12-25.
+- Estado desplegado: https://alertlark.relvidra.workers.dev (principal) y https://alertlark-paygate.relvidra.workers.dev (proxy), con `PAYMENTS_ENABLED=false`, migraciones `0001`–`0007` aplicadas y health OK. P3–P7 de la remediación quedaron en el commit `fa0d6ee` y se desplegaron el 2026-12-25; las Fases 2–3 del plan de corrección de código (rate limiting D1, keyring PayGate, reintentos configurables, contrato ruta↔docs, drill de restore/rollback y navegación con Lightpanda) quedaron en `master` y desplegadas el 2026-12-25.
 
 ## Cerrado el 2026-12-24 (segunda pasada de Fase 1)
 

@@ -18,6 +18,90 @@
 
 Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está en [PHASES](PHASES.md).
 
+## Contrato de rutas HTTP
+
+> Fuente de verdad para `test/route-contract.test.ts` (`ROUTE-01`): cada ruta registrada en `src/app.ts` debe aparecer en esta tabla y cada fila de la tabla debe estar registrada. Si se añade, elimina o renombra una ruta, actualiza `src/app.ts` y esta tabla en el mismo commit. Las rutas de middleware (`app.use('*', ...)`) no forman parte del contrato.
+
+| Método | Ruta | Módulo |
+| --- | --- | --- |
+| GET | `/` | web |
+| GET | `/sample-report` | web |
+| GET | `/terms` | web |
+| GET | `/privacy` | web |
+| GET | `/refund-policy` | web |
+| GET | `/auth/github` | auth |
+| GET | `/auth/github/callback` | auth |
+| POST | `/auth/logout` | auth |
+| GET | `/app` | web |
+| GET | `/app/monitors/new` | web |
+| POST | `/app/monitors` | web |
+| GET | `/app/monitors/:id` | web |
+| POST | `/app/monitors/:id` | web |
+| POST | `/app/monitors/:id/rules` | web |
+| POST | `/app/monitors/:id/rules/preview` | web |
+| POST | `/app/monitors/:id/rules/:ruleId/delete` | web |
+| POST | `/app/monitors/:id/ignore/preview` | web |
+| POST | `/app/monitors/:id/ignore` | web |
+| POST | `/app/monitors/:id/pause` | web |
+| POST | `/app/monitors/:id/resume` | web |
+| POST | `/app/monitors/:id/rebaseline` | web |
+| POST | `/app/monitors/:id/webhook/test` | web |
+| POST | `/app/monitors/:id/webhook/rotate` | web |
+| POST | `/app/monitors/:id/events/:eventId/replay` | web |
+| POST | `/app/monitors/:id/events/:eventId/feedback` | web |
+| POST | `/app/monitors/:id/delete` | web |
+| GET | `/app/reports` | web |
+| POST | `/app/reports` | web |
+| POST | `/app/reports/:id/revoke` | web |
+| POST | `/app/reports/:id/regenerate` | web |
+| GET | `/app/billing` | web |
+| POST | `/app/billing` | web |
+| GET | `/app/playbooks` | web |
+| GET | `/app/settings` | web / account |
+| POST | `/app/settings/api-keys` | web / account |
+| POST | `/app/settings/api-keys/:id/revoke` | web / account |
+| POST | `/app/settings/account/delete` | web / account |
+| GET | `/r/:token` | web / evidence |
+| GET | `/billing/paygate/callback` | web / billing |
+| GET | `/admin` | admin |
+| GET | `/admin/login` | admin |
+| POST | `/admin/login` | admin |
+| POST | `/admin/logout` | admin |
+| POST | `/waitlist` | web |
+| GET | `/api/v1/api-keys` | api / auth |
+| POST | `/api/v1/api-keys` | api / auth |
+| DELETE | `/api/v1/api-keys/:id` | api / auth |
+| GET | `/api/v1/monitors` | api |
+| POST | `/api/v1/monitors` | api |
+| GET | `/api/v1/monitors/:id` | api |
+| PATCH | `/api/v1/monitors/:id` | api |
+| POST | `/api/v1/monitors/:id/pause` | api |
+| POST | `/api/v1/monitors/:id/resume` | api |
+| POST | `/api/v1/monitors/:id/rebaseline` | api |
+| POST | `/api/v1/monitors/:id/webhook/test` | api |
+| POST | `/api/v1/monitors/:id/webhook/replay` | api |
+| POST | `/api/v1/monitors/:id/webhook/rotate` | api |
+| GET | `/api/v1/monitors/:id/webhook/deliveries` | api |
+| GET | `/api/v1/monitors/:id/rules` | api |
+| POST | `/api/v1/monitors/:id/rules` | api |
+| PATCH | `/api/v1/monitors/:id/rules/:ruleId` | api |
+| DELETE | `/api/v1/monitors/:id/rules/:ruleId` | api |
+| POST | `/api/v1/monitors/:id/rules/preview` | api |
+| POST | `/api/v1/monitors/:id/ignore` | api |
+| POST | `/api/v1/events/:id/replay` | api |
+| POST | `/api/v1/events/:id/feedback` | api |
+| DELETE | `/api/v1/monitors/:id` | api |
+| GET | `/api/v1/events` | api |
+| GET | `/api/v1/orders` | api / billing |
+| GET | `/api/v1/reports` | api |
+| POST | `/api/v1/reports` | api |
+| POST | `/api/v1/reports/:id/revoke` | api |
+| POST | `/api/v1/reports/:id/regenerate` | api |
+| GET | `/health` | worker |
+| GET | `/assets/app.css` | worker |
+| GET | `/assets/app.js` | worker |
+| GET | `/favicon.svg` | worker |
+
 ## Flujo interno de un chequeo
 
 1. `checker.runScheduled` (invocado por `scheduled()` en `src/index.ts`) delega en `runScheduledTick`, que selecciona monitores activos con `next_check_at <= now` y llama a la función interna `processMonitor`.
