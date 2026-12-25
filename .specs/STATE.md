@@ -26,6 +26,14 @@
 - **Date**: 2026-12-24
 - **Status**: active
 
+### AD-004
+- **Decision**: PayGate billing activates and extends plans automatically from a signed GET callback; no manual admin activation exists. Checkout uses the dedicated PayGate API endpoint through a separate Worker proxy (`alertlark-paygate`); card settlement tolerance is 60% of the USD order total; `tx_hash` is globally unique; `payment-status.php` is only a throttled fallback; renewals are prepaid 30-day periods because PayGate has no stored-card recurring charge.
+- **Reason**: The founder required payments and subscriptions to be fully automatic with zero manual founder intervention, aligned with official PayGate docs/SDK.
+- **Trade-off**: Customers must initiate a new payment each 30-day period; no automatic card-on-file renewal. A 60% settlement threshold accepts card-fee netting as documented, reducing margin but avoiding false rejections.
+- **Scope**: `src/modules/billing/*`, `src/modules/web/billing.ts`, `src/modules/web/admin.ts`, `src/app.ts`, `paygate-worker/*`, `migrations/0005_automatic_billing.sql`, tests `BILL-01..21`, `ADMIN-05`, proxy tests.
+- **Date**: 2026-12-25
+- **Status**: active
+
 ## Testing
 
 > From `AGENTS.md`, `blueprint/RULES.md`, `package.json`, `vitest.config.ts` and `test/landing.test.ts` (2026-12-24).
@@ -43,3 +51,4 @@
 - **2026-12-24:** Fase 2 avanzada en local: `phase2-noise-guard` (16), `phase2-feedback` (6) y `phase2-evidence` (11) + Fase 1 (82) + landing (12) = **127 tests en verde**. Evidence Report añade rutas `/app/reports`, `/r/:token` y API `/api/v1/reports`. Gates verdes: typecheck, lint, format, 127 tests y `wrangler deploy --dry-run`. `PAYMENTS_ENABLED` sigue en `false`. Pendiente: billing PayGate.to, playbooks, landing/accesibilidad y onboarding de 5 beta. Sin push ni deploy de esta pasada.
 - **2026-12-24:** Fase 2 avanzada en local: `phase2-billing` (9) añadido. Total **136 tests en verde**. Billing manual PayGate.to, purga diaria y playbooks incluidos. `PAYMENTS_ENABLED` sigue en `false`. Gates verdes: typecheck, lint, format, 136 tests y `wrangler deploy --dry-run`. Pendiente: landing/accesibilidad y onboarding de 5 beta. Sin push ni deploy de esta pasada.
 - **2026-12-24:** Fase 2 completada en local: páginas legales, `/app/settings`, eliminación de cuenta, auditoría, callback RSA de PayGate y admin con diagnóstico, landing/sample actualizados y playbooks. Total **181 tests en verde en 15 archivos** (incluye Fase 3 en local: SSRF, ReDoS, logs con request-id, migración `0004` de inmutabilidad, webhook revalidado, latencia/load). Gates verdes: typecheck, lint, format, tests y `wrangler deploy --dry-run`. Pendiente aplicar `0004` en remoto, subir secretos, deploy, activar flows legales/pago real, onboarding beta y prueba de rollback. `PAYMENTS_ENABLED` sigue en `false`.
+- **2026-12-25:** Billing automático PayGate.to completado en local: Worker proxy `alertlark-paygate`, callback GET firmado RSA fail-closed, activación/extensión automática de 30 días, regla de tolerancia 60% para tarjeta, `tx_hash` único (`0005`), reconciliación limitada con `payment-status.php`, admin de solo lectura y copy legal/landing actualizado. Total **189 tests en verde en 16 archivos**; typecheck, lint, format y dry-runs de ambos Workers en verde. Migración `0004` aplicada en D1 remota; `0005` y deploy pendientes. `PAYMENTS_ENABLED` sigue en `false`. Secretos de GitHub Actions, Worker y OAuth env verificados el 2026-12-25; callback URL de OAuth App pendiente de confirmación en GitHub y pago real de prueba pendiente.

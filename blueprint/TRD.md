@@ -2,7 +2,7 @@
 
 ## Resumen técnico
 
-- **Objetivo técnico:** construir un SaaS multi-tenant de monitoreo de cambios web sobre Cloudflare Workers, D1 y Cron, con autenticación GitHub OAuth, verificación de cambios, salud de monitores, Noise Guard, Evidence Reports compartibles, API REST, webhooks firmados con DX de producción y activación manual de pagos en USD con liquidación en USDC.
+- **Objetivo técnico:** construir un SaaS multi-tenant de monitoreo de cambios web sobre Cloudflare Workers, D1 y Cron, con autenticación GitHub OAuth, verificación de cambios, salud de monitores, Noise Guard, Evidence Reports compartibles, API REST, webhooks firmados con DX de producción y cobro automático en USD con liquidación en USDC.
 - **Sistema existente:** no existe; es un proyecto greenfield en un repositorio separado del proyecto de videos.
 
 ## Requisitos no funcionales
@@ -24,7 +24,7 @@
 | Sistema | Propósito | Dirección | Manejo de fallos |
 | --- | --- | --- | --- |
 | GitHub OAuth | Identidad del usuario para login. | Salida (intercambio de token) y entrada (callback). | Si falla el intercambio, mostrar error y permitir reintento; no crear sesión parcial; magic link queda para Fase 5. |
-| PayGate.to | Link de pago hospedado en USD y liquidación en USDC Polygon. | Salida (crear link) y entrada (callback GET). | Si no se genera el link, no crear orden pagada; si el callback falla o es dudoso, la orden queda pendiente y se verifica on-chain manualmente antes de activar. |
+| PayGate.to | Link de pago hospedado en USD y liquidación en USDC Polygon. | Salida (crear link) y entrada (callback GET firmado). | Si no se genera el link, no crear orden; si el callback falla, la firma/importe/dirección no valida o el tx se repite, la orden no se activa y se audita; un fallback limitado consulta `payment-status.php` para callbacks perdidos; `tx_hash` único global evita reutilización. |
 | FlatCryptoPay | Pasarela de pagos posterior con webhooks firmados. | Salida (crear invoice) y entrada (webhook). | Verificar firma HMAC, deduplicar por id de evento y no activar si el monto/estado no coincide; no es dependencia del MVP. |
 | Sitios objetivo | Páginas que se monitorean. | Salida (`fetch`). | Timeout 10 s, máximo de redirects, error registrado en el monitor y en salud; sin reintento inmediato; se reintenta en el siguiente intervalo o verificación. |
 | Webhooks del cliente (Slack, Discord, endpoint propio) | Entrega de alertas de cambio y salud, test y replay. | Salida (POST JSON). | Hasta 3 intentos totales con backoff (1 min y 5 min); firma HMAC-SHA256 sobre `${timestamp}.${raw_body}`; headers `X-AlertLark-Timestamp`, `X-AlertLark-Event-Id`, `X-AlertLark-Delivery-Kind`; log por intento; si falla todo, estado `failed` visible y replay manual disponible. |
@@ -39,7 +39,7 @@
 - **Límites conocidos:** Workers Free permite 5 Cron Triggers por cuenta, frecuencia mínima de 1 minuto, 10 ms de CPU por ejecución programada y 50 subrequests por invocación; D1 Free permite 5M lecturas/día, 100k escrituras/día y 5 GB. Los chequeos se procesan en lotes pequeños, sin snapshot por chequeo, y con intervalos conservadores.
 - **Alcance técnico:** MVP text-first (HTML server-rendered/SSR y JSON simple en Fase 5); sin IA/LLM, MCP, screenshots, navegador real, PDFs, páginas con login ni integraciones nativas de chat/email. Esto es deliberado y debe comunicarse con honestidad en la landing.
 - **Autenticación:** GitHub OAuth para el MVP; no se implementa email/password ni envío de emails para evitar costo, KYC innecesario y hashing costoso en CPU gratuita. Magic link/email queda en Fase 5.
-- **Pagos:** PayGate.to con activación manual; no se almacenan datos de tarjeta. La pasarela debe probarse con un pago real antes de habilitar `PAYMENTS_ENABLED=true`.
+- **Pagos:** PayGate.to con checkout hospedado, callback firmado y activación/renovación automática; no se almacenan datos de tarjeta. PayGate no ofrece cobro recurrente con tarjeta guardada: cada renovación es un pago nuevo de 30 días y el sistema lo procesa sin intervención manual. La pasarela debe probarse con un pago real antes de habilitar `PAYMENTS_ENABLED=true`.
 - **Timeline:** Fase 0 de 2–3 días; MVP (Fases 1–2: núcleo + verificación/salud + ruido/evidencia/cobro) de 18–24 días; validación de 45 días. El alcance se recorta antes de extender el plazo.
 - **Migración:** no hay datos existentes; las migraciones D1 son aditivas y versionadas en `migrations/`. La migración inicial de Fase 0 es un esqueleto y debe actualizarse antes de Fase 1.
 - **Jurisdicción:** la disponibilidad de la pasarela y la recepción legal de pagos dependen del país del fundador; si no se puede usar tarjeta, el fallback es cobro cripto-only con clientes que ya tengan USDC.
@@ -55,7 +55,7 @@
 ## Riesgos
 
 - **Diferenciación copiable:** competidores con más recursos pueden copiar verificación, evidencia o salud. Mitigación: foco en agencias de 5–25 clientes, ejecución simple, precio sin créditos y validación continua; no vender una feature aislada como foso.
-- **Pasarela de pago:** PayGate.to puede congelar fondos, rechazar transacciones o desaparecer. Mitigación: pago de prueba pequeño, retiro inmediato a wallet, verificación manual y plan de migración a FlatCryptoPay o cripto-only.
+- **Pasarela de pago:** PayGate.to puede congelar fondos, rechazar transacciones o desaparecer. Mitigación: pago de prueba pequeño, retiro inmediato a wallet, callback firmado, validación de monto/orden/tx, reconciliación de respaldo limitada y plan de migración a FlatCryptoPay o cripto-only.
 - **Límites gratuitos de CPU/D1:** los lotes y re-chequeos pueden superar 10 ms de CPU o acercarse a escrituras D1 si crece la base. Mitigación: límites de plan, lotes pequeños, baseline-only snapshots, stats agregadas, intervalos de 1 h/15 min y upgrade a Workers Paid cuando los ingresos lo cubran.
 - **Cron único y fallos silenciosos:** si el Cron o Cloudflare fallan, no hay chequeos ni alertas. Mitigación: `/health`, smoke checks, timestamps de último éxito, marca `overdue` y cobertura visible en el Evidence Report; documentar que no es un sistema de uptime.
 - **Latencia de verificación:** un cambio persistente tarda al menos `verify_delay_seconds` (60 s por defecto) en alertar. Mitigación: configurable por monitor (30–3600 s), desactivable, y comunicación clara; validar en Fase 0 si algún caso de uso exige alerta inmediata.

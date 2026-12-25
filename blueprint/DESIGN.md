@@ -12,7 +12,7 @@
 8. Si el cambio fue pasajero, el candidato queda `Transient` y **no** se envía alerta; si la extracción falla, el monitor pasa a `Degraded` y se avisa una vez, sin sobrescribir el baseline.
 9. El usuario revisa el diff, marca el evento como útil o ruido, pulsa “Ignore this change” para crear una regla de Noise Guard con preview y ajusta el baseline sin generar una falsa alerta.
 10. Cuando necesita demostrar valor, crea un Evidence Report, copia el link read-only (expira a los 30 días por defecto) y lo envía a su cliente, incluso si no hubo cambios en el periodo.
-11. Si necesita más límites, va a Billing, elige Starter o Pro, paga en el checkout hospedado y un admin activa el plan tras verificar el pago.
+11. Si necesita más límites, va a Billing, elige Starter o Pro, paga en el checkout hospedado y el plan se activa o extiende automáticamente en cuanto PayGate confirma el pago (sin revisión manual).
 
 ## Pantallas
 
@@ -24,9 +24,9 @@
 | Detalle `/app/monitors/:id` | Revisar, verificar y operar un monitor. | Badge de salud y motivo, último diff verificado, candidatos pendientes/transitorios, historial de eventos con feedback `Useful / Noise`, botón “Ignore this change”, lista de reglas Noise Guard con preview, secreto de webhook y rotación, botón “Send test”, log de entregas con “Replay”, botones rebaseline/pausar/reanudar/eliminar, ejemplo de verificación de firma. | FR-2, FR-5, FR-6, FR-15, FR-16, FR-17 |
 | Reports `/app/reports` | Crear, listar y revocar Evidence Reports. | Selector de periodo y monitores o `client_label`, título, cuota usada del mes, lista de reportes con estado (active/expired/revoked), botón “Create report”, link mostrado una sola vez con botón copiar, botón revocar/regenerar link. | FR-18 |
 | Evidence Report público `/r/:token` | Entregable read-only para el cliente de la agencia. | Cabecera “Prepared for [client_label]”, periodo, cobertura de chequeos, cambios verificados con fechas/hashes/diffs, incidentes de salud, ruido suprimido/feedback, latencia de webhooks, mensaje de valor si 0 cambios, botón Imprimir/PDF del navegador; sin login ni navegación de la app. | FR-18 |
-| Billing `/app/billing` | Mostrar plan actual y opciones de pago. | Plan actual, fecha de expiración, cuota de monitores/reportes, planes disponibles, botón de pago, estado de orden pendiente y explicación de activación manual. | FR-8, FR-9 |
+| Billing `/app/billing` | Mostrar plan actual y opciones de pago. | Plan actual, fecha de expiración, cuota de monitores/reportes, planes disponibles, botón de pago, estado de orden pendiente y explicación de activación automática, períodos de 30 días y ausencia de cobro recurrente con tarjeta guardada. | FR-8, FR-9 |
 | Ajustes `/app/settings` | Gestionar API keys y cuenta. | Lista de API keys con prefijo y fecha, crear/revocar key, info de cuenta GitHub, eliminar cuenta. | FR-7, NFR-5 |
-| Admin `/admin` | Verificar pagos y diagnosticar operación. | Login con token admin, tabla de órdenes pendientes, campo tx hash y botón activar; monitores `degraded`/vencidos; candidatos atascados; eventos `failed`; reportes activos; purga reciente. | FR-9, NFR-6 |
+| Admin `/admin` | Diagnosticar operación y revisar pagos (solo lectura). | Login con token admin, tabla de órdenes con prueba de callback verificado y enlace a Polygonscan (sin activación manual); monitores `degraded`/vencidos; candidatos atascados; eventos `failed`; reportes activos; purga reciente. | FR-9, NFR-6 |
 
 ## Estados
 
@@ -35,7 +35,7 @@
 | Vacío | Dashboard sin monitores: “No monitors yet. Pick a playbook or add your first page — it takes about two minutes.” Botón primario “New monitor”. |
 | Cargando | Skeleton simple en listas y botones deshabilitados con texto “Saving…” o “Checking…”; sin spinners infinitos. |
 | Error | Mensaje específico y accionable: URL inválida, límite de plan alcanzado, selector no encontrado, timeout del sitio, webhook rechazado, regex inválida. Mantener los datos del formulario. |
-| Éxito | Confirmación breve: “Monitor created. First check will run within 15 minutes.” o “Payment received — we’ll activate your plan after verification.” |
+| Éxito | Confirmación breve: “Monitor created. First check will run within 15 minutes.” o “Payment confirmed — your plan is active or extended for 30 days.” |
 | Sin cambios aún | Monitor activo con baseline guardado: “Baseline saved. We’ll verify any change before notifying you.” |
 | Candidato pendiente | “Change detected. Verifying…” con hora del re-chequeo; no mostrar “alert sent” todavía. Si se confirma: “Verified change — alert delivered.” |
 | Cambio transitorio | “Transient change discarded. No alert was sent.” Visible en el detalle del monitor y contado en el reporte; no genera webhook. |
@@ -47,7 +47,7 @@
 | Secreto rotado | “New secret active. Old secret accepted for 24 hours via X-AlertLark-Signature-Previous.” |
 | Reporte sin cambios | El reporte muestra cobertura (“96 checks ran, 100% coverage”), “0 verified changes”, ruido descartado y salud; copy: “No verified changes in this period. Monitoring ran as scheduled.” |
 | Link de reporte expirado/revocado | Página pública genérica: “This report link is no longer available.” Sin datos del reporte ni del usuario. |
-| Pago pendiente | Billing muestra orden pendiente, plan elegido, monto y botón para reabrir checkout; no promete activación instantánea. |
+| Pago pendiente | Billing muestra orden pendiente, plan elegido, monto y botón para reabrir checkout; la activación es automática cuando PayGate confirma el pago, sin prometer instantaneidad si el callback tarda. |
 | Plan expirado | Aviso en dashboard: “Your plan expired. Extra monitors are paused, share links are revoked, and data is kept for X days.” CTA a Billing. |
 
 ## Navegación

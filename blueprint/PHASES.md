@@ -2,9 +2,9 @@
 
 > **Estado:** documentación actualizada con la investigación de mercado 2026 y las mejoras aprobadas M1–M8. **Fase 0 en ejecución desde el 2026-12-24** por orden del fundador (ver `phase0/README.md`). **Fase 1 completa en local el 2026-12-24** por pedido del fundador: `phase1-auth`, `phase1-monitors`, `phase1-api`, `phase1-checker` y `phase1-webhook-dx` con 94 tests en verde; incluye Webhook DX completo, rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard completo y deploy en CI. Migraciones `0002`/`0003` aplicadas en D1 remota y Worker desplegado. Estado en `phase1/README.md`.
 
-**Fase 2 completa en local desde el 2026-12-24:** Noise Guard, feedback, Evidence Reports, billing manual PayGate.to con callback RSA y admin, purga, páginas legales, `/app/settings`, eliminación de cuenta, auditoría, playbooks y landing actualizada; **181 tests en verde (15 archivos)**. `PAYMENTS_ENABLED` sigue en `false`; pendiente onboarding beta, axe en navegador y secretos operativos. Estado en `phase2/README.md`.
+**Fase 2 completa en local desde el 2026-12-24:** Noise Guard, feedback, Evidence Reports, billing automático PayGate.to con callback RSA firmado, reconciliación de respaldo limitada, Worker proxy de checkout, admin de solo lectura, purga, páginas legales, `/app/settings`, eliminación de cuenta, auditoría, playbooks y landing actualizada; **189 tests en verde (16 archivos)**. `PAYMENTS_ENABLED` sigue en `false`; pendiente pago real de prueba, revisión legal, onboarding beta y axe en navegador. Estado en `phase2/README.md`.
 
-**Fase 3 en local:** endurecimiento SSRF/ReDoS/logs/request-id, inmutabilidad D1 (`0004_phase3_integrity.sql`), diagnóstico admin, pruebas adversariales, latencia/load y CI con backup D1; runbooks en `phase3/`. Pendiente aplicar `0004` en remoto, deploy y prueba real de rollback. Fases 4–5 no iniciadas.
+**Fase 3 aplicada en remoto:** endurecimiento SSRF/ReDoS/logs/request-id, inmutabilidad D1 (`0004_phase3_integrity.sql` aplicada el 2026-12-24), diagnóstico admin, pruebas adversariales, latencia/load y CI con backup D1; runbooks en `phase3/`. Pendiente prueba real de rollback. Fases 4–5 no iniciadas.
 
 ## Mapa de mejoras aprobadas
 
@@ -74,7 +74,7 @@
   - Feedback `useful`/`noise` por evento y métricas en dashboard.
   - Evidence Report congelado con token de 256 bits (solo hash), `/r/:token` sin login, expiración/revocación, headers `noindex/no-store/no-referrer`, sin PII y estilos de impresión; cuota Starter 10/Pro 50 por mes; sin reportes compartibles en Free.
   - Planes Free/Starter/Pro en configuración central con límites aplicados en web, API y scheduler; retención 7/90/365 días y purga diaria que conserva el baseline vigente.
-  - Pantalla de billing, creación de orden y link PayGate.to; ruta admin para verificar pago on-chain y activar plan manualmente con `tx_hash`; job de expiración que pausa monitores sobrantes y revoca links activos al bajar a Free.
+  - Pantalla de billing, creación de orden y link PayGate.to; callback GET firmado que activa o extiende automáticamente el plan por 30 días (idempotente, `tx_hash` único global); reconciliación de respaldo limitada; job de expiración que pausa monitores sobrantes y revoca links activos al bajar a Free.
   - Playbooks de arranque (Pricing Page, Terms/Policy, Client Critical Pages, Docs/Changelog).
   - Actualización de la landing con estados reales, sample/evidence y planes; accesibilidad básica.
   - 5 usuarios beta onboardeados manualmente.
@@ -82,9 +82,9 @@
   - Tests de FR-8 demuestran que Free, Starter y Pro bloquean monitores/reportes por encima de su límite (`plan_limit`, `report_limit`) y que la purga respeta retención conservando el baseline vigente.
   - Un usuario Starter crea un Evidence Report con 0 cambios que muestra cobertura y valor; el link funciona sin login, no filtra PII, expira/revoca correctamente y no se puede crear desde Free.
   - “Ignore this change” + preview crea una regla y ajusta el baseline sin emitir `change.detected`; una regex peligrosa se rechaza.
-  - Un admin activa una orden pagada y el usuario pasa a plan pago por 30 días; una segunda activación es rechazada; al expirar/bajar a Free se revocan links activos.
+  - Un callback PayGate firmado activa una orden pagada y el usuario pasa a plan pago por 30 días; un callback repetido es idempotente; una tx reutilizada se rechaza; al expirar/bajar a Free se revocan links activos.
   - `PAYMENTS_ENABLED=true` solo después de que M3 y M4 estén operativos y términos/privacidad/reembolso estén publicados.
-  - Al menos 1 orden pagada activada manualmente y 5 usuarios beta con monitor activo; cero violaciones críticas de axe en landing y dashboard.
+  - Al menos 1 orden pagada activada automáticamente y 5 usuarios beta con monitor activo; cero violaciones críticas de axe en landing y dashboard.
 - **Dependencias:** Fase 1; pago de prueba de Fase 0; términos, privacidad y política de reembolso publicados antes de cobrar.
 
 ## Fase 3: Calidad y endurecimiento

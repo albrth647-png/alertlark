@@ -180,8 +180,8 @@ Los límites internos de módulos y sus interfaces están en [MODULES](MODULES.m
 | Creación de Evidence Report | Usuario Starter/Pro elige periodo y monitores/cliente | `monitor_daily_stats`, `events`, `snapshots`, `change_candidates`, `event_feedback`, `monitor_rules`, plan | `evidence_reports` (payload congelado + hash del token), `audit_logs` |
 | Lectura pública de evidencia | Cliente abre `/r/:token` | Hash del token, expiración/revocación, payload | `evidence_reports.last_viewed_at/view_count` (sin datos personales) |
 | Alta de orden | Usuario elige plan | Plan, precio, datos del usuario | `orders` (`pending`), `audit_logs` |
-| Callback de pago | PayGate.to llama al Worker | `order_id`, parámetros del callback | `orders` (`callback_received`), `audit_logs` |
-| Activación manual | Admin verifica tx on-chain | Orden pendiente, tx hash | `orders` (`paid`), `users.plan/plan_expires_at`, `audit_logs`; al expirar/bajar de plan se revocan reportes activos |
+| Callback de pago | PayGate.to llama al Worker (GET firmado) | URL registrada + query exacta (`order_id`, `address_in`, `coin`, `txid_in`, `value_coin`, `value_forwarded_coin`) | `orders` (`paid`, `tx_hash`, `paid_at`, `expires_at`), `users.plan/plan_expires_at`, `audit_logs`; idempotente por `tx_hash` único; al expirar/bajar de plan se pausan monitores sobrantes y se revocan reportes activos |
+| Reconciliación de pago | Cron consulta `payment-status.php` con `ipn_token` solo para órdenes pendientes elegibles | Estado, `value_coin`, `coin`, `txid_out` | Misma activación automática; máximo 8 intentos espaciados 10 min; el callback firmado sigue siendo la vía principal |
 | Purga diaria | Cron diario | Fechas de snapshots/eventos/stats/candidatos/reportes/sesiones | Elimina registros fuera de retención; conserva baseline vigente |
 
 ## Límites de costo y modelo “sin créditos”
@@ -221,14 +221,14 @@ flowchart TD
 ## Operaciones
 
 - **Entornos:** local con `wrangler dev` y D1 local; producción en Cloudflare con subdominio `workers.dev`. No hay entorno staging separado en el MVP; los PR usan `wrangler deploy --dry-run` y tests.
-- **CI/CD:** GitHub Actions ejecuta `npm ci`, lint, format:check, typecheck y tests en cada PR; en `main` aplica migraciones D1 y despliega con Wrangler. Secretos: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, `ADMIN_TOKEN`, `PAYGATE_API_BASE`, `PAYGATE_WALLET`. Variables no secretas: `APP_NAME`, `APP_URL`, `BETA_MODE`, `PAYMENTS_ENABLED`, `PAYMENT_PROVIDER`, `VERIFICATION_ENABLED`, `EVIDENCE_REPORTS_ENABLED`.
+- **CI/CD:** GitHub Actions ejecuta `npm ci`, lint, format:check, typecheck y tests en cada PR; en `main` aplica migraciones D1 y despliega con Wrangler. Secretos de Worker: `ADMIN_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `BETA_ALLOWLIST`, `PAYGATE_API_ENDPOINT`, `PAYGATE_WALLET_ADDRESS`, `PAYGATE_PUBLIC_KEY` (y `PAYGATE_API_ENDPOINT` en el Worker proxy de checkout). Secretos de GitHub Actions: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Variables no secretas: `APP_NAME`, `APP_URL`, `BETA_MODE`, `PAYMENTS_ENABLED`, `PAYMENT_PROVIDER`, `PAYGATE_CHECKOUT_DOMAIN`, `VERIFICATION_ENABLED`, `EVIDENCE_REPORTS_ENABLED`.
 - **Monitoreo y alertas:** endpoint `/health` verifica Worker y una consulta trivial a D1; logs estructurados en Cloudflare Logs; dashboard admin lista monitores `degraded`/vencidos, candidatos pendientes, eventos webhook `failed`, reportes activos y órdenes pendientes. Alertas externas de infraestructura: notificaciones de Cloudflare y fallo de workflow de GitHub Actions. El Evidence Report muestra huecos de cobertura para que el usuario detecte fallos del scheduler.
 - **Feature flags de rollback:** `VERIFICATION_ENABLED=false` permite confirmar cambios sin re-chequeo si la verificación tuviera un problema operativo (el monitoreo por monitor sigue disponible); `EVIDENCE_REPORTS_ENABLED=false` deshabilita la creación/lectura de reportes nuevos sin borrar datos; `EVIDENCE_REPORTS_ENABLED` se activa en Fase 2.
 - **Backups y recuperación:** export de D1 con `wrangler d1 export` antes de cada migración; export semanal guardado como artefacto de GitHub Actions con retención de 30 días. Restauración: crear D1 nuevo desde export, verificar datos y cambiar binding. Rollback de código: `wrangler rollback` al deployment anterior.
 
 ## Riesgos
 
-- **Pasarela de pago:** PayGate.to puede fallar o congelar fondos; se mitiga con activación manual, prueba real pequeña y migración a FlatCryptoPay/cripto-only.
+- **Pasarela de pago:** PayGate.to puede fallar o congelar fondos; se mitiga con callback firmado, validación de orden/monto/tx, reconciliación limitada, prueba real pequeña y migración a FlatCryptoPay/cripto-only.
 - **Límites de Workers/D1 Free:** CPU de 10 ms por ejecución programada y escrituras D1; se mitiga con lotes pequeños, baseline-only snapshots, stats agregadas, intervalos conservadores y Workers Paid cuando haya ingresos.
 - **Cron único:** si el Cron no se ejecuta, no hay chequeos ni alertas; se mitiga con `/health`, smoke checks, cobertura visible y alertas `overdue`.
 - **Verificación y latencia:** un cambio persistente alerta tras el re-chequeo (60 s por defecto); se mitiga con configuración por monitor y posibilidad de desactivar verificación.

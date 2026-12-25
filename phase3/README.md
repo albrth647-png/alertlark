@@ -17,7 +17,7 @@
 
 ## Migración nueva
 
-`migrations/0004_phase3_integrity.sql` añade solo triggers de integridad (no cambia tablas ni datos). Antes de aplicarla en remoto:
+`migrations/0004_phase3_integrity.sql` añade solo triggers de integridad (no cambia tablas ni datos) y ya fue aplicada en D1 remota el 2026-12-24 tras backup. Para futuras migraciones (como `0005_automatic_billing.sql`) el procedimiento es:
 
 ```bash
 mkdir -p backups
@@ -32,7 +32,7 @@ npx wrangler d1 migrations apply alertlark-db --remote
 | `npm run typecheck`             | Pasa (exit 0)                |
 | `npm run lint`                  | Pasa (exit 0)                |
 | `npm run format:check`          | Pasa (exit 0)                |
-| `npm test`                      | Pasa: 15 archivos, 181 tests |
+| `npm test`                      | Pasa: 16 archivos, 189 tests |
 | `npx wrangler deploy --dry-run` | Pasa (exit 0)                |
 
 ## Revisión contra `blueprint/SECURITY.md`
@@ -47,9 +47,8 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 ## Pendiente operativo
 
-- Subir secretos de Worker que falten (`ADMIN_TOKEN` y configuración PayGate) sin imprimir valores.
-- Configurar `PAYGATE_CHECKOUT_DOMAIN` y registrar la callback URL de la OAuth App de GitHub.
-- Ejecutar backup, aplicar `0004_phase3_integrity.sql` en D1 remota y desplegar.
+- Aplicar backup y `0005_automatic_billing.sql` en D1 remota; desplegar el Worker principal con `PAYMENTS_ENABLED=false` y el Worker proxy `alertlark-paygate` con su secreto `PAYGATE_API_ENDPOINT`.
 - Probar rollback de Worker en producción y registrar el resultado en `phase3/rollback.md`.
 - Revisión legal final de `/terms`, `/privacy` y `/refund-policy`.
-- `PAYMENTS_ENABLED` sigue en `false` hasta completar la revisión legal y un pago real de prueba.
+- Completar un pago real de prueba y confirmar la activación automática por callback firmado antes de evaluar `PAYMENTS_ENABLED=true`.
+- Confirmar en la OAuth App de GitHub la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback` (el Worker ya emite esa `redirect_uri`). Secretos de GitHub Actions y de Worker verificados el 2026-12-25.
