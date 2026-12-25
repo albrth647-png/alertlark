@@ -56,6 +56,26 @@ const verifyEnabledUpdate = z.preprocess(
   (value) => (value === undefined ? undefined : booleanish(value)),
   z.union([z.literal(0), z.literal(1)]).optional(),
 );
+const retryAttemptsCreate = z.preprocess(
+  (value) =>
+    value === undefined || value === null || value === '' ? undefined : numericPreprocess(value),
+  z.number().int().min(1).max(3).optional(),
+);
+const retryAttemptsUpdate = z.preprocess(
+  (value) =>
+    value === undefined || value === null || value === '' ? undefined : numericPreprocess(value),
+  z.number().int().min(1).max(3).optional(),
+);
+const retryBaseCreate = z.preprocess(
+  (value) =>
+    value === undefined || value === null || value === '' ? undefined : numericPreprocess(value),
+  z.number().int().min(10).max(3600).optional(),
+);
+const retryBaseUpdate = z.preprocess(
+  (value) =>
+    value === undefined || value === null || value === '' ? undefined : numericPreprocess(value),
+  z.number().int().min(10).max(3600).optional(),
+);
 
 export const monitorCreateSchema = z.object({
   name: requiredText(100),
@@ -66,6 +86,8 @@ export const monitorCreateSchema = z.object({
   webhook_url: requiredText(2048),
   verify_enabled: verifyEnabledCreate,
   verify_delay_seconds: delayCreate,
+  webhook_max_attempts: retryAttemptsCreate,
+  webhook_retry_base_seconds: retryBaseCreate,
 });
 
 export const monitorUpdateSchema = z.object({
@@ -77,6 +99,8 @@ export const monitorUpdateSchema = z.object({
   webhook_url: requiredText(2048).optional(),
   verify_enabled: verifyEnabledUpdate,
   verify_delay_seconds: delayUpdate,
+  webhook_max_attempts: retryAttemptsUpdate,
+  webhook_retry_base_seconds: retryBaseUpdate,
 });
 
 export type MonitorCreateInput = z.infer<typeof monitorCreateSchema>;

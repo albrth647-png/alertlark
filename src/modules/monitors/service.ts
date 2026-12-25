@@ -15,6 +15,8 @@ export interface MonitorRow {
   interval_minutes: number;
   verify_enabled: number;
   verify_delay_seconds: number;
+  webhook_max_attempts: number;
+  webhook_retry_base_seconds: number;
   webhook_url: string;
   active: number;
   health_status: string;
@@ -33,7 +35,8 @@ export interface MonitorRow {
 }
 
 const MONITOR_COLUMNS = `id, user_id, name, url, selector, client_label, interval_minutes,
-  verify_enabled, verify_delay_seconds, webhook_url, active, health_status, health_reason,
+  verify_enabled, verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds,
+  webhook_url, active, health_status, health_reason,
   degraded_at, last_checked_at, last_success_at, last_hash, last_raw_hash, baseline_snapshot_id,
   consecutive_failures, last_error, next_check_at, created_at, updated_at`;
 
@@ -99,10 +102,11 @@ export async function createMonitor(
     .prepare(
       `INSERT INTO monitors (
          id, user_id, name, url, selector, client_label, interval_minutes, verify_enabled,
-         verify_delay_seconds, webhook_url, webhook_secret, active, health_status,
+         verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds,
+         webhook_url, webhook_secret, active, health_status,
          consecutive_failures, next_check_at, created_at, updated_at
        )
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'healthy', 0, ?, ?, ?
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'healthy', 0, ?, ?, ?
         WHERE (SELECT COUNT(*) FROM monitors WHERE user_id = ? AND active = 1) < ?`,
     )
     .bind(
@@ -115,6 +119,8 @@ export async function createMonitor(
       input.interval_minutes,
       input.verify_enabled,
       input.verify_delay_seconds,
+      input.webhook_max_attempts ?? 3,
+      input.webhook_retry_base_seconds ?? 60,
       input.webhook_url,
       generateToken(32),
       now,
@@ -178,6 +184,9 @@ export async function updateMonitor(
     webhook_url: patch.webhook_url ?? existing.webhook_url,
     verify_enabled: patch.verify_enabled ?? existing.verify_enabled,
     verify_delay_seconds: patch.verify_delay_seconds ?? existing.verify_delay_seconds,
+    webhook_max_attempts: patch.webhook_max_attempts ?? existing.webhook_max_attempts,
+    webhook_retry_base_seconds:
+      patch.webhook_retry_base_seconds ?? existing.webhook_retry_base_seconds,
   };
 
   const resetBaseline = next.url !== existing.url || next.selector !== existing.selector;
@@ -186,7 +195,8 @@ export async function updateMonitor(
     .prepare(
       `UPDATE monitors
           SET name = ?, client_label = ?, url = ?, selector = ?, interval_minutes = ?,
-              webhook_url = ?, verify_enabled = ?, verify_delay_seconds = ?, updated_at = ?
+              webhook_url = ?, verify_enabled = ?, verify_delay_seconds = ?,
+              webhook_max_attempts = ?, webhook_retry_base_seconds = ?, updated_at = ?
         WHERE id = ? AND user_id = ?`,
     )
     .bind(
@@ -198,6 +208,8 @@ export async function updateMonitor(
       next.webhook_url,
       next.verify_enabled,
       next.verify_delay_seconds,
+      next.webhook_max_attempts,
+      next.webhook_retry_base_seconds,
       now,
       monitorId,
       userId,

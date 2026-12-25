@@ -98,6 +98,8 @@ export function renderMonitorForm(options: {
     webhook_url: string;
     verify_enabled: number;
     verify_delay_seconds: number;
+    webhook_max_attempts?: number;
+    webhook_retry_base_seconds?: number;
   };
   suggestedRules?: string[];
 }): string {
@@ -157,6 +159,18 @@ export function renderMonitorForm(options: {
         <option value="1"${values.verify_enabled === 1 ? ' selected' : ''}>Enabled (recommended)</option>
         <option value="0"${values.verify_enabled === 0 ? ' selected' : ''}>Disabled</option>
       </select>
+    </div>
+    <div class="form-grid">
+      <div class="form-field">
+        <label for="monitor-retry-attempts">Webhook retry attempts</label>
+        <input id="monitor-retry-attempts" name="webhook_max_attempts" type="number" min="1" max="3" step="1" value="${values.webhook_max_attempts ?? 3}" />
+        <p class="form-hint">1 to 3 total attempts. Default 3. Failed events can still be replayed manually.</p>
+      </div>
+      <div class="form-field">
+        <label for="monitor-retry-base">Webhook retry base delay (seconds)</label>
+        <input id="monitor-retry-base" name="webhook_retry_base_seconds" type="number" min="10" max="3600" step="1" value="${values.webhook_retry_base_seconds ?? 60}" />
+        <p class="form-hint">10 to 3600 seconds. Default 60. Backoff doubles each attempt with 50-100% jitter, capped at 6 hours.</p>
+      </div>
     </div>
     ${rulesFieldset}
     <button class="btn btn-primary" type="submit">${escapeHtml(options.submitLabel)}</button>
@@ -642,6 +656,8 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
             webhook_url: monitor.webhook_url,
             verify_enabled: monitor.verify_enabled,
             verify_delay_seconds: monitor.verify_delay_seconds,
+            webhook_max_attempts: monitor.webhook_max_attempts,
+            webhook_retry_base_seconds: monitor.webhook_retry_base_seconds,
           },
         })}
       </section>

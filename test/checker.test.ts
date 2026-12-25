@@ -701,7 +701,9 @@ describe('webhook retry status', () => {
       .first<EventState>();
     expect(event?.status).toBe('pending');
     expect(event?.attempts).toBe(2);
-    expect((event?.next_attempt_at ?? 0) - secondAttemptAt).toBeGreaterThanOrEqual(5 * 60 * 1000);
+    const secondDelay = (event?.next_attempt_at ?? 0) - secondAttemptAt;
+    expect(secondDelay).toBeGreaterThanOrEqual(60 * 1000);
+    expect(secondDelay).toBeLessThanOrEqual(120 * 1000);
 
     const thirdAttemptAt = (event?.next_attempt_at ?? 0) + 1;
     await runScheduledTick(env.DB, thirdAttemptAt, failingFetcher);

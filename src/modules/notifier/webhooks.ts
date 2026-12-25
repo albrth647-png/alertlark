@@ -7,6 +7,35 @@ import type { Fetcher } from '../checker/fetch';
 
 export const DEFAULT_APP_URL = 'https://alertlark.relvidra.workers.dev';
 export const SECRET_ROTATION_GRACE_MS = 24 * 60 * 60 * 1000;
+export const WEBHOOK_MAX_ATTEMPTS = 3;
+export const WEBHOOK_MIN_RETRY_BASE_SECONDS = 10;
+export const WEBHOOK_MAX_RETRY_BASE_SECONDS = 3600;
+export const WEBHOOK_MAX_BACKOFF_MS = 6 * 60 * 60 * 1000;
+
+function jitterFraction(seed: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash ^= seed.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0) / 0xffffffff;
+}
+
+/**
+ * Exponential backoff with deterministic per-event jitter.
+ * Delay before retrying after a failed attempt: base * 2^(attempt-1) * factor,
+ * where factor is in [0.5, 1.0] derived from the event id. Capped at 6 hours.
+ */
+export function webhookRetryDelayMs(attempt: number, baseSeconds: number, seed = ''): number {
+  const safeBase = Math.min(
+    WEBHOOK_MAX_RETRY_BASE_SECONDS,
+    Math.max(WEBHOOK_MIN_RETRY_BASE_SECONDS, Math.trunc(baseSeconds) || 60),
+  );
+  const exponent = Math.max(0, Math.trunc(attempt) - 1);
+  const raw = safeBase * 1000 * 2 ** exponent;
+  const factor = 0.5 + 0.5 * jitterFraction(seed);
+  return Math.min(WEBHOOK_MAX_BACKOFF_MS, Math.round(raw * factor));
+}
 
 export interface WebhookEventPayload {
   id: string;
@@ -266,6 +295,14 @@ export async function deliverEventWebhook(
     attemptedAt: now,
   });
 
+  const maxAttempts = Math.min(
+    WEBHOOK_MAX_ATTEMPTS,
+    Math.max(1, Math.trunc(monitor.webhook_max_attempts ?? WEBHOOK_MAX_ATTEMPTS)),
+  );
+  const baseSeconds = Math.min(
+    WEBHOOK_MAX_RETRY_BASE_SECONDS,
+    Math.max(WEBHOOK_MIN_RETRY_BASE_SECONDS, Math.trunc(monitor.webhook_retry_base_seconds ?? 60)),
+  );
   if (outcome.ok) {
     await db
       .prepare(
@@ -273,7 +310,7 @@ export async function deliverEventWebhook(
       )
       .bind('delivered', attempt, now, event.id)
       .run();
-  } else if (attempt >= 3) {
+  } else if (attempt >= maxAttempts) {
     await db
       .prepare(
         'UPDATE events SET status = ?, attempts = ?, next_attempt_at = NULL, last_error = ? WHERE id = ?',
@@ -281,7 +318,7 @@ export async function deliverEventWebhook(
       .bind('failed', attempt, outcome.error, event.id)
       .run();
   } else {
-    const retryDelay = attempt === 1 ? 60 * 1000 : 5 * 60 * 1000;
+    const retryDelay = webhookRetryDelayMs(attempt, baseSeconds, event.id);
     await db
       .prepare(
         'UPDATE events SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?',
