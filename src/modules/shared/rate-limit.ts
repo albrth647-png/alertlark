@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { AppEnv } from './env';
 import { jsonError } from './http';
 import { escapeHtml } from './html';
+import { sha256Hex } from './tokens';
 
 export interface RateLimitRule {
   limit: number;
@@ -45,7 +46,9 @@ export async function consumeRateLimit(
   const rule = RATE_LIMITS[scope];
   const windowStart = Math.floor(now / rule.windowMs) * rule.windowMs;
   const resetAt = windowStart + rule.windowMs;
-  const bucket = `${scope}:${key}`.slice(0, 200);
+  // Never store raw IP addresses or user ids: hash the bucket key before D1.
+  const keyHash = await sha256Hex(`${scope}:${key}`);
+  const bucket = `${scope}:${keyHash}`.slice(0, 200);
   const row = await db
     .prepare(
       `INSERT INTO rate_limits (bucket_key, window_start, count, expires_at)

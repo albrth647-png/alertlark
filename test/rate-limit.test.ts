@@ -338,9 +338,16 @@ describe('RL-05 distributed counter and RL-06 cleanup', () => {
       .run();
     const deleted = await cleanupRateLimits(env.DB, now);
     expect(deleted).toBe(1);
+    const activeBucket = `waitlist:${await sha256Hex('waitlist:cleanup-active')}`;
     const rows = await env.DB.prepare(
-      "SELECT bucket_key FROM rate_limits WHERE bucket_key IN ('waitlist:cleanup-active', 'waitlist:cleanup-expired')",
-    ).all<{ bucket_key: string }>();
-    expect(rows.results.map((row) => row.bucket_key)).toEqual(['waitlist:cleanup-active']);
+      "SELECT bucket_key FROM rate_limits WHERE bucket_key IN (?, 'waitlist:cleanup-expired')",
+    )
+      .bind(activeBucket)
+      .all<{ bucket_key: string }>();
+    expect(rows.results.map((row) => row.bucket_key)).toEqual([activeBucket]);
+    const raw = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM rate_limits WHERE bucket_key LIKE '%cleanup-active%'",
+    ).first<{ total: number }>();
+    expect(raw?.total).toBe(0);
   });
 });
