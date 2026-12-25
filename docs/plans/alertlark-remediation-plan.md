@@ -41,7 +41,7 @@ Plan para corregir todas las brechas detectadas entre la documentación y el có
 
 - **Waitlist (P7):** se recomienda alinear `SCHEMA.md` y `/privacy` a **90 días desde el alta o solicitud de borrado**, que es lo que ya ejecuta la purga. Mantener “contactado + 90 días” exigiría migración y un mecanismo para marcar contacto.
 - **API keys (P5):** se recomienda eliminar `al_test_` del contrato porque no tiene semántica ni permisos definidos; solo se emiten y aceptan `al_live_`. Si el fundador quiere keys de prueba reales, hay que definir su modo y permisos antes de implementar.
-- **Correo (P1):** `sopothlark@gmail.com` es el correo oficial indicado por el fundador. La recepción efectiva en el buzón requiere verificación manual.
+- **Correo (P1):** `sopothlark@gmail.com` es el correo oficial indicado por el fundador. La recepción efectiva en el buzón fue confirmada manualmente por el fundador el 2026-12-25.
 - **CI/CD (P8):** se documenta el flujo real: rama `master`, checks + backups + deploy de ambos Workers en CI, migraciones D1 manuales con backup previo. No se automatizan migraciones sin aprobación explícita.
 - **Pago real (P10–P11, `#1`):** no se abre el cobro al público; se usa el procedimiento controlado del runbook y se registra evidencia redaccionada sin datos de tarjeta ni secretos.
 - **Estimaciones:** escala powers-of-two, máximo 8 puntos por issue; para el cronograma se asume `1 punto = 1 día` y ejecución en paralelo cuando no hay dependencia.
@@ -138,7 +138,7 @@ flowchart TB
 
 **User story:** Como visitante o usuario, quiero que todas las páginas y canales de soporte muestren el correo oficial `sopothlark@gmail.com` para poder contactar a AlertLark.
 
-**Estado de implementación (2026-12-25):** aplicado y desplegado en producción en `wrangler.toml`, `src/modules/web/{legal,landing,sample-report,dashboard}.ts`, `src/app.ts` y tests (commit `6bdf114`, Worker version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`). Verificado en producción que `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` muestran `sopothlark@gmail.com` y no el correo anterior. Queda pendiente la confirmación manual de recepción en el buzón.
+**Estado de implementación (2026-12-25):** aplicado y desplegado en producción en `wrangler.toml`, `src/modules/web/{legal,landing,sample-report,dashboard}.ts`, `src/app.ts` y tests (commit `6bdf114`, Worker version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`). Verificado en producción que `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` muestran `sopothlark@gmail.com` y no el correo anterior. El fundador confirmó el 2026-12-25 que el buzón recibe correo de prueba; P1 queda cerrado.
 
 **Criterios de aceptación:**
 
@@ -146,11 +146,11 @@ flowchart TB
 - [x] `src/modules/web/legal.ts` usa `sopothlark@gmail.com` como `DEFAULT_SUPPORT_EMAIL`; landing, sample report, dashboard y páginas legales usan el correo configurado y no contienen el correo anterior.
 - [x] `grep -R` del correo anterior no devuelve referencias activas en `src/`, `test/`, `wrangler.toml` ni documentación operativa; las menciones históricas quedan señaladas como reemplazadas (solo queda la expresión de test que comprueba su ausencia).
 - [x] Tests actualizados: `/`, `/sample-report`, `/terms`, `/privacy`, `/refund-policy` y dashboard muestran `sopothlark@gmail.com` (y fallback por defecto + override de `SUPPORT_EMAIL`); ningún HTML público muestra el correo anterior.
-- [x] `docs/plans/alertlark-completeness-plan.md` actualiza **Soporte y contacto**: el correo figura como aplicado y desplegado; solo queda pendiente la confirmación de recepción del buzón.
-- [x] `docs/plans/alertlark-priority-roadmap.md` actualiza **P0.1** y **PR-0A**: retira “el correo aún no se aplica en código” y mantiene pendiente la confirmación operativa del buzón.
-- [x] `blueprint/MEMORY.md` actualiza el estado de la decisión del correo (aplicado en código/configuración, deploy y verificación en producción).
+- [x] `docs/plans/alertlark-completeness-plan.md` actualiza **Soporte y contacto**: el correo figura como aplicado, desplegado y con recepción confirmada.
+- [x] `docs/plans/alertlark-priority-roadmap.md` actualiza **P0.1** y **PR-0A**: retira “el correo aún no se aplica en código” y registra que el buzón fue confirmado operativo.
+- [x] `blueprint/MEMORY.md` actualiza el estado de la decisión del correo (aplicado en código/configuración, deploy, verificación en producción y recepción confirmada).
 - [x] Deploy en producción y verificación HTTP/HTML de las páginas públicas con el nuevo correo (`/`, `/sample-report`, `/terms`, `/privacy`, `/refund-policy`).
-- [ ] El fundador confirma que `sopothlark@gmail.com` recibe un correo de prueba.
+- [x] El fundador confirma el 2026-12-25 que `sopothlark@gmail.com` recibe un correo de prueba.
 
 ### P2 — FR-17: recalcular baseline desde el candidato pendiente al ignorar un cambio
 
@@ -177,7 +177,7 @@ flowchart TB
 - **Verificación local:** `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (16 archivos, 194 tests) y ambos `wrangler deploy --dry-run` en verde.
 - **Commit y deploy:** commit `6bdf114` en `master` (`fix: apply support Gmail and FR-17 candidate baseline recalculation`) y `npx wrangler deploy` correcto; Worker `alertlark` desplegado en https://alertlark.relvidra.workers.dev con `SUPPORT_EMAIL "sopothlark@gmail.com"` (version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`).
 - **Verificación en producción:** HTTP 200 en `/health`; `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` contienen `sopothlark@gmail.com` y no el correo anterior (comprobado tras la propagación y también con caché bypass).
-- **Pendiente:** confirmación manual del fundador de que `sopothlark@gmail.com` recibe un correo de prueba y push a `origin/master` si se desea publicar el commit en GitHub. No se crearon issues.
+- **Confirmación operativa (2026-12-25):** el fundador confirmó que `sopothlark@gmail.com` recibió el correo de prueba; P1 queda cerrado. No se crearon issues.
 
 ### P3 — Noise Guard web: preview y acción “Ignore this change” desde el diff
 
@@ -299,7 +299,7 @@ flowchart TB
 
 - [ ] Checklist documentado con país/entidad, jurisdicción, tratamiento de impuestos/VAT, recibos/facturas, política de reembolso/disputas, términos, privacidad y canal de soporte; incluye responsable y fecha.
 - [ ] Revisión final de `/terms`, `/privacy` y `/refund-policy` registrada; si cambian textos, se actualiza la fecha de vigencia y los tests correspondientes.
-- [ ] Confirmación manual de que `sopothlark@gmail.com` recibe correo y está configurado como canal de soporte.
+- [x] Confirmación manual de que `sopothlark@gmail.com` recibe correo y está configurado como canal de soporte (confirmado por el fundador el 2026-12-25).
 - [ ] `docs/plans/alertlark-completeness-plan.md` y `docs/plans/alertlark-priority-roadmap.md` reflejan el checklist y el estado del buzón.
 - [ ] Decisión registrada en `blueprint/MEMORY.md`; no se activa `PAYMENTS_ENABLED=true` en este issue.
 
@@ -427,7 +427,7 @@ gantt
 
 ## Risks & Assumptions
 
-- **Correo:** la recepción en `sopothlark@gmail.com` y la confirmación de que el buzón está operativo requieren verificación manual del fundador; el deploy no puede probar la bandeja de entrada.
+- **Correo:** la recepción en `sopothlark@gmail.com` fue confirmada manualmente por el fundador el 2026-12-25; el deploy no puede probar la bandeja de entrada. La revisión legal/fiscal (P10) sigue pendiente.
 - **Waitlist:** alinear la política pública a 90 días desde el alta evita una migración; si el fundador prefiere “contactado + 90 días”, P7 crece y necesita migración/marcado de contacto.
 - **API keys:** eliminar `al_test_` es la opción recomendada; si se quieren keys de prueba reales, hay que definirlas antes y actualizar el alcance de P5.
 - **Tareas humanas:** P9, P10, P11 y parte de P12 dependen del fundador; el calendario puede alargarse y no deben simularse como completadas.
