@@ -11,7 +11,7 @@
 
 **Parcialmente.** El plan de completitud y los issues #1–#12 ya cubren la mayoría de las prioridades a nivel de épica:
 
-- **P0:** #1 cubre revisión legal/entidad, pago real de $5–$10, callback firmado, activación de 30 días, idempotencia, tx única, monto insuficiente y activar `PAYMENTS_ENABLED=true` solo al final.
+- **P0:** #1 cubre revisión legal/entidad, pago real de $5–$10, callback firmado, activación de 30 días, idempotencia, tx única, monto insuficiente y activar `PAYMENTS_ENABLED=true` solo al final. **Nota (2026-12-25):** el fundador activó `PAYMENTS_ENABLED=true` antes de cerrar P0/P10/P11; el pago real y la revisión legal/fiscal siguen pendientes.
 - **P1:** #2 (email transaccional) y #8 (recordatorios 7 días/1 día/el día del vencimiento, aviso en dashboard, confirmación de pago y periodo de gracia) cubren casi todo; FlatCryptoPay está en Fase 5.
 - **P2:** #4 (filtros, búsqueda, paginación y exportación CSV/JSON), #5 (JSON/JSONPath), #6 (marca de agencia y Evidence Report imprimible en PDF) y #7 (Noise Guard global e import/export) cubren la base.
 - **P3:** #3 (heartbeat, watchdog externo, métricas y axe/E2E), #12 (cola, lotes y guardrails de escala) y los backups D1 en CI cubren la base.
@@ -47,7 +47,7 @@
    - verificar orden `paid`, plan activo y fechas correctas;
    - verificar que un callback repetido no duplica días;
    - verificar que un webhook/orden fallida no activa nada.
-3. Activar `PAYMENTS_ENABLED=true` solo tras lo anterior.
+3. `PAYMENTS_ENABLED=true` ya fue activado por decisión del fundador el 2026-12-25; falta completar la prueba real y registrar evidencia.
 4. Probar expiración real con una orden de prueba o datos controlados.
 
 ### Prioridad 1 — conversión y retención

@@ -11,14 +11,14 @@ Plan para llevar a AlertLark de MVP técnico desplegado a producto cobrable, ret
 
 ## Estado de ejecución (2026-12-25)
 
-- **Cobertura técnica actual:** Fases 0–3 implementadas y desplegadas; **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 2 archivos/10 en Node: axe y contrato ruta↔docs); typecheck, lint, format check, `npm audit --omit=dev --audit-level=high` y dry-runs de `alertlark` y `alertlark-paygate` en verde; `PAYMENTS_ENABLED=false`. Fases 1–3 del plan de corrección de código completadas el 2026-12-25 (axe automático + smoke E2E HTTP `E2E-01..08`; rate limiting D1 `RL-01..07`, keyring PayGate y reintentos de webhook configurables; contrato ruta↔docs `ROUTE-01`, scripts de restore/rollback y navegación verificada con Lightpanda 1.0.8), ver `alertlark-code-remediation-plan.md`.
+- **Cobertura técnica actual:** Fases 0–3 implementadas y desplegadas; **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 2 archivos/10 en Node: axe y contrato ruta↔docs); typecheck, lint, format check, `npm audit --omit=dev --audit-level=high` y dry-runs de `alertlark` y `alertlark-paygate` en verde; `PAYMENTS_ENABLED=true` (activado el 2026-12-25 por decisión explícita del fundador; P10/P11 y el pago real de prueba siguen pendientes de evidencia). Fases 1–3 del plan de corrección de código completadas el 2026-12-25 (axe automático + smoke E2E HTTP `E2E-01..08`; rate limiting D1 `RL-01..07`, keyring PayGate y reintentos de webhook configurables; contrato ruta↔docs `ROUTE-01`, scripts de restore/rollback y navegación verificada con Lightpanda 1.0.8), ver `alertlark-code-remediation-plan.md`.
 - **Remediación de auditoría:** [P1–P8 completados y desplegados](alertlark-remediation-plan.md) (correo de soporte, FR-17, Noise Guard web, Evidence Reports, API keys `al_live_`, limpieza de secreto webhook, retención de waitlist y barrido documental); P3–P7 en commit `fa0d6ee`, desplegado el 2026-12-25.
 - **Pendientes humanos/operativos:** P9 (validación de Fase 0: outreach, samples, entrevistas, compromisos, pago real y decisión) está bloqueado porque el tracker y el registro de entrevistas están vacíos; P10 checklist legal/fiscal; P11 runbook y pago real de prueba; P12 QA OAuth/navegador real/contraste/teclado y onboarding beta (la parte automática axe + Lightpanda y los E2E HTTP ya están cubiertos); P13 rollback/restore documentado (drill local de restore ejecutado OK y script de inspección/rollback verificado; el rollback real queda como decisión del fundador). `#1` sigue abierto y condicionado a P10, P11 y la revisión legal.
 - **Documentación de conectores:** [discovery](alertlark-connectors-discovery.md), [backlog](alertlark-connectors-backlog.md), [especificación](../specs/alertlark-connectors-implementation-spec.md) e investigaciones en `docs/research/` siguen como borrador/discovery sin aprobación ni implementación.
 
 ## Goals
 
-- Cerrar el pago real de extremo a extremo y habilitar `PAYMENTS_ENABLED=true` solo con evidencia documentada.
+- Cerrar el pago real de extremo a extremo; `PAYMENTS_ENABLED=true` ya fue activado por decisión del fundador el 2026-12-25, pero falta documentar la evidencia del pago y la revisión legal/fiscal.
 - Aumentar la retención con recordatorios de renovación, canales de alerta accesibles y avisos proactivos de salud y pagos.
 - Ampliar cobertura y valor con JSONPath, filtros/exportación, Evidence Reports con marca y reportes mensuales programados.
 - Reforzar fiabilidad, accesibilidad y escala sin activar servicios pagos antes de tener ingresos.
@@ -144,7 +144,7 @@ gantt
 
 ### Hitos
 
-- **M1 — Pago real validado:** tras #1; `PAYMENTS_ENABLED=true` solo con revisión legal y pago real documentado.
+- **M1 — Pago real validado:** tras #1; el flag `PAYMENTS_ENABLED=true` ya está activo por decisión del fundador el 2026-12-25, pero la revisión legal y el pago real documentado siguen pendientes.
 - **M2 — Fase 1 completa:** tras #3; cobro, avisos de renovación, watchdog y calidad base.
 - **M3 — Retención multicanal:** tras #10; alertas en Slack/Discord/Telegram/email y avisos proactivos.
 - **M4 — Cobertura y evidencia:** tras #7; JSONPath, exportación, reportes con marca y programados, biblioteca de reglas.

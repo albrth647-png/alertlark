@@ -1,6 +1,6 @@
 # Fase 2 — Estado, verificación y pendientes
 
-> Actualizado el 2026-12-25. Fase 2 está implementada, probada y desplegada con `PAYMENTS_ENABLED=false`; las migraciones `0001`–`0007` están aplicadas en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La remediación P1–P8 está completada, la corrección P3–P7 de `fa0d6ee` fue desplegada el 2026-12-25 y la Fase 2 del plan de corrección de código (rate limiting D1, keyring PayGate y reintentos de webhook configurables) está completada y desplegada el 2026-12-25. La Fase 0 sigue activa en paralelo (validación humana pendiente: outreach, entrevistas, samples, pago real y decisión).
+> Actualizado el 2026-12-25. Fase 2 está implementada, probada y desplegada; `PAYMENTS_ENABLED=true` fue activado por decisión explícita del fundador el 2026-12-25 (antes `false`); las migraciones `0001`–`0007` están aplicadas en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La remediación P1–P8 está completada, la corrección P3–P7 de `fa0d6ee` fue desplegada el 2026-12-25 y la Fase 2 del plan de corrección de código (rate limiting D1, keyring PayGate y reintentos de webhook configurables) está completada y desplegada el 2026-12-25. La Fase 0 sigue activa en paralelo (validación humana pendiente: outreach, entrevistas, samples, pago real y decisión).
 
 ## Resumen
 
@@ -27,7 +27,7 @@ Total actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 
 
 ## Pagos y flags
 
-- `PAYMENTS_ENABLED=false` por defecto. La pantalla de billing queda deshabilitada hasta publicar las páginas legales y completar un pago real de prueba de $5–$10 con PayGate.to.
+- `PAYMENTS_ENABLED=true` en producción desde el 2026-12-25 por decisión explícita del fundador. Con `true`, `/app/billing` permite crear órdenes y el cron procesa cobros/reconciliación con PayGate.to; con `false` la pantalla muestra “Payments are disabled in this environment” y crear orden devuelve “Payments disabled”. El pago real de prueba de $5–$10 y la revisión legal/fiscal (P10/P11) siguen pendientes de evidencia.
 - Variables canónicas de PayGate: `PAYGATE_API_ENDPOINT`, `PAYGATE_CHECKOUT_DOMAIN`, `PAYGATE_WALLET_ADDRESS`, `PAYGATE_PUBLIC_KEY` (y `PAYGATE_PUBLIC_KEY_ID`, default `v1`). El Worker proxy necesita `PAYGATE_API_ENDPOINT` como secreto y `PAYGATE_CHECKOUT_DOMAIN` como var.
 - Checkout: `GET {endpoint}/control/wallet.php?address={wallet}&callback={callback}` devuelve `address_in`, `polygon_address_in` e `ipn_token`; el link hospedado es `{checkoutDomain}/pay.php?address={address_in}&amount=...&email=...&currency=USD&domain={checkoutHost}`. El checkout no se incrusta en iframe.
 - Callback: GET con `order_id` propio + campos oficiales (`value_coin`, `coin`, `txid_in`, `txid_out`, `address_in`, `value_forwarded_coin`, `address_out`). Exige `X-PayGate-Signature` (RSA-2048 SHA-256 PKCS#1 v1.5) y `X-PayGate-Key-Id` sobre la URL registrada + query exacta; si falla, responde 403. Responde `ok` 200 para callbacks válidos (incluidos repetidos) y reintentos del proveedor.
@@ -102,7 +102,7 @@ Total actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 
 
 ## Pendiente en Fase 2 / bloqueos operativos
 
-- Completar un pago real de prueba de $5–$10 y confirmar activación automática end-to-end; solo entonces evaluar `PAYMENTS_ENABLED=true`.
+- Completar un pago real de prueba de $5–$10 y confirmar activación automática end-to-end. El flag ya fue activado a `true` por decisión del fundador el 2026-12-25; la prueba real y la revisión legal/fiscal (P10/P11) siguen sin evidencia.
 - Verificado el 2026-12-25: `0005` aplicada tras backup; `PAYGATE_API_ENDPOINT` subido a `alertlark-paygate`; ambos Workers desplegados; `/health` 200, `/terms`/`/privacy`/`/refund-policy` 200, `/billing/paygate/callback` sin firma 403, `/auth/github` redirige con la callback URL correcta y proxy responde vía PayGate (no 503).
 - Confirmar en GitHub OAuth App la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback`; el Worker ya redirige con esa `redirect_uri`. Secretos de GitHub Actions (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) verificados en el repo `albrth647-png/alertlark`; `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` y `BETA_ALLOWLIST` verificados en `.env` y en Worker Secrets.
 - Onboarding manual de 5 usuarios beta y revisión de accesibilidad en navegador real (axe sin violaciones críticas).

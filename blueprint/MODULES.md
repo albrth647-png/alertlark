@@ -143,5 +143,5 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 - Los tests de `notifier` verifican firma con timestamp, headers, reintentos, log de entregas, test, replay con mismo `event_id`, rotación con doble firma y limpieza del secreto anterior vencido.
 - Los tests de `evidence` usan datos sembrados de stats/eventos/snapshots para verificar payload congelado, cuota, expiración, revocación, token hasheado y render público sin PII; también cubren título de 120 caracteres y `period_out_of_retention`.
 - Los tests de `billing` cubren órdenes, callback RSA fail-closed, idempotencia, `tx_hash` único, tolerancia del 60%, expiración, purga y reconciliación; el proxy de checkout tiene tests propios.
-- `PAYMENTS_ENABLED=false` permite usar todo el producto en beta sin rutas de pago activas; `PAYMENTS_ENABLED=true` solo se activa tras el pago real de prueba, la revisión legal/fiscal (P10/P11/`#1`) y con evidencia documentada.
+- `PAYMENTS_ENABLED=false` permite usar todo el producto en beta sin rutas de pago activas; `PAYMENTS_ENABLED=true` se activó en producción el 2026-12-25 por decisión explícita del fundador. El pago real de prueba y la revisión legal/fiscal (P10/P11/`#1`) siguen pendientes de evidencia.
 - El detalle de variables de entorno y comandos está en [ARCHITECTURE](ARCHITECTURE.md#operaciones) y [RULES](RULES.md).

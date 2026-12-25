@@ -52,7 +52,7 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 - Rollback real de Worker y restore de producción (P13): el drill local de restore (`scripts/d1-restore-drill.sh`) pasó con 17 tablas y 6 hashes críticos OK, y `scripts/worker-rollback.sh` verifica deployments y `/health` en modo lectura; ejecutar rollback/restore real queda como decisión explícita del fundador y debe registrarse en `phase3/rollback.md`.
 - Revisión legal/fiscal final de `/terms`, `/privacy` y `/refund-policy` (P10) y checklist operativo.
-- Completar un pago real de prueba y confirmar la activación automática por callback firmado (P11/`#1`) antes de evaluar `PAYMENTS_ENABLED=true`.
+- Completar un pago real de prueba y confirmar la activación automática por callback firmado (P11/`#1`). `PAYMENTS_ENABLED=true` ya fue activado por decisión explícita del fundador el 2026-12-25; el pago real de prueba y la revisión legal/fiscal siguen pendientes de evidencia.
 - Confirmar en la OAuth App de GitHub la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback` (el Worker ya emite esa `redirect_uri`) y ejecutar el QA de navegador real, contraste, OAuth y onboarding beta (P12). La parte automática de axe y el smoke E2E HTTP ya están cubiertos por `test/a11y/pages.test.ts` y `test/e2e-flows.test.ts` (Fase 1 del plan de corrección de código, 2026-12-25).
 - Validación humana de Fase 0: outreach, samples, entrevistas, compromisos y decisión (P9); el tracker y el registro de entrevistas siguen vacíos.
 - Secretos de GitHub Actions y de Worker verificados el 2026-12-25; P3–P7 (`fa0d6ee`) desplegados el 2026-12-25.
