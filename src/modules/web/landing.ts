@@ -337,17 +337,18 @@ export function renderLanding(options: LandingOptions = {}): string {
             <span class="eyebrow">Beta pricing</span>
             <h2 id="pricing-title">Simple plans. No credits. No surprise overage.</h2>
             <p class="section-lead">
-              Prices are in USD. Free accounts can start now; paid plans are activated during the
-              private beta after payment verification. No card required to start.
+              Prices are in USD. Free accounts can start now; paid plans activate automatically
+              as soon as the payment provider confirms your payment. No card required to start.
             </p>
           </div>
           <div class="pricing-grid">
             ${PLAN_LIST.map(renderPlanCard).join('\n')}
           </div>
           <p class="pricing-note">
-            No per-check credits: verification re-checks are part of the product. During the beta,
-            paid plans are activated manually after payment verification. Card payments use a hosted
-            checkout — AlertLark never sees or stores card details.
+            No per-check credits: verification re-checks are part of the product. Paid plans are
+            30-day passes; a new confirmed payment adds another 30 days automatically. Card payments
+            use a hosted checkout — AlertLark never sees or stores card details or charges you
+            again without a new payment.
           </p>
         </div>
       </section>

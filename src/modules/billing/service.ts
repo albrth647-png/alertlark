@@ -18,9 +18,47 @@ export interface OrderRow {
   expires_at: number | null;
 }
 
+export interface SubscriptionStatus {
+  plan: PlanId;
+  planExpiresAt: number | null;
+}
+
+export interface PayGateCallbackSummary {
+  valueCoin: string | null;
+  coin: string | null;
+  txidIn: string | null;
+  txidOut: string | null;
+  addressIn: string | null;
+  valueForwardedCoin: string | null;
+  addressOut: string | null;
+}
+
+export interface PayGateStatusPayment {
+  valueCoin: string | null;
+  coin: string | null;
+  txidOut: string | null;
+}
+
+interface PaymentProof {
+  source: 'callback' | 'payment_status';
+  txHash: string;
+  valueCoin: string | null;
+  coin: string | null;
+  txidIn: string | null;
+  txidOut: string | null;
+  addressIn: string | null;
+  valueForwardedCoin: string | null;
+  addressOut: string | null;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_DURATION_MS = 30 * DAY_MS;
 const TX_HASH_PATTERN = /^0x[a-fA-F0-9]{64}$/;
+const USD_AMOUNT_PATTERN = /^\d{1,12}(?:\.\d{1,6})?$/;
+const ACCEPTED_COINS = new Set(['polygon_usdc', 'polygon_usdt', 'usdc', 'usdt']);
+
+const ORDER_COLUMNS =
+  'id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at';
 
 export function newOrderId(): string {
   return `ord_${crypto.randomUUID()}`;
@@ -34,11 +72,53 @@ export function paymentsEnabled(envValue: string | undefined): boolean {
   return envValue === 'true';
 }
 
+function compactCallbackField(value: string | null | undefined, max = 200): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.slice(0, max);
+}
+
+function parseUsdMicros(value: string | null | undefined): bigint | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!USD_AMOUNT_PATTERN.test(trimmed)) return null;
+  const divider = trimmed.indexOf('.');
+  const whole = divider >= 0 ? trimmed.slice(0, divider) : trimmed;
+  const fraction = divider >= 0 ? trimmed.slice(divider + 1) : '';
+  return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
+}
+
+function expectedMicros(amountCents: number): bigint {
+  return BigInt(amountCents) * 10_000n;
+}
+
+// PayGate documents that card payments arrive in USDC after the card provider's
+// fee; its official Node SDK/plugins treat a payment as complete from 60% of the
+// USD order total upward. We keep that tolerance and still reject deep shortfalls.
+const MIN_CARD_SETTLEMENT_PERCENT = 60n;
+
+function isSufficientPayment(amountCents: number, valueCoin: string | null | undefined): boolean {
+  const paidMicros = parseUsdMicros(valueCoin);
+  if (paidMicros === null) return false;
+  return paidMicros * 100n >= expectedMicros(amountCents) * MIN_CARD_SETTLEMENT_PERCENT;
+}
+
+function isAcceptedCoin(value: string | null): boolean {
+  return Boolean(value && ACCEPTED_COINS.has(value.toLowerCase()));
+}
+
+async function loadOrderById(db: D1Database, orderId: string): Promise<OrderRow | null> {
+  const row = await db
+    .prepare(`SELECT ${ORDER_COLUMNS} FROM orders WHERE id = ?`)
+    .bind(orderId)
+    .first<OrderRow>();
+  return row ?? null;
+}
+
 export async function listOrders(db: D1Database, userId: string): Promise<OrderRow[]> {
   const result = await db
-    .prepare(
-      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE user_id = ? ORDER BY created_at DESC',
-    )
+    .prepare(`SELECT ${ORDER_COLUMNS} FROM orders WHERE user_id = ? ORDER BY created_at DESC`)
     .bind(userId)
     .all<OrderRow>();
   return result.results;
@@ -50,12 +130,22 @@ export async function getOrder(
   orderId: string,
 ): Promise<OrderRow | null> {
   const row = await db
-    .prepare(
-      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ? AND user_id = ?',
-    )
+    .prepare(`SELECT ${ORDER_COLUMNS} FROM orders WHERE id = ? AND user_id = ?`)
     .bind(orderId, userId)
     .first<OrderRow>();
   return row ?? null;
+}
+
+export async function getSubscriptionStatus(
+  db: D1Database,
+  userId: string,
+): Promise<SubscriptionStatus> {
+  const row = await db
+    .prepare('SELECT plan, plan_expires_at FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(userId)
+    .first<{ plan: string; plan_expires_at: number | null }>();
+  const plan = row?.plan === 'starter' || row?.plan === 'pro' ? row.plan : 'free';
+  return { plan, planExpiresAt: row?.plan_expires_at ?? null };
 }
 
 export async function createOrder(
@@ -64,7 +154,11 @@ export async function createOrder(
   plan: string,
   checkoutUrl: string | null,
   now = Date.now(),
-  options: { id?: string; providerOrderId?: string | null } = {},
+  options: {
+    id?: string;
+    providerOrderId?: string | null;
+    ipnToken?: string | null;
+  } = {},
 ): Promise<OrderRow> {
   if (plan !== 'starter' && plan !== 'pro') {
     throw new DomainError(400, 'invalid_plan', 'Only Starter or Pro can be purchased.');
@@ -74,8 +168,9 @@ export async function createOrder(
   await db
     .prepare(
       `INSERT INTO orders (
-         id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, created_at
-       ) VALUES (?, ?, ?, ?, 'paygate.to', ?, ?, 'pending', ?)`,
+         id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status,
+         created_at, ipn_token
+       ) VALUES (?, ?, ?, ?, 'paygate.to', ?, ?, 'pending', ?, ?)`,
     )
     .bind(
       id,
@@ -85,15 +180,11 @@ export async function createOrder(
       options.providerOrderId ?? null,
       checkoutUrl,
       now,
+      options.ipnToken ?? null,
     )
     .run();
 
-  const created = await db
-    .prepare(
-      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
-    )
-    .bind(id)
-    .first<OrderRow>();
+  const created = await loadOrderById(db, id);
   if (!created) throw new Error('Order was not stored');
   await writeAuditLog(db, {
     actorType: 'user',
@@ -111,203 +202,468 @@ export async function createOrder(
   return created;
 }
 
-export interface PayGateCallbackSummary {
-  valueCoin: string | null;
-  coin: string | null;
-  txidIn: string | null;
-  txidOut: string | null;
-  addressIn: string | null;
+function proofMetadata(order: OrderRow, proof: Partial<PaymentProof>): Record<string, unknown> {
+  return {
+    user_id: order.user_id,
+    plan: order.plan,
+    amount_usd_cents: order.amount_usd_cents,
+    source: proof.source ?? null,
+    value_coin: compactCallbackField(proof.valueCoin, 40),
+    coin: compactCallbackField(proof.coin, 40),
+    txid_in: compactCallbackField(proof.txidIn, 100),
+    txid_out: compactCallbackField(proof.txidOut, 100),
+    address_in: compactCallbackField(proof.addressIn, 100),
+    value_forwarded_coin: compactCallbackField(proof.valueForwardedCoin, 40),
+    address_out: compactCallbackField(proof.addressOut, 2000),
+    provider_order_id: order.provider_order_id,
+  };
 }
 
-function compactCallbackField(value: string | null | undefined, max = 200): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return null;
-  return trimmed.slice(0, max);
+async function rejectPayment(
+  db: D1Database,
+  order: OrderRow,
+  proof: Partial<PaymentProof>,
+  reason: string,
+  status: 400 | 409 | 422,
+  message: string,
+  now: number,
+): Promise<never> {
+  await writeAuditLog(db, {
+    actorType: 'system',
+    actorUserId: null,
+    action: proof.source === 'payment_status' ? 'order.status_rejected' : 'order.callback_rejected',
+    targetType: 'order',
+    targetId: order.id,
+    metadata: { ...proofMetadata(order, proof), reason },
+    now,
+  });
+  throw new DomainError(status, reason, message);
 }
 
-export async function markOrderCallbackReceived(
+async function activateVerifiedPayment(
+  db: D1Database,
+  order: OrderRow,
+  proof: PaymentProof,
+  now: number,
+): Promise<{ order: OrderRow; transitioned: boolean }> {
+  const current = await loadOrderById(db, order.id);
+  if (!current) {
+    return { order, transitioned: false };
+  }
+  if (current.status === 'paid') {
+    return { order: current, transitioned: false };
+  }
+  if (current.status !== 'pending' && current.status !== 'callback_received') {
+    return rejectPayment(
+      db,
+      current,
+      proof,
+      'invalid_status',
+      409,
+      'Order cannot be activated.',
+      now,
+    );
+  }
+
+  const user = await db
+    .prepare('SELECT plan, plan_expires_at FROM users WHERE id = ? AND deleted_at IS NULL')
+    .bind(current.user_id)
+    .first<{ plan: string; plan_expires_at: number | null }>();
+  if (!user) {
+    return rejectPayment(
+      db,
+      current,
+      proof,
+      'account_deleted',
+      409,
+      'The account for this order is not active.',
+      now,
+    );
+  }
+
+  const reused = await db
+    .prepare('SELECT id FROM orders WHERE tx_hash = ? AND id <> ? LIMIT 1')
+    .bind(proof.txHash, current.id)
+    .first<{ id: string }>();
+  if (reused) {
+    return rejectPayment(
+      db,
+      current,
+      proof,
+      'duplicate_tx',
+      409,
+      'This transaction hash has already been used for another order.',
+      now,
+    );
+  }
+
+  const results = await db
+    .batch([
+      db
+        .prepare(
+          `UPDATE orders
+            SET status = 'paid', tx_hash = ?, paid_at = ?, expires_at = NULL
+          WHERE id = ? AND status IN ('pending','callback_received')
+            AND EXISTS (
+              SELECT 1 FROM users WHERE id = orders.user_id AND deleted_at IS NULL
+            )`,
+        )
+        .bind(proof.txHash, now, current.id),
+      db
+        .prepare(
+          `UPDATE users
+            SET plan = CASE
+                  WHEN plan IN ('starter','pro') AND plan_expires_at IS NOT NULL AND plan_expires_at > ?
+                    THEN CASE WHEN plan = 'pro' THEN 'pro' ELSE ? END
+                  ELSE ?
+                END,
+                plan_expires_at = (
+                  CASE
+                    WHEN plan IN ('starter','pro') AND plan_expires_at IS NOT NULL AND plan_expires_at > ?
+                      THEN plan_expires_at
+                    ELSE ?
+                  END
+                ) + ?,
+                updated_at = ?
+          WHERE id = ? AND deleted_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM orders
+               WHERE id = ? AND status = 'paid' AND tx_hash = ? AND paid_at = ?
+                 AND expires_at IS NULL
+            )`,
+        )
+        .bind(
+          now,
+          current.plan,
+          current.plan,
+          now,
+          now,
+          PLAN_DURATION_MS,
+          now,
+          current.user_id,
+          current.id,
+          proof.txHash,
+          now,
+        ),
+      db
+        .prepare(
+          `UPDATE orders
+            SET expires_at = (SELECT plan_expires_at FROM users WHERE id = ?)
+          WHERE id = ? AND status = 'paid' AND tx_hash = ? AND paid_at = ?
+            AND expires_at IS NULL`,
+        )
+        .bind(current.user_id, current.id, proof.txHash, now),
+    ])
+    .catch(async (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('UNIQUE constraint failed: orders.tx_hash')) {
+        return rejectPayment(
+          db,
+          current,
+          proof,
+          'duplicate_tx',
+          409,
+          'This transaction hash has already been used for another order.',
+          now,
+        );
+      }
+      throw error;
+    });
+
+  if ((results[0]?.meta?.changes ?? 0) === 0) {
+    const latest = await loadOrderById(db, current.id);
+    if (latest?.status === 'paid') {
+      return { order: latest, transitioned: false };
+    }
+    return rejectPayment(
+      db,
+      current,
+      proof,
+      'invalid_status',
+      409,
+      'Order cannot be activated.',
+      now,
+    );
+  }
+
+  if ((results[1]?.meta?.changes ?? 0) === 0) {
+    await db
+      .prepare(
+        `UPDATE orders
+            SET status = 'pending', tx_hash = NULL, paid_at = NULL, expires_at = NULL
+          WHERE id = ? AND paid_at = ? AND status = 'paid'`,
+      )
+      .bind(current.id, now)
+      .run();
+    return rejectPayment(
+      db,
+      current,
+      proof,
+      'account_deleted',
+      409,
+      'The account for this order is not active.',
+      now,
+    );
+  }
+
+  const updated = await loadOrderById(db, current.id);
+  if (!updated) throw new Error('Order was not updated');
+  const updatedUser = await db
+    .prepare('SELECT plan, plan_expires_at FROM users WHERE id = ?')
+    .bind(current.user_id)
+    .first<{ plan: string; plan_expires_at: number | null }>();
+  const newPlan = updatedUser?.plan ?? current.plan;
+  const newExpiry = updatedUser?.plan_expires_at ?? updated.expires_at;
+
+  const wasActivePaid =
+    (user.plan === 'starter' || user.plan === 'pro') &&
+    user.plan_expires_at !== null &&
+    user.plan_expires_at > now;
+  const extensionKind = !wasActivePaid
+    ? 'new'
+    : current.plan === user.plan
+      ? 'renewal'
+      : current.plan === 'pro'
+        ? 'upgrade'
+        : 'downgrade_kept_higher';
+
+  await writeAuditLog(db, {
+    actorType: 'system',
+    actorUserId: null,
+    action: proof.source === 'payment_status' ? 'order.status_verified' : 'order.callback_received',
+    targetType: 'order',
+    targetId: current.id,
+    metadata: proofMetadata(current, proof),
+    now,
+  });
+  await writeAuditLog(db, {
+    actorType: 'system',
+    actorUserId: null,
+    action: 'order.activate',
+    targetType: 'order',
+    targetId: current.id,
+    metadata: {
+      user_id: current.user_id,
+      plan: current.plan,
+      amount_usd_cents: current.amount_usd_cents,
+      tx_hash: proof.txHash,
+      automatic: true,
+      source: proof.source,
+    },
+    now,
+  });
+  await writeAuditLog(db, {
+    actorType: 'system',
+    actorUserId: null,
+    action: 'plan.change',
+    targetType: 'user',
+    targetId: current.user_id,
+    metadata: {
+      previous_plan: user.plan,
+      previous_expires_at: user.plan_expires_at,
+      plan: newPlan,
+      expires_at: newExpiry,
+      order_id: current.id,
+      purchased_plan: current.plan,
+      extension_kind: extensionKind,
+    },
+    now,
+  });
+
+  return { order: updated, transitioned: true };
+}
+
+export async function applyPayGateCallback(
   db: D1Database,
   orderId: string,
   callback: PayGateCallbackSummary,
   now = Date.now(),
 ): Promise<{ order: OrderRow | null; transitioned: boolean }> {
-  const order = await db
-    .prepare(
-      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
-    )
-    .bind(orderId)
-    .first<OrderRow>();
+  const order = await loadOrderById(db, orderId);
   if (!order) return { order: null, transitioned: false };
 
   const callbackAddress = compactCallbackField(callback.addressIn, 100);
+  const txHash = (callback.txidIn ?? '').trim().toLowerCase();
+  const coin = compactCallbackField(callback.coin, 40);
+  const proof: Partial<PaymentProof> = {
+    source: 'callback',
+    valueCoin: callback.valueCoin,
+    coin,
+    txidIn: txHash || null,
+    txidOut: compactCallbackField(callback.txidOut, 100),
+    addressIn: callbackAddress,
+    valueForwardedCoin: callback.valueForwardedCoin,
+    addressOut: callback.addressOut,
+  };
+
   if (
-    order.provider_order_id &&
-    callbackAddress &&
+    !order.provider_order_id ||
+    !callbackAddress ||
     order.provider_order_id.toLowerCase() !== callbackAddress.toLowerCase()
   ) {
-    throw new DomainError(
-      400,
+    return rejectPayment(
+      db,
+      order,
+      proof,
       'address_mismatch',
+      400,
       'The callback address does not match this order.',
+      now,
     );
   }
 
-  if (order.status !== 'pending') {
+  if (order.status === 'paid') {
     return { order, transitioned: false };
   }
-
-  const result = await db
-    .prepare("UPDATE orders SET status = 'callback_received' WHERE id = ? AND status = 'pending'")
-    .bind(orderId)
-    .run();
-  if ((result.meta?.changes ?? 0) === 0) {
-    const current = await db
-      .prepare(
-        'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
-      )
-      .bind(orderId)
-      .first<OrderRow>();
-    return { order: current, transitioned: false };
-  }
-
-  await writeAuditLog(db, {
-    actorType: 'system',
-    actorUserId: null,
-    action: 'order.callback_received',
-    targetType: 'order',
-    targetId: order.id,
-    metadata: {
-      user_id: order.user_id,
-      plan: order.plan,
-      amount_usd_cents: order.amount_usd_cents,
-      value_coin: compactCallbackField(callback.valueCoin, 40),
-      coin: compactCallbackField(callback.coin, 40),
-      txid_in: compactCallbackField(callback.txidIn, 100),
-      txid_out: compactCallbackField(callback.txidOut, 100),
-      address_in: compactCallbackField(callback.addressIn, 100),
-      provider_order_id: order.provider_order_id,
-    },
-    now,
-  });
-
-  const updated = await db
-    .prepare(
-      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
-    )
-    .bind(orderId)
-    .first<OrderRow>();
-  return { order: updated ?? { ...order, status: 'callback_received' }, transitioned: true };
-}
-
-export async function activateOrder(
-  db: D1Database,
-  orderId: string,
-  txHash: string,
-  now = Date.now(),
-): Promise<OrderRow> {
-  const trimmed = (txHash ?? '').trim().toLowerCase();
-  if (trimmed.length === 0) {
-    throw new DomainError(400, 'invalid_tx_hash', 'A transaction hash is required.');
-  }
-  if (!TX_HASH_PATTERN.test(trimmed)) {
-    throw new DomainError(
-      400,
-      'invalid_tx_hash',
-      'A Polygon transaction hash must be 0x followed by 64 hexadecimal characters.',
+  if (order.status !== 'pending' && order.status !== 'callback_received') {
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'invalid_status',
+      409,
+      'Order cannot be activated.',
+      now,
     );
   }
 
-  const order = await db
-    .prepare(
-      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
-    )
-    .bind(orderId)
-    .first<OrderRow>();
-  if (!order) {
-    throw new DomainError(404, 'not_found', 'Order not found.');
+  if (!isValidTxHash(txHash)) {
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'invalid_tx_hash',
+      400,
+      'A valid Polygon transaction hash is required.',
+      now,
+    );
   }
+  if (!isAcceptedCoin(coin)) {
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'unsupported_coin',
+      422,
+      'The payment coin is not supported for automatic activation.',
+      now,
+    );
+  }
+  if (!isSufficientPayment(order.amount_usd_cents, callback.valueCoin)) {
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'amount_mismatch',
+      422,
+      'The confirmed payment amount is below the accepted threshold for the order.',
+      now,
+    );
+  }
+
+  return activateVerifiedPayment(
+    db,
+    order,
+    {
+      source: 'callback',
+      txHash,
+      valueCoin: callback.valueCoin,
+      coin,
+      txidIn: txHash,
+      txidOut: compactCallbackField(callback.txidOut, 100),
+      addressIn: callbackAddress,
+      valueForwardedCoin: compactCallbackField(callback.valueForwardedCoin, 40),
+      addressOut: compactCallbackField(callback.addressOut, 2000),
+    },
+    now,
+  );
+}
+
+export async function applyPayGateStatusPayment(
+  db: D1Database,
+  orderId: string,
+  payment: PayGateStatusPayment,
+  now = Date.now(),
+): Promise<{ order: OrderRow | null; transitioned: boolean }> {
+  const order = await loadOrderById(db, orderId);
+  if (!order) return { order: null, transitioned: false };
+  const txHash = (payment.txidOut ?? '').trim().toLowerCase();
+  const coin = compactCallbackField(payment.coin, 40);
+  const proof: Partial<PaymentProof> = {
+    source: 'payment_status',
+    valueCoin: payment.valueCoin,
+    coin,
+    txidIn: txHash || null,
+    txidOut: txHash || null,
+    addressIn: null,
+    valueForwardedCoin: null,
+    addressOut: null,
+  };
+
   if (order.status === 'paid') {
-    throw new DomainError(409, 'already_paid', 'Order is already paid.');
+    return { order, transitioned: false };
   }
   if (order.status !== 'pending' && order.status !== 'callback_received') {
-    throw new DomainError(409, 'invalid_status', 'Order cannot be activated.');
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'invalid_status',
+      409,
+      'Order cannot be activated.',
+      now,
+    );
+  }
+  if (!isValidTxHash(txHash)) {
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'invalid_tx_hash',
+      400,
+      'A valid Polygon payout transaction hash is required.',
+      now,
+    );
+  }
+  if (!isAcceptedCoin(coin)) {
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'unsupported_coin',
+      422,
+      'The payment coin is not supported for automatic activation.',
+      now,
+    );
+  }
+  if (!isSufficientPayment(order.amount_usd_cents, payment.valueCoin)) {
+    return rejectPayment(
+      db,
+      order,
+      proof,
+      'amount_mismatch',
+      422,
+      'The confirmed payment amount is below the accepted threshold for the order.',
+      now,
+    );
   }
 
-  const user = await db
-    .prepare('SELECT plan FROM users WHERE id = ? AND deleted_at IS NULL')
-    .bind(order.user_id)
-    .first<{ plan: string }>();
-  if (!user) {
-    throw new DomainError(409, 'account_deleted', 'The account for this order is not active.');
-  }
-
-  const expiresAt = now + PLAN_DURATION_MS;
-  const results = await db.batch([
-    db
-      .prepare(
-        "UPDATE orders SET status = 'paid', tx_hash = ?, paid_at = ?, expires_at = ? WHERE id = ? AND status IN ('pending','callback_received')",
-      )
-      .bind(trimmed, now, expiresAt, orderId),
-    db
-      .prepare(
-        `UPDATE users
-            SET plan = ?, plan_expires_at = ?, updated_at = ?
-          WHERE id = ? AND deleted_at IS NULL
-            AND EXISTS (
-              SELECT 1 FROM orders WHERE id = ? AND status = 'paid' AND paid_at = ? AND tx_hash = ?
-            )`,
-      )
-      .bind(order.plan, expiresAt, now, order.user_id, orderId, now, trimmed),
-  ]);
-  if ((results[0]?.meta?.changes ?? 0) === 0) {
-    const current = await db
-      .prepare('SELECT status FROM orders WHERE id = ?')
-      .bind(orderId)
-      .first<{ status: string }>();
-    if (current?.status === 'paid') {
-      throw new DomainError(409, 'already_paid', 'Order is already paid.');
-    }
-    throw new DomainError(409, 'invalid_status', 'Order cannot be activated.');
-  }
-
-  await writeAuditLog(db, {
-    actorType: 'admin',
-    actorUserId: null,
-    action: 'order.activate',
-    targetType: 'order',
-    targetId: orderId,
-    metadata: {
-      user_id: order.user_id,
-      plan: order.plan,
-      amount_usd_cents: order.amount_usd_cents,
-      tx_hash: trimmed,
+  return activateVerifiedPayment(
+    db,
+    order,
+    {
+      source: 'payment_status',
+      txHash,
+      valueCoin: payment.valueCoin,
+      coin,
+      txidIn: null,
+      txidOut: txHash,
+      addressIn: null,
+      valueForwardedCoin: null,
+      addressOut: null,
     },
     now,
-  });
-  await writeAuditLog(db, {
-    actorType: 'admin',
-    actorUserId: null,
-    action: 'plan.change',
-    targetType: 'user',
-    targetId: order.user_id,
-    metadata: {
-      previous_plan: user.plan,
-      plan: order.plan,
-      expires_at: expiresAt,
-      order_id: orderId,
-    },
-    now,
-  });
-
-  const updated = await db
-    .prepare(
-      'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders WHERE id = ?',
-    )
-    .bind(orderId)
-    .first<OrderRow>();
-  if (!updated) throw new Error('Order was not updated');
-  return updated;
+  );
 }
 
 export async function expirePlans(

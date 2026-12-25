@@ -1,0 +1,7 @@
+name = "alertlark-paygate"
+main = "index.ts"
+compatibility_date = "2026-12-23"
+workers_dev = true
+
+[vars]
+PAYGATE_CHECKOUT_DOMAIN = "alertlark-paygate.relvidra.workers.dev"

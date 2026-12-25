@@ -5,6 +5,8 @@ import { createMonitor } from '../src/modules/monitors/service';
 import { sha256Hex } from '../src/modules/auth/tokens';
 import { SESSION_COOKIE } from '../src/modules/auth/session';
 import { expirePlans, purgeExpiredData } from '../src/modules/billing/service';
+import { getPayGateConfig } from '../src/modules/billing/paygate';
+import { reconcilePendingOrders } from '../src/modules/billing/reconcile';
 import type { Fetcher } from '../src/modules/checker/fetch';
 import type { Env } from '../src/modules/shared/env';
 import {
@@ -96,6 +98,8 @@ async function seedUser(plan = 'starter'): Promise<SeededUser> {
 const app = createApp({ paygateFetcher });
 
 beforeEach(async () => {
+  paygateCallCount = 0;
+  paygateCalls.length = 0;
   await env.DB.prepare('DELETE FROM audit_logs').run();
   await env.DB.prepare('DELETE FROM orders').run();
   await env.DB.prepare('DELETE FROM evidence_reports').run();
@@ -151,7 +155,7 @@ describe('BILL-02 and BILL-03 create order', () => {
     );
     expect(response.status).toBe(303);
     const row = await env.DB.prepare(
-      'SELECT id, status, plan, amount_usd_cents, checkout_url, provider_order_id FROM orders WHERE user_id = ?',
+      'SELECT id, status, plan, amount_usd_cents, checkout_url, provider_order_id, ipn_token FROM orders WHERE user_id = ?',
     )
       .bind(user.userId)
       .first<{
@@ -161,11 +165,13 @@ describe('BILL-02 and BILL-03 create order', () => {
         amount_usd_cents: number;
         checkout_url: string;
         provider_order_id: string | null;
+        ipn_token: string | null;
       }>();
     expect(row?.status).toBe('pending');
     expect(row?.plan).toBe('starter');
     expect(row?.amount_usd_cents).toBe(1900);
     expect(row?.provider_order_id).toMatch(/^0x[a-f0-9]{40}$/);
+    expect(row?.ipn_token).toBe('test-ipn-token');
     const checkout = new URL(row!.checkout_url!);
     expect(checkout.origin).toBe('https://checkout.paygate.test');
     expect(checkout.pathname).toBe('/pay.php');
@@ -206,222 +212,319 @@ describe('BILL-02 and BILL-03 create order', () => {
   });
 });
 
-describe('BILL-04 and BILL-05 activation', () => {
-  it('BILL-04 activates an order', async () => {
+describe('BILL-04 and BILL-05 automatic activation', () => {
+  async function createAndCallback(
+    plan: 'starter' | 'pro',
+    txHash: string,
+  ): Promise<{ userId: string; orderId: string }> {
     const user = await seedUser('free');
     await app.request(
       'https://alertlark.test/app/billing',
       {
         method: 'POST',
         headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-        body: 'plan=starter',
-      },
-      makeEnv(),
-    );
-    const order = await env.DB.prepare('SELECT id FROM orders WHERE user_id = ?')
-      .bind(user.userId)
-      .first<{ id: string }>();
-    const response = await app.request(
-      `https://alertlark.test/api/v1/admin/orders/${order!.id}/activate`,
-      {
-        method: 'POST',
-        headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
-        body: JSON.stringify({ tx_hash: VALID_TX_HASH }),
-      },
-      makeEnv(),
-    );
-    expect(response.status).toBe(200);
-    const plan = await env.DB.prepare('SELECT plan, plan_expires_at FROM users WHERE id = ?')
-      .bind(user.userId)
-      .first<{ plan: string; plan_expires_at: number }>();
-    expect(plan?.plan).toBe('starter');
-    expect(plan?.plan_expires_at).toBeGreaterThan(Date.now());
-  });
-
-  it('BILL-05 rejects double activation', async () => {
-    const user = await seedUser('free');
-    await app.request(
-      'https://alertlark.test/app/billing',
-      {
-        method: 'POST',
-        headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-        body: 'plan=starter',
-      },
-      makeEnv(),
-    );
-    const order = await env.DB.prepare('SELECT id FROM orders WHERE user_id = ?')
-      .bind(user.userId)
-      .first<{ id: string }>();
-    await app.request(
-      `https://alertlark.test/api/v1/admin/orders/${order!.id}/activate`,
-      {
-        method: 'POST',
-        headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
-        body: JSON.stringify({ tx_hash: VALID_TX_HASH }),
-      },
-      makeEnv(),
-    );
-    const second = await app.request(
-      `https://alertlark.test/api/v1/admin/orders/${order!.id}/activate`,
-      {
-        method: 'POST',
-        headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
-        body: JSON.stringify({ tx_hash: SECOND_TX_HASH }),
-      },
-      makeEnv(),
-    );
-    expect(second.status).toBe(409);
-  });
-});
-
-describe('BILL-11 and BILL-12 PayGate callback verification', () => {
-  async function createProOrder(
-    user: SeededUser,
-  ): Promise<{ id: string; provider_order_id: string }> {
-    await app.request(
-      'https://alertlark.test/app/billing',
-      {
-        method: 'POST',
-        headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-        body: 'plan=pro',
+        body: `plan=${plan}`,
       },
       makeEnv(),
     );
     const order = await env.DB.prepare('SELECT id, provider_order_id FROM orders WHERE user_id = ?')
       .bind(user.userId)
       .first<{ id: string; provider_order_id: string }>();
+    const query = new URLSearchParams({
+      order_id: order!.id,
+      value_coin: plan === 'pro' ? '49.00' : '19.00',
+      coin: 'polygon_usdc',
+      txid_in: txHash,
+      txid_out: SECOND_TX_HASH,
+      address_in: order!.provider_order_id,
+      value_forwarded_coin: plan === 'pro' ? '48.50' : '18.90',
+      address_out: JSON.stringify({ [TEST_PAYGATE_WALLET]: '0.9850' }),
+    });
+    const url = `https://alertlark.test/billing/paygate/callback?${query.toString()}`;
+    const response = await app.request(
+      url,
+      {
+        headers: {
+          'x-paygate-signature': await signPayGateUrl(url),
+          'x-paygate-key-id': 'v1',
+        },
+      },
+      makeEnv(),
+    );
+    expect(response.status).toBe(200);
+    return { userId: user.userId, orderId: order!.id };
+  }
+
+  it('BILL-04 activates an order automatically from a verified signed callback', async () => {
+    const { userId, orderId } = await createAndCallback('starter', VALID_TX_HASH);
+    const order = await env.DB.prepare(
+      'SELECT status, tx_hash, paid_at, expires_at FROM orders WHERE id = ?',
+    )
+      .bind(orderId)
+      .first<{
+        status: string;
+        tx_hash: string;
+        paid_at: number;
+        expires_at: number;
+      }>();
+    expect(order?.status).toBe('paid');
+    expect(order?.tx_hash).toBe(VALID_TX_HASH);
+    expect(order?.paid_at).toBeGreaterThan(0);
+    expect(order?.expires_at).toBeGreaterThan(order!.paid_at);
+    const plan = await env.DB.prepare('SELECT plan, plan_expires_at FROM users WHERE id = ?')
+      .bind(userId)
+      .first<{ plan: string; plan_expires_at: number }>();
+    expect(plan?.plan).toBe('starter');
+    expect(plan?.plan_expires_at).toBe(order?.expires_at);
+    const audits = await env.DB.prepare(
+      "SELECT action, actor_type FROM audit_logs WHERE target_id IN (?, ?) AND action IN ('order.activate', 'plan.change', 'order.callback_received') ORDER BY action",
+    )
+      .bind(orderId, userId)
+      .all<{ action: string; actor_type: string }>();
+    expect(audits.results.map((row) => row.action)).toEqual([
+      'order.activate',
+      'order.callback_received',
+      'plan.change',
+    ]);
+    expect(audits.results.every((row) => row.actor_type === 'system')).toBe(true);
+  });
+
+  it('BILL-05 duplicate activation is idempotent and never extends twice', async () => {
+    const user = await seedUser('free');
+    await app.request(
+      'https://alertlark.test/app/billing',
+      {
+        method: 'POST',
+        headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'plan=starter',
+      },
+      makeEnv(),
+    );
+    const order = await env.DB.prepare('SELECT id, provider_order_id FROM orders WHERE user_id = ?')
+      .bind(user.userId)
+      .first<{ id: string; provider_order_id: string }>();
+    const query = new URLSearchParams({
+      order_id: order!.id,
+      value_coin: '19.00',
+      coin: 'polygon_usdc',
+      txid_in: VALID_TX_HASH,
+      txid_out: SECOND_TX_HASH,
+      address_in: order!.provider_order_id,
+      value_forwarded_coin: '18.90',
+    });
+    const url = `https://alertlark.test/billing/paygate/callback?${query.toString()}`;
+    const headers = { 'x-paygate-signature': await signPayGateUrl(url), 'x-paygate-key-id': 'v1' };
+    const first = await app.request(url, { headers }, makeEnv());
+    expect(first.status).toBe(200);
+    const afterFirst = await env.DB.prepare('SELECT plan, plan_expires_at FROM users WHERE id = ?')
+      .bind(user.userId)
+      .first<{ plan: string; plan_expires_at: number }>();
+    const duplicate = await app.request(url, { headers }, makeEnv());
+    expect(duplicate.status).toBe(200);
+    const afterSecond = await env.DB.prepare('SELECT plan, plan_expires_at FROM users WHERE id = ?')
+      .bind(user.userId)
+      .first<{ plan: string; plan_expires_at: number }>();
+    expect(afterSecond?.plan).toBe('starter');
+    expect(afterSecond?.plan_expires_at).toBe(afterFirst?.plan_expires_at);
+    const activated = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM audit_logs WHERE target_id = ? AND action = 'order.activate'",
+    )
+      .bind(order!.id)
+      .first<{ total: number }>();
+    expect(activated?.total).toBe(1);
+    const planChanges = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM audit_logs WHERE target_id = ? AND action = 'plan.change'",
+    )
+      .bind(user.userId)
+      .first<{ total: number }>();
+    expect(planChanges?.total).toBe(1);
+  });
+});
+
+describe('BILL-11 to BILL-21 hosted payment verification and subscription lifecycle', () => {
+  const PLAN_MS = 30 * 24 * 60 * 60 * 1000;
+  const THIRD_TX_HASH = `0x${'ef'.repeat(32)}`;
+
+  interface TestOrder {
+    id: string;
+    provider_order_id: string;
+  }
+
+  async function createPlanOrder(
+    user: SeededUser,
+    plan: 'starter' | 'pro',
+    envOverrides: Partial<Env> = {},
+  ): Promise<TestOrder> {
+    const response = await app.request(
+      'https://alertlark.test/app/billing',
+      {
+        method: 'POST',
+        headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        body: `plan=${plan}`,
+      },
+      makeEnv(envOverrides),
+    );
+    expect(response.status).toBe(303);
+    const order = await env.DB.prepare(
+      'SELECT id, provider_order_id FROM orders WHERE user_id = ? ORDER BY rowid DESC LIMIT 1',
+    )
+      .bind(user.userId)
+      .first<TestOrder>();
     expect(order).not.toBeNull();
     return order!;
   }
 
-  function callbackUrl(order: { id: string; provider_order_id: string }): string {
-    const query = new URLSearchParams({
+  function buildCallbackUrl(order: TestOrder, overrides: Record<string, string> = {}): string {
+    const params = new URLSearchParams({
       order_id: order.id,
-      value_coin: '49.00',
-      coin: 'usdc',
+      value_coin: '19.00',
+      coin: 'polygon_usdc',
       txid_in: VALID_TX_HASH,
       txid_out: SECOND_TX_HASH,
       address_in: order.provider_order_id,
-      value_forwarded_coin: '48.50',
+      value_forwarded_coin: '18.80',
+      address_out: JSON.stringify({ [TEST_PAYGATE_WALLET]: '0.9900' }),
+      ...overrides,
     });
-    return `https://alertlark.test/billing/paygate/callback?${query.toString()}`;
+    return `https://alertlark.test/billing/paygate/callback?${params.toString()}`;
   }
 
-  it('BILL-11 marks callback_received only with a valid RSA signature and never activates', async () => {
+  async function sendCallback(
+    url: string,
+    options: { signature?: string; keyId?: string | null; envOverrides?: Partial<Env> } = {},
+  ): Promise<Response> {
+    const headers: Record<string, string> = {};
+    headers['x-paygate-signature'] = options.signature ?? (await signPayGateUrl(url));
+    if (options.keyId !== null) headers['x-paygate-key-id'] = options.keyId ?? 'v1';
+    return app.request(url, { headers }, makeEnv(options.envOverrides));
+  }
+
+  async function readPlan(userId: string): Promise<{ plan: string; plan_expires_at: number }> {
+    const row = await env.DB.prepare('SELECT plan, plan_expires_at FROM users WHERE id = ?')
+      .bind(userId)
+      .first<{ plan: string; plan_expires_at: number }>();
+    expect(row).not.toBeNull();
+    return row!;
+  }
+
+  async function auditMetadata(
+    targetId: string,
+    action: string,
+  ): Promise<Array<Record<string, unknown>>> {
+    const rows = await env.DB.prepare(
+      'SELECT metadata FROM audit_logs WHERE target_id = ? AND action = ? ORDER BY created_at ASC',
+    )
+      .bind(targetId, action)
+      .all<{ metadata: string }>();
+    return rows.results.map((row) => JSON.parse(row.metadata) as Record<string, unknown>);
+  }
+
+  it('BILL-11 activates automatically from a valid signed callback with card settlement tolerance and stored proof fields', async () => {
     const user = await seedUser('free');
-    const order = await createProOrder(user);
-    const url = callbackUrl(order);
-    const signature = await signPayGateUrl(url);
-    const response = await app.request(
-      url,
-      { headers: { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v1' } },
-      makeEnv(),
+    const order = await createPlanOrder(user, 'pro');
+    const addressOut = JSON.stringify({ [TEST_PAYGATE_WALLET]: '0.9900' });
+    const response = await sendCallback(
+      buildCallbackUrl(order, {
+        value_coin: '29.40',
+        value_forwarded_coin: '29.00',
+        address_out: addressOut,
+      }),
     );
     expect(response.status).toBe(200);
-    const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
-      .bind(order.id)
-      .first<{ status: string }>();
-    expect(row?.status).toBe('callback_received');
-    const userRow = await env.DB.prepare('SELECT plan FROM users WHERE id = ?')
-      .bind(user.userId)
-      .first<{ plan: string }>();
-    expect(userRow?.plan).toBe('free');
-    const audit = await env.DB.prepare(
-      "SELECT action FROM audit_logs WHERE target_id = ? AND action = 'order.callback_received'",
+    expect(await response.text()).toBe('ok');
+
+    const row = await env.DB.prepare(
+      'SELECT status, tx_hash, paid_at, expires_at FROM orders WHERE id = ?',
     )
       .bind(order.id)
-      .first<{ action: string }>();
-    expect(audit?.action).toBe('order.callback_received');
+      .first<{ status: string; tx_hash: string; paid_at: number; expires_at: number }>();
+    expect(row?.status).toBe('paid');
+    expect(row?.tx_hash).toBe(VALID_TX_HASH);
+    expect(row!.expires_at - row!.paid_at).toBe(PLAN_MS);
+
+    const plan = await readPlan(user.userId);
+    expect(plan.plan).toBe('pro');
+    expect(plan.plan_expires_at).toBe(row?.expires_at);
+
+    const metadata = await auditMetadata(order.id, 'order.callback_received');
+    expect(metadata).toHaveLength(1);
+    expect(metadata[0]).toMatchObject({
+      source: 'callback',
+      value_coin: '29.40',
+      coin: 'polygon_usdc',
+      txid_in: VALID_TX_HASH,
+      txid_out: SECOND_TX_HASH,
+      address_in: order.provider_order_id,
+      value_forwarded_coin: '29.00',
+      address_out: addressOut,
+      provider_order_id: order.provider_order_id,
+    });
   });
 
-  it('BILL-12 rejects invalid signatures, missing key ids and mismatched addresses', async () => {
+  it('BILL-12 rejects invalid signatures, missing key ids, tampered query bytes and mismatched addresses', async () => {
     const user = await seedUser('free');
-    const order = await createProOrder(user);
-    const url = callbackUrl(order);
+    const order = await createPlanOrder(user, 'pro');
+    const url = buildCallbackUrl(order, { value_coin: '49.00' });
     const signature = await signPayGateUrl(url);
 
-    const badSignature = await app.request(
-      url,
-      { headers: { 'x-paygate-signature': 'AAAA', 'x-paygate-key-id': 'v1' } },
-      makeEnv(),
-    );
+    const badSignature = await sendCallback(url, { signature: 'AAAA' });
     expect(badSignature.status).toBe(403);
 
-    const badKeyId = await app.request(
-      url,
-      { headers: { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v2' } },
-      makeEnv(),
-    );
+    const missingSignature = await sendCallback(url, { signature: '', keyId: 'v1' });
+    expect(missingSignature.status).toBe(403);
+
+    const missingKeyId = await sendCallback(url, { keyId: null });
+    expect(missingKeyId.status).toBe(403);
+
+    const badKeyId = await sendCallback(url, { signature, keyId: 'v2' });
     expect(badKeyId.status).toBe(403);
 
-    const tamperedUrl = `${url}&extra=tampered`;
-    const tampered = await app.request(
-      tamperedUrl,
-      { headers: { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v1' } },
-      makeEnv(),
-    );
+    const tampered = await sendCallback(`${url}&extra=tampered`, { signature });
     expect(tampered.status).toBe(403);
 
-    const mismatchUrl = callbackUrl({
-      id: order.id,
-      provider_order_id: `0x${'99'.repeat(20)}`,
-    });
-    const mismatchSignature = await signPayGateUrl(mismatchUrl);
-    const mismatch = await app.request(
-      mismatchUrl,
-      { headers: { 'x-paygate-signature': mismatchSignature, 'x-paygate-key-id': 'v1' } },
-      makeEnv(),
+    const mismatchUrl = buildCallbackUrl(
+      { id: order.id, provider_order_id: `0x${'99'.repeat(20)}` },
+      { value_coin: '49.00' },
     );
+    const mismatch = await sendCallback(mismatchUrl);
     expect(mismatch.status).toBe(400);
 
     const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
       .bind(order.id)
       .first<{ status: string }>();
     expect(row?.status).toBe('pending');
-    const userRow = await env.DB.prepare('SELECT plan FROM users WHERE id = ?')
-      .bind(user.userId)
-      .first<{ plan: string }>();
-    expect(userRow?.plan).toBe('free');
+    const plan = await readPlan(user.userId);
+    expect(plan.plan).toBe('free');
   });
 
-  it('BILL-13 rejects invalid transaction hashes during activation', async () => {
+  it('BILL-13 rejects invalid tx hashes, unsupported coins and insufficient amounts; manual activation endpoints are gone', async () => {
     const user = await seedUser('free');
-    const order = await createProOrder(user);
-    const response = await app.request(
-      `https://alertlark.test/api/v1/admin/orders/${order.id}/activate`,
+    const order = await createPlanOrder(user, 'pro');
+
+    const invalidTx = await sendCallback(buildCallbackUrl(order, { txid_in: '0xabc' }));
+    expect(invalidTx.status).toBe(400);
+
+    const unsupportedCoin = await sendCallback(buildCallbackUrl(order, { coin: 'ethereum_usdc' }));
+    expect(unsupportedCoin.status).toBe(422);
+
+    const underpaid = await sendCallback(buildCallbackUrl(order, { value_coin: '29.39' }));
+    expect(underpaid.status).toBe(422);
+
+    const missingAmount = await sendCallback(buildCallbackUrl(order, { value_coin: '' }));
+    expect(missingAmount.status).toBe(422);
+
+    const legacyWeb = await app.request(
+      `https://alertlark.test/admin/orders/${order.id}/activate`,
       {
         method: 'POST',
-        headers: { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
-        body: JSON.stringify({ tx_hash: '0xabc' }),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `tx_hash=${VALID_TX_HASH}`,
       },
       makeEnv(),
     );
-    expect(response.status).toBe(400);
-    const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
-      .bind(order.id)
-      .first<{ status: string }>();
-    expect(row?.status).toBe('pending');
-  });
+    expect(legacyWeb.status).toBe(404);
 
-  it('BILL-14 handles duplicate and post-payment callbacks idempotently', async () => {
-    const user = await seedUser('free');
-    const order = await createProOrder(user);
-    const url = callbackUrl(order);
-    const signature = await signPayGateUrl(url);
-    const headers = { 'x-paygate-signature': signature, 'x-paygate-key-id': 'v1' };
-
-    const first = await app.request(url, { headers }, makeEnv());
-    expect(first.status).toBe(200);
-    const duplicate = await app.request(url, { headers }, makeEnv());
-    expect(duplicate.status).toBe(200);
-    const callbackAuditCount = await env.DB.prepare(
-      "SELECT COUNT(*) AS total FROM audit_logs WHERE target_id = ? AND action = 'order.callback_received'",
-    )
-      .bind(order.id)
-      .first<{ total: number }>();
-    expect(callbackAuditCount?.total).toBe(1);
-
-    const activate = await app.request(
+    const legacyApi = await app.request(
       `https://alertlark.test/api/v1/admin/orders/${order.id}/activate`,
       {
         method: 'POST',
@@ -430,61 +533,243 @@ describe('BILL-11 and BILL-12 PayGate callback verification', () => {
       },
       makeEnv(),
     );
-    expect(activate.status).toBe(200);
-    const postPaid = await app.request(url, { headers }, makeEnv());
-    expect(postPaid.status).toBe(200);
-    const row = await env.DB.prepare('SELECT status, tx_hash FROM orders WHERE id = ?')
+    expect(legacyApi.status).toBe(404);
+
+    const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
       .bind(order.id)
-      .first<{ status: string; tx_hash: string }>();
-    expect(row?.status).toBe('paid');
-    expect(row?.tx_hash).toBe(VALID_TX_HASH);
-    const userRow = await env.DB.prepare('SELECT plan FROM users WHERE id = ?')
-      .bind(user.userId)
-      .first<{ plan: string }>();
-    expect(userRow?.plan).toBe('pro');
-    const secondCount = await env.DB.prepare(
-      "SELECT COUNT(*) AS total FROM audit_logs WHERE target_id = ? AND action = 'order.callback_received'",
+      .first<{ status: string }>();
+    expect(row?.status).toBe('pending');
+    const plan = await readPlan(user.userId);
+    expect(plan.plan).toBe('free');
+    const rejected = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM audit_logs WHERE target_id = ? AND action = 'order.callback_rejected'",
     )
       .bind(order.id)
       .first<{ total: number }>();
-    expect(secondCount?.total).toBe(1);
+    expect(rejected?.total).toBe(4);
+  });
+
+  it('BILL-14 handles duplicate callbacks idempotently and rejects a tx hash reused on another order', async () => {
+    const userA = await seedUser('free');
+    const orderA = await createPlanOrder(userA, 'starter');
+    const urlA = buildCallbackUrl(orderA);
+    expect((await sendCallback(urlA)).status).toBe(200);
+    expect((await sendCallback(urlA)).status).toBe(200);
+    const postPaid = await sendCallback(buildCallbackUrl(orderA, { txid_in: THIRD_TX_HASH }));
+    expect(postPaid.status).toBe(200);
+
+    const rowA = await env.DB.prepare('SELECT status, tx_hash FROM orders WHERE id = ?')
+      .bind(orderA.id)
+      .first<{ status: string; tx_hash: string }>();
+    expect(rowA?.status).toBe('paid');
+    expect(rowA?.tx_hash).toBe(VALID_TX_HASH);
+    expect(await auditMetadata(orderA.id, 'order.activate')).toHaveLength(1);
+    expect(await auditMetadata(userA.userId, 'plan.change')).toHaveLength(1);
+    expect(await auditMetadata(orderA.id, 'order.callback_received')).toHaveLength(1);
+
+    const userB = await seedUser('free');
+    const orderB = await createPlanOrder(userB, 'starter');
+    const reused = await sendCallback(buildCallbackUrl(orderB));
+    expect(reused.status).toBe(409);
+    const rowB = await env.DB.prepare('SELECT status, tx_hash FROM orders WHERE id = ?')
+      .bind(orderB.id)
+      .first<{ status: string; tx_hash: string | null }>();
+    expect(rowB?.status).toBe('pending');
+    expect(rowB?.tx_hash).toBeNull();
+    expect((await readPlan(userB.userId)).plan).toBe('free');
+    const rejected = await auditMetadata(orderB.id, 'order.callback_rejected');
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]).toMatchObject({ reason: 'duplicate_tx', txid_in: VALID_TX_HASH });
   });
 
   it('BILL-15 rejects unknown orders and missing order ids after signature verification', async () => {
     const user = await seedUser('free');
-    const order = await createProOrder(user);
+    const order = await createPlanOrder(user, 'pro');
 
-    const unknownUrl = callbackUrl(order).replace(order.id, 'ord_unknown');
-    const unknown = await app.request(
-      unknownUrl,
-      {
-        headers: {
-          'x-paygate-signature': await signPayGateUrl(unknownUrl),
-          'x-paygate-key-id': 'v1',
-        },
-      },
-      makeEnv(),
-    );
+    const unknownUrl = buildCallbackUrl({ ...order, id: 'ord_unknown' }, { value_coin: '49.00' });
+    const unknown = await sendCallback(unknownUrl);
     expect(unknown.status).toBe(404);
 
     const missingIdUrl =
-      'https://alertlark.test/billing/paygate/callback?value_coin=49.00&coin=usdc';
-    const missing = await app.request(
-      missingIdUrl,
-      {
-        headers: {
-          'x-paygate-signature': await signPayGateUrl(missingIdUrl),
-          'x-paygate-key-id': 'v1',
-        },
-      },
-      makeEnv(),
-    );
+      'https://alertlark.test/billing/paygate/callback?value_coin=49.00&coin=polygon_usdc';
+    const missing = await sendCallback(missingIdUrl);
     expect(missing.status).toBe(400);
 
     const row = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
       .bind(order.id)
       .first<{ status: string }>();
     expect(row?.status).toBe('pending');
+  });
+
+  it('BILL-16 renews an active period by extending from the current expiry by 30 days', async () => {
+    const user = await seedUser('free');
+    const firstOrder = await createPlanOrder(user, 'starter');
+    expect((await sendCallback(buildCallbackUrl(firstOrder))).status).toBe(200);
+    const firstPlan = await readPlan(user.userId);
+
+    const secondOrder = await createPlanOrder(user, 'starter');
+    expect(
+      (await sendCallback(buildCallbackUrl(secondOrder, { txid_in: SECOND_TX_HASH }))).status,
+    ).toBe(200);
+    const secondPlan = await readPlan(user.userId);
+
+    expect(secondPlan.plan).toBe('starter');
+    expect(secondPlan.plan_expires_at - firstPlan.plan_expires_at).toBe(PLAN_MS);
+    const changes = await auditMetadata(user.userId, 'plan.change');
+    expect(changes.map((entry) => entry.extension_kind)).toEqual(['new', 'renewal']);
+  });
+
+  it('BILL-17 upgrades an active Starter period to Pro and adds 30 days from the current expiry', async () => {
+    const now = Date.now();
+    const existingExpiry = now + 5 * 24 * 60 * 60 * 1000;
+    const user = await seedUser('starter');
+    await env.DB.prepare('UPDATE users SET plan_expires_at = ? WHERE id = ?')
+      .bind(existingExpiry, user.userId)
+      .run();
+    const order = await createPlanOrder(user, 'pro');
+    expect((await sendCallback(buildCallbackUrl(order, { value_coin: '49.00' }))).status).toBe(200);
+
+    const plan = await readPlan(user.userId);
+    expect(plan.plan).toBe('pro');
+    expect(plan.plan_expires_at).toBe(existingExpiry + PLAN_MS);
+    const changes = await auditMetadata(user.userId, 'plan.change');
+    expect(changes[0]).toMatchObject({
+      previous_plan: 'starter',
+      previous_expires_at: existingExpiry,
+      plan: 'pro',
+      purchased_plan: 'pro',
+      extension_kind: 'upgrade',
+    });
+  });
+
+  it('BILL-18 keeps Pro active when Starter is purchased during an active Pro period', async () => {
+    const now = Date.now();
+    const existingExpiry = now + 10 * 24 * 60 * 60 * 1000;
+    const user = await seedUser('pro');
+    await env.DB.prepare('UPDATE users SET plan_expires_at = ? WHERE id = ?')
+      .bind(existingExpiry, user.userId)
+      .run();
+    const order = await createPlanOrder(user, 'starter');
+    expect((await sendCallback(buildCallbackUrl(order))).status).toBe(200);
+
+    const plan = await readPlan(user.userId);
+    expect(plan.plan).toBe('pro');
+    expect(plan.plan_expires_at).toBe(existingExpiry + PLAN_MS);
+    const changes = await auditMetadata(user.userId, 'plan.change');
+    expect(changes[0]).toMatchObject({
+      plan: 'pro',
+      purchased_plan: 'starter',
+      extension_kind: 'downgrade_kept_higher',
+    });
+  });
+
+  it('BILL-19 starts a new 30-day period from payment time when the previous paid period already expired', async () => {
+    const now = Date.now();
+    const oldExpiry = now - 5 * 24 * 60 * 60 * 1000;
+    const user = await seedUser('starter');
+    await env.DB.prepare('UPDATE users SET plan_expires_at = ? WHERE id = ?')
+      .bind(oldExpiry, user.userId)
+      .run();
+    const order = await createPlanOrder(user, 'starter');
+    expect((await sendCallback(buildCallbackUrl(order))).status).toBe(200);
+
+    const row = await env.DB.prepare('SELECT paid_at, expires_at FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ paid_at: number; expires_at: number }>();
+    expect(row!.expires_at - oldExpiry).toBeGreaterThan(PLAN_MS);
+    expect(row!.expires_at - row!.paid_at).toBe(PLAN_MS);
+    const plan = await readPlan(user.userId);
+    expect(plan.plan).toBe('starter');
+    expect(plan.plan_expires_at).toBe(row!.expires_at);
+    const changes = await auditMetadata(user.userId, 'plan.change');
+    expect(changes[0]).toMatchObject({
+      previous_expires_at: oldExpiry,
+      extension_kind: 'new',
+    });
+  });
+
+  it('BILL-20 activates once under concurrent duplicate callbacks', async () => {
+    const user = await seedUser('free');
+    const order = await createPlanOrder(user, 'starter');
+    const url = buildCallbackUrl(order);
+    const signature = await signPayGateUrl(url);
+    const responses = await Promise.all([
+      sendCallback(url, { signature }),
+      sendCallback(url, { signature }),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    const row = await env.DB.prepare('SELECT status, paid_at, expires_at FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ status: string; paid_at: number; expires_at: number }>();
+    expect(row?.status).toBe('paid');
+    expect(row!.expires_at - row!.paid_at).toBe(PLAN_MS);
+    expect(await auditMetadata(order.id, 'order.activate')).toHaveLength(1);
+    expect(await auditMetadata(user.userId, 'plan.change')).toHaveLength(1);
+  });
+
+  it('BILL-21 reconciles a delayed payment through the throttled status fallback', async () => {
+    const user = await seedUser('free');
+    const order = await createPlanOrder(user, 'starter');
+    const config = getPayGateConfig(makeEnv());
+    expect(config).not.toBeNull();
+    const requested: string[] = [];
+    let paid = false;
+    const statusFetcher: Fetcher = async (url) => {
+      requested.push(String(url));
+      return new Response(
+        JSON.stringify({
+          status: paid ? 'paid' : 'unpaid',
+          value_coin: '18.80',
+          coin: 'polygon_usdc',
+          txid_out: paid ? THIRD_TX_HASH : null,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const tooEarly = await reconcilePendingOrders(env.DB, config!, Date.now(), statusFetcher);
+    expect(tooEarly).toEqual({ checked: 0, activated: 0 });
+    expect(requested).toHaveLength(0);
+
+    const reconcileAt = Date.now() + 3 * 60 * 1000;
+    const unpaid = await reconcilePendingOrders(env.DB, config!, reconcileAt, statusFetcher);
+    expect(unpaid).toEqual({ checked: 1, activated: 0 });
+    expect(requested).toHaveLength(1);
+    const statusUrl = new URL(requested[0]!);
+    expect(`${statusUrl.origin}${statusUrl.pathname}`).toBe(
+      'https://api.paygate.test/control/payment-status.php',
+    );
+    expect(statusUrl.searchParams.get('ipn_token')).toBe('test-ipn-token');
+
+    paid = true;
+    const reconcileLater = await reconcilePendingOrders(
+      env.DB,
+      config!,
+      reconcileAt + 11 * 60 * 1000,
+      statusFetcher,
+    );
+    expect(reconcileLater).toEqual({ checked: 1, activated: 1 });
+    const row = await env.DB.prepare(
+      'SELECT status, tx_hash, paid_at, expires_at FROM orders WHERE id = ?',
+    )
+      .bind(order.id)
+      .first<{ status: string; tx_hash: string; paid_at: number; expires_at: number }>();
+    expect(row?.status).toBe('paid');
+    expect(row?.tx_hash).toBe(THIRD_TX_HASH);
+    const plan = await readPlan(user.userId);
+    expect(plan.plan).toBe('starter');
+    expect(plan.plan_expires_at).toBe(row?.expires_at);
+    const verified = await auditMetadata(order.id, 'order.status_verified');
+    expect(verified).toHaveLength(1);
+    expect(verified[0]).toMatchObject({ source: 'payment_status', txid_out: THIRD_TX_HASH });
+
+    const afterPaid = await reconcilePendingOrders(
+      env.DB,
+      config!,
+      reconcileAt + 30 * 60 * 1000,
+      statusFetcher,
+    );
+    expect(afterPaid).toEqual({ checked: 0, activated: 0 });
   });
 });
 

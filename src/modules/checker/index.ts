@@ -11,7 +11,9 @@ import {
   deliverEventWebhook,
   writeAuditLog,
 } from '../notifier/webhooks';
-import { expirePlans, purgeExpiredData } from '../billing/service';
+import { expirePlans, purgeExpiredData, paymentsEnabled } from '../billing/service';
+import { getPayGateConfig, type PayGateConfig } from '../billing/paygate';
+import { reconcilePendingOrders } from '../billing/reconcile';
 
 interface CandidateRow {
   id: string;
@@ -721,6 +723,7 @@ export async function runScheduledTick(
   fetcher: Fetcher = fetch,
   appUrl: string = DEFAULT_APP_URL,
   verificationEnabled = true,
+  paygateConfig: PayGateConfig | null = null,
 ): Promise<void> {
   const candidates = await db
     .prepare(
@@ -770,6 +773,15 @@ export async function runScheduledTick(
   }
 
   await expirePlans(db, now);
+  if (paygateConfig) {
+    try {
+      await reconcilePendingOrders(db, paygateConfig, now, fetcher);
+    } catch (error) {
+      log('error', 'billing.reconcile_failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+  }
   if (now % 86400000 < 60000) {
     await purgeExpiredData(db, now);
   }
@@ -983,12 +995,14 @@ export async function runScheduled(
   env: Env,
   _ctx: ExecutionContext,
 ): Promise<void> {
+  const paygateConfig = paymentsEnabled(env.PAYMENTS_ENABLED) ? getPayGateConfig(env) : null;
   await runScheduledTick(
     env.DB,
     Date.now(),
     fetch,
     env.APP_URL ?? DEFAULT_APP_URL,
     flagEnabled(env.VERIFICATION_ENABLED, true),
+    paygateConfig,
   );
 }
 

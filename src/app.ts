@@ -74,13 +74,12 @@ import {
   handleSettingsPage,
 } from './modules/web/settings';
 import {
-  handleAdminActivateOrder,
   handleAdminLogin,
   handleAdminLoginPage,
   handleAdminLogout,
   handleAdminPage,
 } from './modules/web/admin';
-import { handleActivateOrderApi, handleListOrdersApi } from './modules/api/billing';
+import { handleListOrdersApi } from './modules/api/billing';
 
 export interface AppDependencies {
   github?: GitHubClient;
@@ -156,7 +155,6 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/admin/login', handleAdminLoginPage);
   app.post('/admin/login', handleAdminLogin);
   app.post('/admin/logout', handleAdminLogout);
-  app.post('/admin/orders/:id/activate', handleAdminActivateOrder);
 
   app.post('/waitlist', handleWaitlist);
 
@@ -198,7 +196,6 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/api/v1/reports', requireApiKey, handleCreateReportApi);
   app.post('/api/v1/reports/:id/revoke', requireApiKey, handleRevokeReportApi);
   app.post('/api/v1/reports/:id/regenerate', requireApiKey, handleRegenerateReportApi);
-  app.post('/api/v1/admin/orders/:id/activate', handleActivateOrderApi);
 
   app.get('/health', async (c) => {
     try {

@@ -11,6 +11,7 @@ export interface PayGateConfig {
   checkoutDomain: string;
   walletAddress: string;
   publicKeyPem: string;
+  publicKeyId: string;
 }
 
 export interface PayGateCheckoutRequest {
@@ -23,6 +24,14 @@ export interface PayGateCheckoutRequest {
 export interface PayGateCheckout {
   checkoutUrl: string;
   providerOrderId: string | null;
+  ipnToken: string | null;
+}
+
+export interface PayGatePaymentStatus {
+  paid: boolean;
+  valueCoin: string | null;
+  coin: string | null;
+  txidOut: string | null;
 }
 
 function normalizeBaseUrl(value: string, label: string): string {
@@ -58,20 +67,24 @@ export function getPayGateConfig(
     | 'PAYGATE_WALLET_ADDRESS'
     | 'PAYGATE_WALLET'
     | 'PAYGATE_PUBLIC_KEY'
+    | 'PAYGATE_PUBLIC_KEY_ID'
   >,
 ): PayGateConfig | null {
   const apiEndpointRaw = env.PAYGATE_API_ENDPOINT ?? env.PAYGATE_API_BASE ?? '';
   const checkoutDomainRaw = env.PAYGATE_CHECKOUT_DOMAIN ?? '';
   const walletAddress = (env.PAYGATE_WALLET_ADDRESS ?? env.PAYGATE_WALLET ?? '').trim();
   const publicKeyPem = parsePayGatePublicKey(env.PAYGATE_PUBLIC_KEY);
+  const publicKeyId = (env.PAYGATE_PUBLIC_KEY_ID ?? 'v1').trim();
   if (!apiEndpointRaw || !checkoutDomainRaw || !walletAddress || !publicKeyPem) return null;
   if (!EVM_ADDRESS_PATTERN.test(walletAddress)) return null;
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(publicKeyId)) return null;
   try {
     return {
       apiEndpoint: normalizeBaseUrl(apiEndpointRaw, 'PayGate API endpoint'),
       checkoutDomain: normalizeBaseUrl(checkoutDomainRaw, 'PayGate checkout domain'),
       walletAddress,
       publicKeyPem,
+      publicKeyId,
     };
   } catch {
     return null;
@@ -105,8 +118,9 @@ export async function verifyPayGateSignature(
   signedUrl: string,
   signatureBase64: string,
   keyId: string | undefined,
+  expectedKeyId = 'v1',
 ): Promise<boolean> {
-  if (!keyId || keyId.trim() !== 'v1') return false;
+  if (!keyId || keyId.trim() !== expectedKeyId) return false;
   if (!signatureBase64 || signatureBase64.length > 4096) return false;
   const der = pemToDer(publicKeyPem);
   const signature = decodeBase64(signatureBase64);
@@ -209,7 +223,22 @@ export async function createPayGateCheckout(
   }
   const polygonAddressIn =
     typeof data.polygon_address_in === 'string' ? data.polygon_address_in.trim() : '';
-  const providerOrderId = EVM_ADDRESS_PATTERN.test(polygonAddressIn) ? polygonAddressIn : null;
+  if (!EVM_ADDRESS_PATTERN.test(polygonAddressIn)) {
+    throw new DomainError(
+      502,
+      'paygate_error',
+      'The payment provider returned an invalid receiving address.',
+    );
+  }
+  const providerOrderId = polygonAddressIn;
+
+  const ipnTokenRaw = typeof data.ipn_token === 'string' ? data.ipn_token.trim() : '';
+  const ipnToken =
+    ipnTokenRaw.length > 0 &&
+    ipnTokenRaw.length <= 2048 &&
+    /^[A-Za-z0-9%._~+/=-]+$/.test(ipnTokenRaw)
+      ? ipnTokenRaw
+      : null;
 
   const checkoutHost = new URL(config.checkoutDomain).host;
   const amount = (request.amountCents / 100).toFixed(2);
@@ -220,5 +249,47 @@ export async function createPayGateCheckout(
     `&currency=USD` +
     `&domain=${encodeURIComponent(checkoutHost)}`;
 
-  return { checkoutUrl, providerOrderId };
+  return { checkoutUrl, providerOrderId, ipnToken };
+}
+
+export async function checkPayGatePaymentStatus(
+  config: PayGateConfig,
+  ipnToken: string,
+  fetcher: Fetcher = fetch,
+): Promise<PayGatePaymentStatus | null> {
+  const token = (ipnToken ?? '').trim();
+  if (token.length === 0 || token.length > 2048) return null;
+  const statusUrl = new URL(`${config.apiEndpoint}/control/payment-status.php`);
+  statusUrl.searchParams.set('ipn_token', token);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PAYGATE_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetcher(statusUrl.toString(), {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) return null;
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return null;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const data = payload as Record<string, unknown>;
+  const status = typeof data.status === 'string' ? data.status.trim().toLowerCase() : '';
+  return {
+    paid: status === 'paid',
+    valueCoin: typeof data.value_coin === 'string' ? data.value_coin.trim() : null,
+    coin: typeof data.coin === 'string' ? data.coin.trim() : null,
+    txidOut: typeof data.txid_out === 'string' ? data.txid_out.trim() : null,
+  };
 }

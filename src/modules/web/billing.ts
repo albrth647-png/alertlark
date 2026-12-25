@@ -6,17 +6,20 @@ import { escapeHtml } from '../shared/html';
 import { getRequestUser } from '../auth/session';
 import { renderAuthPage } from '../auth/routes';
 import {
+  applyPayGateCallback,
   createOrder,
+  getSubscriptionStatus,
   listOrders,
-  markOrderCallbackReceived,
   newOrderId,
   paymentsEnabled,
 } from '../billing/service';
-import { createPayGateCheckout, getPayGateConfig } from '../billing/paygate';
-import { getUserPlan } from '../auth/api-keys';
+import {
+  createPayGateCheckout,
+  getPayGateConfig,
+  verifyPayGateSignature,
+} from '../billing/paygate';
 import { getPlanLimits, type PlanId } from '../shared/plans';
 import { planLimitsForPlan } from '../monitors/service';
-import { parsePayGatePublicKey, verifyPayGateSignature } from '../billing/paygate';
 
 const MAX_FORM_BYTES = 16 * 1024;
 const DEFAULT_APP_URL = 'https://alertlark.relvidra.workers.dev';
@@ -35,11 +38,13 @@ function errorPage(
 }
 
 function appOrigin(c: Context<AppEnv>): string {
+  // Always use the configured public origin: PayGate signs the exact callback URL
+  // registered at wallet creation, so rebuilding it from request headers is unsafe.
   const configured = c.env.APP_URL ?? DEFAULT_APP_URL;
   try {
     return new URL(configured).origin;
   } catch {
-    return new URL(c.req.url).origin;
+    return new URL(DEFAULT_APP_URL).origin;
   }
 }
 
@@ -61,10 +66,19 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
   if (!user) return c.redirect('/', 302);
   const enabled = paymentsEnabled(c.env.PAYMENTS_ENABLED);
   const orders = await listOrders(c.env.DB, user.id);
-  const plan = await getUserPlan(c.env.DB, user.id);
+  const subscription = await getSubscriptionStatus(c.env.DB, user.id);
+  const plan = subscription.plan;
   const limits = planLimitsForPlan(plan);
   const notice = c.req.query('notice');
   c.header('Cache-Control', 'no-store');
+
+  const expiryDate =
+    subscription.planExpiresAt && plan !== 'free'
+      ? new Date(subscription.planExpiresAt).toISOString().slice(0, 10)
+      : null;
+  const subscriptionLine = expiryDate
+    ? `Active until ${expiryDate}. Renewing before or after expiry adds 30 days automatically as soon as payment is confirmed.`
+    : 'No paid period is active.';
 
   const orderRows = orders
     .map((order) => {
@@ -97,9 +111,10 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
       <p class="eyebrow">Dashboard</p>
       <h1>Billing</h1>
       <p class="section-lead">Current plan: ${escapeHtml(limits.name)} (${escapeHtml(plan)}).</p>
+      <p class="report-meta">${escapeHtml(subscriptionLine)}</p>
       ${
         notice === 'order-created'
-          ? '<p class="sample-banner" role="status">Order created. Open the PayGate checkout link below to pay by card. Your plan is activated after payment is verified on-chain.</p>'
+          ? '<p class="sample-banner" role="status">Order created. Open the PayGate checkout link below to pay by card. Your plan activates automatically as soon as PayGate confirms the payment; no manual review is needed.</p>'
           : ''
       }
       ${
@@ -111,7 +126,7 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
         enabled
           ? `<section class="report-window" aria-labelledby="create-order-title">
               <h2 id="create-order-title">Create order</h2>
-              <p class="report-meta">Checkout is hosted by PayGate.to. AlertLark never receives or stores card details. Plans are activated manually after on-chain verification and last 30 days.</p>
+              <p class="report-meta">Checkout is hosted by PayGate.to. AlertLark never receives or stores card details. A confirmed payment activates or extends your plan automatically for 30 days. PayGate does not store your card for recurring charges, so each renewal is a new payment.</p>
               <form method="post" action="/app/billing" class="stack-form">
                 <label class="field"><span>Plan</span>
                   <select name="plan">
@@ -190,6 +205,7 @@ export async function handleCreateOrder(
     await createOrder(c.env.DB, user.id, plan, checkout.checkoutUrl, now, {
       id: orderId,
       providerOrderId: checkout.providerOrderId,
+      ipnToken: checkout.ipnToken,
     });
     return c.redirect('/app/billing?notice=order-created', 303);
   } catch (error) {
@@ -220,10 +236,11 @@ export async function handlePayGateCallback(c: Context<AppEnv>): Promise<Respons
   const keyId = c.req.header('x-paygate-key-id');
   const signedUrl = `${appOrigin(c)}/billing/paygate/callback${rawQuery ? `?${rawQuery}` : ''}`;
   const valid = await verifyPayGateSignature(
-    parsePayGatePublicKey(config.publicKeyPem),
+    config.publicKeyPem,
     signedUrl,
     signature,
     keyId,
+    config.publicKeyId,
   );
   if (!valid) {
     return c.text('Forbidden', 403);
@@ -235,7 +252,7 @@ export async function handlePayGateCallback(c: Context<AppEnv>): Promise<Respons
   }
 
   try {
-    const result = await markOrderCallbackReceived(
+    const result = await applyPayGateCallback(
       c.env.DB,
       orderId,
       {
@@ -244,6 +261,8 @@ export async function handlePayGateCallback(c: Context<AppEnv>): Promise<Respons
         txidIn: c.req.query('txid_in') ?? null,
         txidOut: c.req.query('txid_out') ?? null,
         addressIn: c.req.query('address_in') ?? null,
+        valueForwardedCoin: c.req.query('value_forwarded_coin') ?? null,
+        addressOut: c.req.query('address_out') ?? null,
       },
       Date.now(),
     );
@@ -253,7 +272,15 @@ export async function handlePayGateCallback(c: Context<AppEnv>): Promise<Respons
     return c.text('ok', 200);
   } catch (error) {
     if (error instanceof DomainError) {
-      return c.text(error.message, error.status === 400 ? 400 : 500);
+      const status =
+        error.status === 400 ||
+        error.status === 403 ||
+        error.status === 404 ||
+        error.status === 409 ||
+        error.status === 422
+          ? error.status
+          : 500;
+      return c.text(error.message, status);
     }
     throw error;
   }

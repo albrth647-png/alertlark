@@ -1,9 +1,8 @@
 import type { Context } from 'hono';
 import type { AppEnv } from '../shared/env';
-import { DomainError } from '../shared/errors';
 import { escapeHtml } from '../shared/html';
 import { writeAuditLog } from '../shared/audit';
-import { activateOrder, type OrderRow } from '../billing/service';
+import type { OrderRow } from '../billing/service';
 import {
   adminClientKey,
   adminSessionValue,
@@ -23,6 +22,7 @@ interface CallbackInfo {
   coin?: string | null;
   txid_in?: string | null;
   txid_out?: string | null;
+  value_forwarded_coin?: string | null;
   address_in?: string | null;
 }
 
@@ -93,7 +93,7 @@ async function loadOrdersWithCallbacks(
     'SELECT id, user_id, plan, amount_usd_cents, provider, provider_order_id, checkout_url, status, tx_hash, created_at, paid_at, expires_at FROM orders ORDER BY created_at DESC LIMIT 100',
   ).all<OrderRow>();
   const logs = await c.env.DB.prepare(
-    "SELECT target_id, metadata FROM audit_logs WHERE action = 'order.callback_received' ORDER BY created_at DESC LIMIT 200",
+    "SELECT target_id, metadata FROM audit_logs WHERE action IN ('order.callback_received', 'order.status_verified') ORDER BY created_at DESC LIMIT 200",
   ).all<{ target_id: string; metadata: string }>();
   const callbacks = new Map<string, CallbackInfo>();
   for (const row of logs.results) {
@@ -311,30 +311,22 @@ function renderDiagnostics(diagnostics: AdminDiagnostics): string {
     </section>`;
 }
 
-async function renderAdminDashboard(
-  c: Context<AppEnv>,
-  options: { notice?: string; error?: string } = {},
-): Promise<string> {
+async function renderAdminDashboard(c: Context<AppEnv>): Promise<string> {
   const [rows, diagnostics] = await Promise.all([loadOrdersWithCallbacks(c), loadDiagnostics(c)]);
   const bodyRows = rows
     .map(({ order, callback }) => {
-      const activate =
-        order.status === 'pending' || order.status === 'callback_received'
-          ? `<form method="post" action="/admin/orders/${encodeURIComponent(order.id)}/activate" class="inline-form">
-              <label class="sr-only" for="tx-${escapeHtml(order.id)}">Verified Polygon transaction hash for ${escapeHtml(order.id)}</label>
-              <input id="tx-${escapeHtml(order.id)}" name="tx_hash" required pattern="0x[a-fA-F0-9]{64}" placeholder="0x… 64 hex" />
-              <button class="btn btn-primary btn-sm" type="submit">Activate plan</button>
-            </form>`
-          : order.tx_hash
-            ? safePolygonscanTx(order.tx_hash)
-            : '—';
       const checkout =
         order.status === 'pending' && order.checkout_url
           ? `<a href="${escapeHtml(order.checkout_url)}" rel="noopener noreferrer" target="_blank">Open</a>`
           : '—';
       const callbackCell = callback
-        ? `reported ${escapeHtml(callback.value_coin ?? '—')} ${escapeHtml(callback.coin ?? '')}<br>${safePolygonscanTx(callback.txid_in ?? null)}`
+        ? `reported ${escapeHtml(callback.value_coin ?? '—')} ${escapeHtml(callback.coin ?? '')}${
+            callback.value_forwarded_coin
+              ? `<br><span class="report-meta">forwarded ${escapeHtml(callback.value_forwarded_coin)}</span>`
+              : ''
+          }<br>${safePolygonscanTx(callback.txid_in ?? null)}`
         : '—';
+      const transaction = order.tx_hash ? safePolygonscanTx(order.tx_hash) : '—';
       return `<tr>
         <td><code>${escapeHtml(order.id)}</code><br><span class="report-meta">${escapeHtml(order.user_id)}</span></td>
         <td>${escapeHtml(order.plan)}<br><span class="report-meta">$${(order.amount_usd_cents / 100).toFixed(2)}</span></td>
@@ -343,7 +335,7 @@ async function renderAdminDashboard(
         <td>${checkout}</td>
         <td>${callbackCell}</td>
         <td>${new Date(order.created_at).toISOString().slice(0, 16).replace('T', ' ')} UTC</td>
-        <td>${activate}</td>
+        <td>${transaction}</td>
       </tr>`;
     })
     .join('');
@@ -351,19 +343,17 @@ async function renderAdminDashboard(
   const content = `<div class="section-head">
       <div>
         <p class="eyebrow">Admin</p>
-        <h1>Orders</h1>
-        <p class="report-meta">Verify the payment on-chain (amount and wallet) before activating. Callbacks alone never activate a plan.</p>
+        <h1>Orders and diagnostics</h1>
+        <p class="report-meta">Payments activate automatically after PayGate's signed payment confirmation is verified. This page is read-only diagnostics and does not require manual activation steps.</p>
       </div>
       <form method="post" action="/admin/logout" class="inline-form"><button class="btn btn-secondary btn-sm" type="submit">Sign out</button></form>
     </div>
-    ${options.notice ? `<p class="sample-banner" role="status">${escapeHtml(options.notice)}</p>` : ''}
-    ${options.error ? `<p class="sample-banner" role="alert">${escapeHtml(options.error)}</p>` : ''}
     <section class="report-window" aria-labelledby="orders-title">
       <h2 id="orders-title">Recent orders</h2>
       ${
         bodyRows.length
           ? `<div class="table-wrap"><table class="report-table">
-              <thead><tr><th>Order / user</th><th>Plan / amount</th><th>Status</th><th>Receiving wallet</th><th>Checkout</th><th>Callback (unverified)</th><th>Created</th><th>Verify & activate</th></tr></thead>
+              <thead><tr><th>Order / user</th><th>Plan / amount</th><th>Status</th><th>Receiving wallet</th><th>Checkout</th><th>Verified callback</th><th>Created</th><th>Transaction</th></tr></thead>
               <tbody>${bodyRows}</tbody>
             </table></div>`
           : '<p class="report-meta">No orders yet.</p>'
@@ -467,39 +457,5 @@ export async function handleAdminPage(c: Context<AppEnv>): Promise<Response> {
   if (!(await isAdminAuthenticated(c))) {
     return c.html(renderLogin(), 200);
   }
-  const notice = c.req.query('notice') === 'activated' ? 'Order activated and plan updated.' : '';
-  return c.html(await renderAdminDashboard(c, { notice }));
-}
-
-export async function handleAdminActivateOrder(c: Context<AppEnv>): Promise<Response> {
-  c.header('Cache-Control', 'no-store');
-  if (!c.env.ADMIN_TOKEN) {
-    return c.html(
-      layout(
-        'Admin unavailable',
-        '<h1>Admin unavailable</h1><p>ADMIN_TOKEN is not configured.</p>',
-      ),
-      503,
-    );
-  }
-  if (!(await isAdminAuthenticated(c))) {
-    return c.html(renderLogin('Sign in to activate an order.'), 401);
-  }
-  const orderId = c.req.param('id') ?? '';
-  const form = await parseForm(c);
-  if (!form) {
-    return c.html(
-      await renderAdminDashboard(c, { error: 'Submit the activation form as form data.' }),
-      400,
-    );
-  }
-  try {
-    await activateOrder(c.env.DB, orderId, form.tx_hash ?? '', Date.now());
-    return c.redirect('/admin?notice=activated', 303);
-  } catch (error) {
-    if (error instanceof DomainError) {
-      return c.html(await renderAdminDashboard(c, { error: error.message }), 400);
-    }
-    throw error;
-  }
+  return c.html(await renderAdminDashboard(c));
 }

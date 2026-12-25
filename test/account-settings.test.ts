@@ -139,7 +139,7 @@ describe('LGL-01 legal pages', () => {
       await app.request('https://alertlark.test/refund-policy', {}, makeEnv())
     ).text();
     expect(refund).toContain('30-day');
-    expect(refund).toContain('do not renew automatically');
+    expect(refund).toContain('do not charge or renew automatically');
   });
 });
 

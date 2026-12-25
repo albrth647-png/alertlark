@@ -7,6 +7,7 @@ coverage/
 .dev.vars
 .dev.vars.*
 .d1-exports/
+backups/
 *.log
 
 # Local agent tooling (not part of AlertLark)

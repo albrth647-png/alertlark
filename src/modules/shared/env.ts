@@ -15,6 +15,7 @@ export interface Env {
   PAYGATE_CHECKOUT_DOMAIN?: string;
   PAYGATE_WALLET_ADDRESS?: string;
   PAYGATE_PUBLIC_KEY?: string;
+  PAYGATE_PUBLIC_KEY_ID?: string;
   PAYMENT_PROVIDER?: string;
   VERIFICATION_ENABLED?: string;
   EVIDENCE_REPORTS_ENABLED?: string;

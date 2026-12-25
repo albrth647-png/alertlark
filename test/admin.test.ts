@@ -192,10 +192,77 @@ describe('ADMIN-01 admin authentication and rate limiting', () => {
   });
 });
 
-describe('ADMIN-05 order activation UI', () => {
-  it('ADMIN-05 lists orders, activates with valid tx hash and audits the change', async () => {
+describe('ADMIN-05 read-only order diagnostics', () => {
+  it('ADMIN-05 lists orders and verified callback proof without any manual activation route', async () => {
     const { userId, orderId } = await seedOrder();
     const cookie = await adminCookie();
+
+    for (const [path, headers, body] of [
+      [
+        `/admin/orders/${orderId}/activate`,
+        { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://alertlark.test' },
+        `tx_hash=${VALID_TX_HASH}`,
+      ],
+      [
+        `/admin/orders/${orderId}/activate`,
+        {
+          cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+          origin: 'https://alertlark.test',
+        },
+        `tx_hash=${VALID_TX_HASH}`,
+      ],
+      [
+        `/api/v1/admin/orders/${orderId}/activate`,
+        { 'x-admin-token': 'admin-secret', 'content-type': 'application/json' },
+        JSON.stringify({ tx_hash: VALID_TX_HASH }),
+      ],
+    ] as Array<[string, Record<string, string>, string]>) {
+      const removed = await app.request(
+        `https://alertlark.test${path}`,
+        { method: 'POST', headers, body },
+        makeEnv(),
+      );
+      expect(removed.status).toBe(404);
+    }
+
+    const pending = await env.DB.prepare('SELECT status FROM orders WHERE id = ?')
+      .bind(orderId)
+      .first<{ status: string }>();
+    expect(pending?.status).toBe('pending');
+
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO audit_logs (id, actor_user_id, actor_type, action, target_type, target_id, metadata, created_at)
+       VALUES (?, NULL, 'system', 'order.callback_received', 'order', ?, ?, ?)`,
+    )
+      .bind(
+        `aud_${crypto.randomUUID()}`,
+        orderId,
+        JSON.stringify({
+          user_id: userId,
+          plan: 'starter',
+          amount_usd_cents: 1900,
+          source: 'callback',
+          value_coin: '19.00',
+          coin: 'polygon_usdc',
+          txid_in: VALID_TX_HASH,
+          txid_out: `0x${'34'.repeat(32)}`,
+          address_in: `0x${'22'.repeat(20)}`,
+          value_forwarded_coin: '18.80',
+          address_out: '{"0x1111111111111111111111111111111111111111":"0.9900"}',
+        }),
+        now,
+      )
+      .run();
+    await env.DB.prepare(
+      "UPDATE orders SET status = 'paid', tx_hash = ?, paid_at = ?, expires_at = ? WHERE id = ?",
+    )
+      .bind(VALID_TX_HASH, now, now + 30 * 24 * 60 * 60 * 1000, orderId)
+      .run();
+    await env.DB.prepare("UPDATE users SET plan = 'starter', plan_expires_at = ? WHERE id = ?")
+      .bind(now + 30 * 24 * 60 * 60 * 1000, userId)
+      .run();
 
     const page = await app.request(
       'https://alertlark.test/admin',
@@ -205,70 +272,14 @@ describe('ADMIN-05 order activation UI', () => {
     expect(page.status).toBe(200);
     const html = await page.text();
     expect(html).toContain(orderId);
-    expect(html).toContain('Verify & activate');
-
-    const unauthorized = await app.request(
-      `https://alertlark.test/admin/orders/${orderId}/activate`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          origin: 'https://alertlark.test',
-        },
-        body: `tx_hash=${VALID_TX_HASH}`,
-      },
-      makeEnv(),
-    );
-    expect(unauthorized.status).toBe(401);
-
-    const invalid = await app.request(
-      `https://alertlark.test/admin/orders/${orderId}/activate`,
-      {
-        method: 'POST',
-        headers: {
-          cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-          origin: 'https://alertlark.test',
-        },
-        body: 'tx_hash=0xabc',
-      },
-      makeEnv(),
-    );
-    expect(invalid.status).toBe(400);
-
-    const activated = await app.request(
-      `https://alertlark.test/admin/orders/${orderId}/activate`,
-      {
-        method: 'POST',
-        headers: {
-          cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-          origin: 'https://alertlark.test',
-        },
-        body: `tx_hash=${VALID_TX_HASH}`,
-      },
-      makeEnv(),
-    );
-    expect(activated.status).toBe(303);
-    expect(activated.headers.get('location')).toBe('/admin?notice=activated');
-
-    const order = await env.DB.prepare('SELECT status, tx_hash FROM orders WHERE id = ?')
-      .bind(orderId)
-      .first<{ status: string; tx_hash: string }>();
-    expect(order?.status).toBe('paid');
-    expect(order?.tx_hash).toBe(VALID_TX_HASH);
-    const user = await env.DB.prepare('SELECT plan, plan_expires_at FROM users WHERE id = ?')
-      .bind(userId)
-      .first<{ plan: string; plan_expires_at: number }>();
-    expect(user?.plan).toBe('starter');
-    expect(user?.plan_expires_at).toBeGreaterThan(Date.now());
-
-    const audits = await env.DB.prepare(
-      "SELECT action FROM audit_logs WHERE target_id IN (?, ?) AND action IN ('order.activate', 'plan.change') ORDER BY action",
-    )
-      .bind(orderId, userId)
-      .all<{ action: string }>();
-    expect(audits.results.map((row) => row.action)).toEqual(['order.activate', 'plan.change']);
+    expect(html).toContain('Payments activate automatically');
+    expect(html).toContain('read-only diagnostics');
+    expect(html).toContain('Verified callback');
+    expect(html).toContain('reported 19.00 polygon_usdc');
+    expect(html).toContain('forwarded 18.80');
+    expect(html).toContain(`https://polygonscan.com/tx/${VALID_TX_HASH}`);
+    expect(html).not.toContain('Verify &amp; activate');
+    expect(html).not.toContain('/activate');
   });
 });
 

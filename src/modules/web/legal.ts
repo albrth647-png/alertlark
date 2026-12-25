@@ -116,8 +116,8 @@ function termsBody(support: string): string {
           <li><strong>Starter</strong> ($19 per 30-day period): 15 active monitors, checks every 60 minutes or slower, 90-day history, 10 Evidence Reports per month.</li>
           <li><strong>Pro</strong> ($49 per 30-day period): 60 active monitors, checks every 15 minutes or slower, 365-day history, 50 Evidence Reports per month.</li>
         </ul>
-        <p>Paid plans are sold in 30-day periods. There is no automatic renewal at this stage: when a period ends, your account returns to the Free plan unless you create and pay for a new order. Extra active monitors are paused (not deleted), and active Evidence Report links are revoked.</p>
-        <p>Card payments are processed by PayGate.to on its own hosted checkout page. AlertLark never receives or stores card numbers, CVV codes, or expiry dates. After you pay, a plan is activated manually once an administrator verifies the payment and transaction hash on-chain. Activation may take time; do not pay a second time while an order is pending.</p>
+        <p>Paid plans are sold in 30-day periods. Renewal is not charged automatically: when a period ends without a new confirmed payment, your account returns to the Free plan. If you pay for a new period before or after expiry, the paid time is added automatically and a lower-priced plan purchased while a higher plan is active extends the higher plan instead of downgrading it early. Extra active monitors are paused (not deleted) when a period ends, and active Evidence Report links are revoked.</p>
+        <p>Card payments are processed by PayGate.to on its own hosted checkout page. AlertLark never receives or stores card numbers, CVV codes, or expiry dates. After you pay, AlertLark activates or extends your plan automatically as soon as PayGate's signed payment confirmation is verified; no manual review is required. If a callback is delayed, AlertLark also reconciles pending orders with the provider automatically.</p>
       </section>
 
       <section class="report-window" aria-labelledby="terms-content">
@@ -156,14 +156,14 @@ function privacyBody(support: string): string {
           <li><strong>Waitlist data:</strong> email, role, number of clients, current tool, main pain, willingness to pay, source, and consent timestamp when you join the waitlist.</li>
           <li><strong>Monitor data:</strong> monitor names, URLs, optional CSS selectors, client labels, intervals, webhook URLs and secrets, health state, baseline snapshots, pending change candidates, verified change diffs, events, feedback, and delivery logs. For webhooks we keep delivery metadata and response status, not request bodies or secrets in logs.</li>
           <li><strong>Evidence Reports:</strong> title, optional client label, period, selected monitor IDs, a frozen JSON payload, report token hash, expiry, view count, and last-viewed timestamp. The public report HTML does not include your email, GitHub login, or internal user IDs.</li>
-          <li><strong>Orders:</strong> order ID, plan, amount in USD cents, payment provider, checkout address, order status, and Polygon transaction hash once paid. We never receive or store card numbers, CVV codes, or expiry dates.</li>
+          <li><strong>Orders:</strong> order ID, plan, amount in USD cents, payment provider, checkout address, order status, a provider reconciliation token used to verify delayed payments, and payment/transaction references once paid. We never receive or store card numbers, CVV codes, or expiry dates.</li>
           <li><strong>Audit and operational logs:</strong> actions such as login, API key changes, monitor and rule changes, webhook test/replay/rotation, report changes, order and payment events, admin actions, and account deletion, with timestamps and non-secret metadata. Logs never contain tokens, cookies, full emails, page content, or secrets.</li>
         </ul>
       </section>
 
       <section class="report-window" aria-labelledby="privacy-use">
         <h2 id="privacy-use">2. How we use data</h2>
-        <p>We use data to sign you in, run scheduled checks and verification re-checks, deliver signed webhooks you configure, show your dashboard and reports, enforce plan limits and retention, process orders and manual activation, prevent abuse and fraud, keep audit records, and respond to support requests.</p>
+        <p>We use data to sign you in, run scheduled checks and verification re-checks, deliver signed webhooks you configure, show your dashboard and reports, enforce plan limits and retention, process orders and automatic plan activation, prevent abuse and fraud, keep audit records, and respond to support requests.</p>
         <p>We <strong>do not sell</strong> your data, do not use monitored content to train AI models, and do not include third-party advertising or analytics trackers on the public site or dashboard.</p>
       </section>
 
@@ -214,15 +214,15 @@ function privacyBody(support: string): string {
 function refundBody(support: string): string {
   const email = escapeHtml(support);
   return `
-      <p class="section-lead">Paid AlertLark plans run for 30-day periods and are activated manually after payment is verified. Because there is no automatic renewal, you will never be charged again unless you create a new order.</p>
+      <p class="section-lead">Paid AlertLark plans run for 30-day periods and activate automatically after payment is verified. Because there is no stored card or automatic renewal charge, you will never be charged again unless you create and pay for a new order.</p>
 
       <section class="report-window" aria-labelledby="refund-how">
         <h2 id="refund-how">1. How billing works</h2>
         <ul>
           <li>Starter costs <strong>$19</strong> and Pro costs <strong>$49</strong> per 30-day period.</li>
           <li>Payments are processed by PayGate.to. AlertLark never stores card details.</li>
-          <li>An order starts as <strong>pending</strong>. After the provider reports a payment and an administrator verifies the transaction hash and amount on-chain, your plan is activated for 30 days.</li>
-          <li>Plans do not renew automatically. When a period ends, the account returns to Free; monitors over the Free limit are paused and active Evidence Report links are revoked.</li>
+          <li>An order starts as <strong>pending</strong>. After PayGate reports a confirmed payment through its signed callback (or the provider status endpoint as a fallback) and AlertLark verifies the order, amount and transaction hash, the plan activates automatically for 30 days.</li>
+          <li>Plans do not charge or renew automatically because AlertLark does not store your card. A new confirmed payment before or after expiry extends the paid period automatically by 30 days. When a period ends, the account returns to Free; monitors over the Free limit are paused and active Evidence Report links are revoked.</li>
         </ul>
       </section>
 
