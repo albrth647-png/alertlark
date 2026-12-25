@@ -1,6 +1,6 @@
 # Fase 2 — Estado, verificación y pendientes
 
-> Documentado el 2026-12-25. Fase 2 está implementada y probada en local; el billing automático de PayGate, el Worker proxy de checkout y la migración `0005` están pendientes de despliegue/aplicación remota. La Fase 0 sigue activa en paralelo (outreach, entrevistas, samples, pago real y decisión).
+> Documentado el 2026-12-25. Fase 2 está implementada, probada y desplegada con `PAYMENTS_ENABLED=false`; la migración `0005` está aplicada en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La Fase 0 sigue activa en paralelo (outreach, entrevistas, samples, pago real y decisión).
 
 ## Resumen
 
@@ -38,7 +38,7 @@ Total actual: **16 archivos, 189 tests en verde** (incluye landing de Fase 0, Fa
 
 ## Migraciones
 
-`migrations/0003_phase1_schema.sql` incluye todas las tablas de Fase 2. `migrations/0004_phase3_integrity.sql` añade triggers de inmutabilidad (aplicada en D1 remota el 2026-12-24). `migrations/0005_automatic_billing.sql` añade `orders.ipn_token`, `reconcile_attempts`, `last_reconciled_at` y el índice único parcial de `tx_hash`; pendiente de aplicar en D1 remota tras backup.
+`migrations/0003_phase1_schema.sql` incluye todas las tablas de Fase 2. `migrations/0004_phase3_integrity.sql` añade triggers de inmutabilidad (aplicada en D1 remota el 2026-12-24). `migrations/0005_automatic_billing.sql` añade `orders.ipn_token`, `reconcile_attempts`, `last_reconciled_at` y el índice único parcial de `tx_hash`; aplicada en D1 remota el 2026-12-25 tras backup (`backups/alertlark-pre-0005-20261225T003638Z.sql`).
 
 ## Verificación ejecutada (2026-12-25)
 
@@ -53,9 +53,8 @@ Total actual: **16 archivos, 189 tests en verde** (incluye landing de Fase 0, Fa
 
 ## Pendiente en Fase 2 / bloqueos operativos
 
-- Aplicar `0005_automatic_billing.sql` en D1 remota tras backup y desplegar el Worker principal con `PAYMENTS_ENABLED=false`.
-- Subir `PAYGATE_API_ENDPOINT` al Worker `alertlark-paygate` y desplegarlo.
 - Completar un pago real de prueba de $5–$10 y confirmar activación automática end-to-end; solo entonces evaluar `PAYMENTS_ENABLED=true`.
+- Verificado el 2026-12-25: `0005` aplicada tras backup; `PAYGATE_API_ENDPOINT` subido a `alertlark-paygate`; ambos Workers desplegados; `/health` 200, `/terms`/`/privacy`/`/refund-policy` 200, `/billing/paygate/callback` sin firma 403, `/auth/github` redirige con la callback URL correcta y proxy responde vía PayGate (no 503).
 - Confirmar en GitHub OAuth App la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback`; el Worker ya redirige con esa `redirect_uri`. Secretos de GitHub Actions (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) verificados en el repo `albrth647-png/alertlark`; `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` y `BETA_ALLOWLIST` verificados en `.env` y en Worker Secrets.
 - Onboarding manual de 5 usuarios beta y revisión de accesibilidad en navegador real (axe sin violaciones críticas).
 - Revisión legal final y entidad/jurisdicción antes de habilitar cobros.

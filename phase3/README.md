@@ -17,7 +17,7 @@
 
 ## Migración nueva
 
-`migrations/0004_phase3_integrity.sql` añade solo triggers de integridad (no cambia tablas ni datos) y ya fue aplicada en D1 remota el 2026-12-24 tras backup. Para futuras migraciones (como `0005_automatic_billing.sql`) el procedimiento es:
+`migrations/0004_phase3_integrity.sql` añade solo triggers de integridad (no cambia tablas ni datos) y ya fue aplicada en D1 remota el 2026-12-24 tras backup; `0005_automatic_billing.sql` se aplicó el 2026-12-25 tras backup. Para futuras migraciones el procedimiento es:
 
 ```bash
 mkdir -p backups
@@ -47,7 +47,6 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 ## Pendiente operativo
 
-- Aplicar backup y `0005_automatic_billing.sql` en D1 remota; desplegar el Worker principal con `PAYMENTS_ENABLED=false` y el Worker proxy `alertlark-paygate` con su secreto `PAYGATE_API_ENDPOINT`.
 - Probar rollback de Worker en producción y registrar el resultado en `phase3/rollback.md`.
 - Revisión legal final de `/terms`, `/privacy` y `/refund-policy`.
 - Completar un pago real de prueba y confirmar la activación automática por callback firmado antes de evaluar `PAYMENTS_ENABLED=true`.
