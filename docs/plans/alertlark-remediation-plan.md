@@ -138,7 +138,7 @@ flowchart TB
 
 **User story:** Como visitante o usuario, quiero que todas las páginas y canales de soporte muestren el correo oficial `sopothlark@gmail.com` para poder contactar a AlertLark.
 
-**Estado de implementación (2026-12-25):** aplicado en local en `wrangler.toml`, `src/modules/web/{legal,landing,sample-report,dashboard}.ts`, `src/app.ts` y tests; sin commit ni deploy todavía. La confirmación de recepción del buzón y la verificación en producción quedan pendientes.
+**Estado de implementación (2026-12-25):** aplicado y desplegado en producción en `wrangler.toml`, `src/modules/web/{legal,landing,sample-report,dashboard}.ts`, `src/app.ts` y tests (commit `6bdf114`, Worker version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`). Verificado en producción que `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` muestran `sopothlark@gmail.com` y no el correo anterior. Queda pendiente la confirmación manual de recepción en el buzón.
 
 **Criterios de aceptación:**
 
@@ -146,10 +146,10 @@ flowchart TB
 - [x] `src/modules/web/legal.ts` usa `sopothlark@gmail.com` como `DEFAULT_SUPPORT_EMAIL`; landing, sample report, dashboard y páginas legales usan el correo configurado y no contienen el correo anterior.
 - [x] `grep -R` del correo anterior no devuelve referencias activas en `src/`, `test/`, `wrangler.toml` ni documentación operativa; las menciones históricas quedan señaladas como reemplazadas (solo queda la expresión de test que comprueba su ausencia).
 - [x] Tests actualizados: `/`, `/sample-report`, `/terms`, `/privacy`, `/refund-policy` y dashboard muestran `sopothlark@gmail.com` (y fallback por defecto + override de `SUPPORT_EMAIL`); ningún HTML público muestra el correo anterior.
-- [x] `docs/plans/alertlark-completeness-plan.md` actualiza **Soporte y contacto**: el correo figura como aplicado en código/configuración y solo queda pendiente desplegar y confirmar la recepción del buzón.
+- [x] `docs/plans/alertlark-completeness-plan.md` actualiza **Soporte y contacto**: el correo figura como aplicado y desplegado; solo queda pendiente la confirmación de recepción del buzón.
 - [x] `docs/plans/alertlark-priority-roadmap.md` actualiza **P0.1** y **PR-0A**: retira “el correo aún no se aplica en código” y mantiene pendiente la confirmación operativa del buzón.
-- [x] `blueprint/MEMORY.md` actualiza el estado de la decisión del correo (aplicado en código/configuración, fecha y verificación local).
-- [ ] Deploy en producción y verificación HTTP/HTML de las páginas públicas con el nuevo correo.
+- [x] `blueprint/MEMORY.md` actualiza el estado de la decisión del correo (aplicado en código/configuración, deploy y verificación en producción).
+- [x] Deploy en producción y verificación HTTP/HTML de las páginas públicas con el nuevo correo (`/`, `/sample-report`, `/terms`, `/privacy`, `/refund-policy`).
 - [ ] El fundador confirma que `sopothlark@gmail.com` recibe un correo de prueba.
 
 ### P2 — FR-17: recalcular baseline desde el candidato pendiente al ignorar un cambio
@@ -158,7 +158,7 @@ flowchart TB
 
 **User story:** Como usuario que ignora un cambio pendiente, quiero que el baseline se ajuste al contenido candidato para no volver a recibir la misma alerta en el siguiente chequeo.
 
-**Estado de implementación (2026-12-25):** implementado localmente en `src/modules/checker/index.ts` (`recalculateBaseline` con opción `fromPendingCandidate`) y `src/modules/monitors/rules.ts` (`ignoreChange` → `createRule` con `recalculateFromPendingCandidate: true`), con tests `FR-17` en `test/noise-guard.test.ts` y documentación alineada; sin commit todavía.
+**Estado de implementación (2026-12-25):** implementado y desplegado en producción en `src/modules/checker/index.ts` (`recalculateBaseline` con opción `fromPendingCandidate`) y `src/modules/monitors/rules.ts` (`ignoreChange` → `createRule` con `recalculateFromPendingCandidate: true`), con tests `FR-17` en `test/noise-guard.test.ts`, documentación alineada y Worker desplegado (commit `6bdf114`, version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`).
 
 **Criterios de aceptación:**
 
@@ -175,7 +175,9 @@ flowchart TB
 - **P2:** `src/modules/checker/index.ts` añade `RecalculateBaselineOptions.fromPendingCandidate`; al estar activo lee `candidate_raw_content` del candidato `pending`, actualiza snapshot/hashes y deja auditoría con `source: 'pending_candidate'` y `candidate_id`. Sin candidato pendiente usa el `raw_content` del baseline. `src/modules/monitors/rules.ts` pasa la opción solo desde `ignoreChange`; `createRule`, `updateRule` y `deleteRule` siguen en modo baseline. Tests `FR-17` añadidos en `test/noise-guard.test.ts` (ignore con candidato, ignore sin candidato, CRUD normal con candidato pendiente, supresión de `change.detected`, hashes/snapshot/candidato `superseded`/auditoría y siguiente chequeo sin re-alerta).
 - **Documentación:** actualizados `blueprint/MEMORY.md`, `blueprint/SCHEMA.md`, `blueprint/MODULES.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md`, `phase2/README.md`, `phase3/README.md`, `README.md` y `AGENTS.md` (conteo actualizado a 194 tests).
 - **Verificación local:** `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (16 archivos, 194 tests) y ambos `wrangler deploy --dry-run` en verde.
-- **Pendiente:** commit, deploy del Worker principal (el dry-run muestra `SUPPORT_EMAIL "sopothlark@gmail.com"`), verificación HTTP/HTML en producción y confirmación manual de recepción en el buzón. No se crearon issues ni se desplegó nada en esta sesión.
+- **Commit y deploy:** commit `6bdf114` en `master` (`fix: apply support Gmail and FR-17 candidate baseline recalculation`) y `npx wrangler deploy` correcto; Worker `alertlark` desplegado en https://alertlark.relvidra.workers.dev con `SUPPORT_EMAIL "sopothlark@gmail.com"` (version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`).
+- **Verificación en producción:** HTTP 200 en `/health`; `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` contienen `sopothlark@gmail.com` y no el correo anterior (comprobado tras la propagación y también con caché bypass).
+- **Pendiente:** confirmación manual del fundador de que `sopothlark@gmail.com` recibe un correo de prueba y push a `origin/master` si se desea publicar el commit en GitHub. No se crearon issues.
 
 ### P3 — Noise Guard web: preview y acción “Ignore this change” desde el diff
 

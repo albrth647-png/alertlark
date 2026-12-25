@@ -51,11 +51,11 @@ Total actual: **16 archivos, 194 tests en verde** (incluye landing de Fase 0, Fa
 | `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                         |
 | `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                         |
 
-## Remediación P1/P2 (2026-12-25, local)
+## Remediación P1/P2 (2026-12-25, desplegada)
 
 - **P1 — correo de soporte:** `wrangler.toml` define `SUPPORT_EMAIL = "sopothlark@gmail.com"` y `DEFAULT_SUPPORT_EMAIL` usa ese valor. Landing, sample report, dashboard y páginas legales renderizan el correo configurado (con override en tests) y ya no muestran el correo anterior; tests actualizados en `test/landing.test.ts` y `test/account-settings.test.ts`.
 - **P2 — FR-17:** `POST /api/v1/monitors/:id/ignore` recalcula el baseline desde `candidate_raw_content` cuando existe un candidato pendiente; sin candidato usa el `raw_content` del baseline vigente. El CRUD normal (`createRule`, `updateRule`, `deleteRule`) sigue recalculando desde el baseline. El recálculo actualiza `last_hash`, `last_raw_hash` y `baseline_snapshot_id`, marca el candidato como `superseded` con `resolved_at`, registra auditoría con `source`/`candidate_id` y no emite `change.detected`. Tests `FR-17` en `test/noise-guard.test.ts`.
-- **Verificación local:** typecheck, lint, format check, 194 tests y dry-runs pasan. Sin commit ni deploy todavía; el deploy del Worker y la confirmación de recepción en `sopothlark@gmail.com` quedan pendientes.
+- **Verificación y deploy:** typecheck, lint, format check, 194 tests y dry-runs en verde; commit `6bdf114` y `npx wrangler deploy` correcto (version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`). Verificado en producción `/health` 200 y que `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` muestran `sopothlark@gmail.com` sin el correo anterior. Pendiente confirmación manual de recepción en el buzón.
 
 ## Pendiente en Fase 2 / bloqueos operativos
 

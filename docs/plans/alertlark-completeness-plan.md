@@ -155,8 +155,8 @@ gantt
 ## Soporte y contacto
 
 - **Correo de soporte designado por el fundador:** `sopothlark@gmail.com`.
-- **Estado del código/configuración (2026-12-25):** `SUPPORT_EMAIL` en `wrangler.toml`, `DEFAULT_SUPPORT_EMAIL` en `src/modules/web/legal.ts`, landing, sample report, dashboard, páginas legales y tests usan `sopothlark@gmail.com`; el correo anterior quedó reemplazado y hay tests que comprueban su ausencia en el HTML público y el dashboard. Detalle en `docs/plans/alertlark-remediation-plan.md` (P1).
-- **Pendiente operativo:** desplegar el Worker para que producción muestre el nuevo correo, verificar HTTP/HTML de las páginas públicas y confirmar manualmente que `sopothlark@gmail.com` recibe un correo de prueba. Hasta entonces, la aplicación desplegada sigue siendo la verificada antes de este cambio.
+- **Estado del código/configuración y producción (2026-12-25):** `SUPPORT_EMAIL` en `wrangler.toml`, `DEFAULT_SUPPORT_EMAIL` en `src/modules/web/legal.ts`, landing, sample report, dashboard, páginas legales y tests usan `sopothlark@gmail.com`; el correo anterior quedó reemplazado y hay tests que comprueban su ausencia en el HTML público y el dashboard. Worker desplegado (commit `6bdf114`, version `31fa9c52-3f2b-4cb7-9277-2cd8dbf1f651`); verificado en producción que `/`, `/sample-report`, `/terms`, `/privacy` y `/refund-policy` muestran `sopothlark@gmail.com`. Detalle en `docs/plans/alertlark-remediation-plan.md` (P1).
+- **Pendiente operativo:** confirmar manualmente que `sopothlark@gmail.com` recibe un correo de prueba; el deploy y la verificación HTTP/HTML en producción ya están hechos.
 
 ## Issues Created
 
