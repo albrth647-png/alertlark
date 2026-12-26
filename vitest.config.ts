@@ -27,6 +27,10 @@ export default defineConfig(async () => {
         'test/route-contract.test.ts',
       ],
       setupFiles: ['./test/apply-migrations.ts'],
+      // Integration tests issue many sequential D1 requests; under parallel Workers load a
+      // single test can exceed Vitest's 5 s default without being hung or slow in isolation.
+      testTimeout: 30_000,
+      hookTimeout: 30_000,
     },
   };
 });
