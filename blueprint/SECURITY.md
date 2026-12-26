@@ -63,3 +63,10 @@
 - **Alertas de seguridad:** revisión de eventos `failed` de webhook, monitores `degraded`/vencidos, candidatos atascados y órdenes pendientes en dashboard admin; notificaciones de Cloudflare/GitHub ante caídas o fallos de deploy; alerta manual si un monto de orden no coincide con el precio del plan o si se detecta tráfico anómalo en `/r/:token`.
 - **Respuesta a incidentes:** 1) deshabilitar pagos (`PAYMENTS_ENABLED=false`) si aplica; 2) deshabilitar o revocar links de evidencia (`EVIDENCE_REPORTS_ENABLED=false` y revocar reportes afectados) si hay fuga; 3) rotar secretos afectados (incluido `webhook_secret` de monitores si aplica); 4) revocar sesiones y API keys; 5) hacer rollback del Worker; 6) restaurar D1 desde export si hubo corrupción; 7) notificar a usuarios afectados si hubo acceso a datos personales; 8) registrar el incidente en [MEMORY](MEMORY.md).
 - **Dependencias:** mantener dependencias mínimas; ejecutar `npm audit --omit=dev` en CI; revisar actualizaciones de Wrangler/Hono antes de aplicar; no usar paquetes abandonados para auth o criptografía.
+
+## Conectores (WIP en rama `feat/connectors`)
+
+- Tokens OAuth y API keys se cifran con AES-256-GCM y AAD canónico (`connection_id:provider:token_type`); el verifier PKCE se cifra con AAD `pkce_verifier`. No se registran secretos en logs, auditoría ni HTML.
+- OAuth usa state hasheado de un solo uso, expiración 10 min, binding a sesión/provider, PKCE S256, redirect URI fijo y scopes de solo lectura.
+- Custom API/OAuth valida URL inicial y cada redirección, bloquea hosts privados y limita respuesta a 200 KB y 10 s.
+- `CONNECTORS_ENABLED=false` por defecto; allowlist, beta users y custom connectors aplican en todas las capas.

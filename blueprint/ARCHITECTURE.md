@@ -237,3 +237,7 @@ flowchart TD
 - **Sitios objetivo:** bloqueo anti-bot, HTML dinámico o respuestas grandes; se mitiga con timeout, límite de tamaño, salud visible y soporte JSON posterior.
 - **Dependencia de GitHub OAuth:** caída de GitHub o cuenta sin email; se mitiga con mensaje claro y magic link en Fase 5.
 - **SSRF:** URLs controladas por usuarios; se mitiga con validación estricta en [SECURITY](SECURITY.md).
+
+## Conectores (WIP en rama `feat/connectors`)
+
+Implementación local de C2–C4: OAuth real, feature gates, límites, lifecycle, adaptadores y UI. No desplegado; `CONNECTORS_ENABLED=false`; migración `0008` no aplicada en D1 remota.

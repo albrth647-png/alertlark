@@ -2,7 +2,6 @@ import { DomainError } from '../shared/errors';
 import { writeAuditLog } from '../shared/audit';
 import { sha256Hex, generateToken } from '../shared/tokens';
 import { getPlanLimits, type PlanId } from '../shared/plans';
-import { getUserPlan } from '../auth/api-keys';
 import { listMonitors, type MonitorRow } from '../monitors/service';
 
 export interface ReportRow {
@@ -596,5 +595,3 @@ export async function regenerateReport(
 
   return { report, token };
 }
-
-export { getUserPlan };

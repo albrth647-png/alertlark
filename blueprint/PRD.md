@@ -22,6 +22,8 @@
 | Free | $0 | 2 | 6 h | 7 días | 0 |
 | Starter | $19 | 15 | 1 h | 90 días | 10 |
 | Pro | $49 | 60 | 15 min | 365 días | 50 |
+
+**Conectores (WIP en rama `feat/connectors`, no desplegado):** Starter permite 8 monitores conectados, 5 conexiones y 48 checks conectados/día; Pro permite 30 monitores conectados, 15 conexiones y 48 checks conectados/día. `CONNECTORS_ENABLED=false` hasta cierre de C6.
 | Agency (Fase 5) | $99 tentativo | 250 | 5 min | A revisar en Fase 5 | A revisar en Fase 5 |
 
 - **Agency** ($99/mes tentativo, 250 monitores, 5 min, equipos, roles y reportes white-label) queda para Fase 5 (FR-14). No se anuncia como disponible hasta implementarlo y revisar precio/capacidad frente a competidores (DiffHook Business $79 con 500 monitores/1 min; ChangeTower Business $78).

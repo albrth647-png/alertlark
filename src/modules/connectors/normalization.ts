@@ -72,7 +72,3 @@ export function serializeProducts(products: NormalizedProduct[]): string {
   const sorted = [...products].sort((a, b) => a.id.localeCompare(b.id));
   return JSON.stringify(sorted);
 }
-
-export function serializeNormalized(value: unknown): string {
-  return JSON.stringify(value);
-}

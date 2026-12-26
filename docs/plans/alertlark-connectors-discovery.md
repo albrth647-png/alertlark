@@ -1,7 +1,7 @@
 # AlertLark — Discovery de conectores de aplicaciones
 
 **Fecha:** 2026-12-25
-**Estado:** Discovery con decisiones del fundador registradas el 2026-12-25 (gate CN-0.1 parcialmente resuelto). Sigue sin implementación ni issues. Sin cambios de código ni de configuración.
+**Estado:** Discovery con decisiones del fundador registradas el 2026-12-25 (gate CN-0.1 parcialmente resuelto). Implementación WIP en rama `feat/connectors` (C2–C4), sin despliegue ni migración remota `0008`. Sin issues creados.
 **Investigación base:** [Apps y webs más usadas por clientes (2026)](../research/alertlark-connectors-apps-2026.md)
 **Investigación ampliada:** [Catálogo de opciones de monitoreo](../research/alertlark-monitoring-use-cases-2026.md) · [Precios, redes sociales y APIs](../research/alertlark-connectors-pricing-social-2026.md)
 **Diseño y planificación propuestos:** [Especificación técnica](../specs/alertlark-connectors-implementation-spec.md) · [Backlog](../plans/alertlark-connectors-backlog.md)
@@ -98,7 +98,7 @@ La salida a Slack/Teams/email y a Zapier/Make/n8n sigue en el issue #9 y el webh
 6. Conector personalizado OAuth/API/MCP y documentación para clientes.
 7. Cliente MCP (condicionado a decisión).
 
-El [backlog propuesto](alertlark-connectors-backlog.md) desglosa estos candidatos en 10 epics y tareas `CN-*` con puntos, dependencias y criterios de aceptación (incluye adaptadores prioritarios, segunda ola, redes sociales propias y publicidad). La [especificación técnica](../specs/alertlark-connectors-implementation-spec.md) detalla arquitectura, modelo de datos propuesto (`0006_connectors.sql`), cifrado AES-256-GCM, flujo OAuth/PKCE, contrato de adaptadores, integración con el checker, errores/salud, API/UI, seguridad, cuotas y pruebas. **Nada de esto está aprobado ni implementado.**
+El [backlog propuesto](alertlark-connectors-backlog.md) desglosa estos candidatos en 10 epics y tareas `CN-*` con puntos, dependencias y criterios de aceptación (incluye adaptadores prioritarios, segunda ola, redes sociales propias y publicidad). La [especificación técnica](../specs/alertlark-connectors-implementation-spec.md) detalla arquitectura, modelo de datos propuesto (`0008_connectors.sql`), cifrado AES-256-GCM, flujo OAuth/PKCE, contrato de adaptadores, integración con el checker, errores/salud, API/UI, seguridad, cuotas y pruebas. Implementación WIP en rama `feat/connectors`; no desplegada.
 
 ## 7. Riesgos y bloqueos
 

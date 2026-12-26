@@ -1,7 +1,7 @@
 import { writeAuditLog } from '../shared/audit';
 import { DomainError } from '../shared/errors';
 import type { Keyring } from './crypto';
-import { sealSecret, openSecret, isSealedSecret } from './crypto';
+import { sealSecret, openSecret, buildTokenAad } from './crypto';
 import { findProvider } from './registry';
 import { planLimitsForPlan } from '../monitors/service';
 
@@ -28,12 +28,13 @@ export interface ConnectionRow {
   last_error_at: number | null;
   created_at: number;
   updated_at: number;
+  revoked_at: number | null;
 }
 
 const CONNECTION_COLUMNS = `id, user_id, provider, auth_type, external_account_id, display_name, scopes,
   status, access_token_enc, refresh_token_enc, token_key_version, client_id, client_secret_enc,
   config_json, access_expires_at, refresh_expires_at, last_refreshed_at, last_used_at,
-  last_error_code, last_error_at, created_at, updated_at`;
+  last_error_code, last_error_at, created_at, updated_at, revoked_at`;
 
 export interface CreateConnectionInput {
   provider: string;
@@ -97,7 +98,7 @@ export async function createConnection(
   if (plan) {
     const limits = planLimitsForPlan(plan);
     const count = await db
-      .prepare('SELECT COUNT(*) AS c FROM connections WHERE user_id = ?')
+      .prepare("SELECT COUNT(*) AS c FROM connections WHERE user_id = ? AND status <> 'revoked'")
       .bind(userId)
       .first<{ c: number }>();
     if ((count?.c ?? 0) >= limits.maxConnections) {
@@ -118,15 +119,30 @@ export async function createConnection(
 
   let accessEnc: string | null = null;
   if (input.accessToken) {
-    accessEnc = await sealSecret(input.accessToken, keyring, version, id);
+    accessEnc = await sealSecret(
+      input.accessToken,
+      keyring,
+      version,
+      buildTokenAad(id, input.provider, 'access'),
+    );
   }
   let refreshEnc: string | null = null;
   if (input.refreshToken) {
-    refreshEnc = await sealSecret(input.refreshToken, keyring, version, id);
+    refreshEnc = await sealSecret(
+      input.refreshToken,
+      keyring,
+      version,
+      buildTokenAad(id, input.provider, 'refresh'),
+    );
   }
   let clientSecretEnc: string | null = null;
   if (input.clientSecret) {
-    clientSecretEnc = await sealSecret(input.clientSecret, keyring, version, id);
+    clientSecretEnc = await sealSecret(
+      input.clientSecret,
+      keyring,
+      version,
+      buildTokenAad(id, input.provider, 'client_secret'),
+    );
   }
 
   await db
@@ -134,8 +150,8 @@ export async function createConnection(
       `INSERT INTO connections (
          id, user_id, provider, auth_type, external_account_id, display_name, scopes, status,
          access_token_enc, refresh_token_enc, token_key_version, client_id, client_secret_enc,
-         config_json, access_expires_at, refresh_expires_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         config_json, access_expires_at, refresh_expires_at, created_at, updated_at, revoked_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
     )
     .bind(
       id,
@@ -179,6 +195,17 @@ export async function deleteConnection(
   connectionId: string,
   now = Date.now(),
 ): Promise<boolean> {
+  const dependent = await db
+    .prepare('SELECT COUNT(*) AS c FROM monitors WHERE connection_id = ? AND user_id = ?')
+    .bind(connectionId, userId)
+    .first<{ c: number }>();
+  if ((dependent?.c ?? 0) > 0) {
+    throw new DomainError(
+      409,
+      'invalid_input',
+      'Connection has dependent monitors; remove or rebind them first.',
+    );
+  }
   const result = await db
     .prepare('DELETE FROM connections WHERE id = ? AND user_id = ?')
     .bind(connectionId, userId)
@@ -212,15 +239,74 @@ export async function updateConnectionStatus(
     .run();
 }
 
-export async function touchConnectionUsed(
+export async function updateConnectionTokens(
   db: D1Database,
+  userId: string,
   connectionId: string,
+  input: {
+    accessToken?: string | null;
+    refreshToken?: string | null;
+    scopes?: string | null;
+    externalAccountId?: string | null;
+    displayName?: string;
+    accessExpiresAt?: number | null;
+    refreshExpiresAt?: number | null;
+    status?: string;
+  },
+  keyring: Keyring,
   now = Date.now(),
-): Promise<void> {
+): Promise<ConnectionRow | null> {
+  const existing = await getConnection(db, userId, connectionId);
+  if (!existing) return null;
+  const version = existing.token_key_version;
+  let accessEnc: string | null = existing.access_token_enc;
+  if (input.accessToken !== undefined) {
+    accessEnc = input.accessToken
+      ? await sealSecret(
+          input.accessToken,
+          keyring,
+          version,
+          buildTokenAad(connectionId, existing.provider, 'access'),
+        )
+      : null;
+  }
+  let refreshEnc: string | null = existing.refresh_token_enc;
+  if (input.refreshToken !== undefined) {
+    refreshEnc = input.refreshToken
+      ? await sealSecret(
+          input.refreshToken,
+          keyring,
+          version,
+          buildTokenAad(connectionId, existing.provider, 'refresh'),
+        )
+      : null;
+  }
   await db
-    .prepare('UPDATE connections SET last_used_at = ?, updated_at = ? WHERE id = ?')
-    .bind(now, now, connectionId)
+    .prepare(
+      `UPDATE connections SET
+         access_token_enc = ?, refresh_token_enc = ?, scopes = COALESCE(?, scopes),
+         external_account_id = COALESCE(?, external_account_id),
+         display_name = COALESCE(?, display_name),
+         access_expires_at = COALESCE(?, access_expires_at),
+         refresh_expires_at = COALESCE(?, refresh_expires_at),
+         status = ?, revoked_at = NULL, updated_at = ?
+       WHERE id = ? AND user_id = ?`,
+    )
+    .bind(
+      accessEnc,
+      refreshEnc,
+      input.scopes ?? null,
+      input.externalAccountId ?? null,
+      input.displayName ?? null,
+      input.accessExpiresAt ?? null,
+      input.refreshExpiresAt ?? null,
+      input.status ?? 'active',
+      now,
+      connectionId,
+      userId,
+    )
     .run();
+  return getConnection(db, userId, connectionId);
 }
 
 export async function readAccessToken(
@@ -228,15 +314,11 @@ export async function readAccessToken(
   keyring: Keyring,
 ): Promise<string | null> {
   if (!connection.access_token_enc) return null;
-  return openSecret(connection.access_token_enc, keyring, connection.id);
-}
-
-export async function readRefreshToken(
-  connection: ConnectionRow,
-  keyring: Keyring,
-): Promise<string | null> {
-  if (!connection.refresh_token_enc) return null;
-  return openSecret(connection.refresh_token_enc, keyring, connection.id);
+  return openSecret(
+    connection.access_token_enc,
+    keyring,
+    buildTokenAad(connection.id, connection.provider, 'access'),
+  );
 }
 
 export async function revokeConnection(
@@ -247,11 +329,17 @@ export async function revokeConnection(
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "UPDATE connections SET status = 'revoked', access_token_enc = NULL, refresh_token_enc = NULL, client_secret_enc = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
+      "UPDATE connections SET status = 'revoked', access_token_enc = NULL, refresh_token_enc = NULL, client_secret_enc = NULL, revoked_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+    )
+    .bind(now, now, connectionId, userId)
+    .run();
+  if ((result.meta?.changes ?? 0) === 0) return false;
+  await db
+    .prepare(
+      "UPDATE monitors SET active = 0, health_status = 'degraded', health_reason = 'connection_revoked', last_error = 'connection_revoked', updated_at = ? WHERE connection_id = ? AND user_id = ?",
     )
     .bind(now, connectionId, userId)
     .run();
-  if ((result.meta?.changes ?? 0) === 0) return false;
   await writeAuditLog(db, {
     actorUserId: userId,
     actorType: 'user',
@@ -269,9 +357,10 @@ export interface OAuthStateRow {
   state_hash: string;
   user_id: string;
   provider: string;
-  code_verifier: string | null;
-  redirect_uri: string;
+  auth_type: string;
   connection_id: string | null;
+  pkce_verifier_enc: string | null;
+  return_to: string;
   expires_at: number;
   used_at: number | null;
   created_at: number;
@@ -283,26 +372,45 @@ export async function createOAuthState(
     stateHash: string;
     userId: string;
     provider: string;
-    codeVerifier: string | null;
-    redirectUri: string;
+    authType?: string;
+    codeVerifier?: string | null;
+    pkceVerifierEnc?: string | null;
+    keyring?: Keyring;
     connectionId?: string | null;
+    returnTo?: string;
     expiresAt: number;
     now?: number;
   },
 ): Promise<void> {
   const now = input.now ?? Date.now();
+  let pkceEnc: string | null = input.pkceVerifierEnc ?? null;
+  if (input.codeVerifier && input.keyring) {
+    const version =
+      Object.keys(input.keyring)
+        .map(Number)
+        .sort((a, b) => b - a)[0] ?? 1;
+    pkceEnc = await sealSecret(
+      input.codeVerifier,
+      input.keyring,
+      version,
+      buildTokenAad(input.stateHash, input.provider, 'pkce_verifier'),
+    );
+  }
+  const authType = input.authType ?? 'oauth';
+  const returnTo = input.returnTo ?? '/app/connections';
   await db
     .prepare(
-      `INSERT INTO oauth_connection_states (state_hash, user_id, provider, code_verifier, redirect_uri, connection_id, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO oauth_connection_states (state_hash, user_id, provider, auth_type, connection_id, pkce_verifier_enc, return_to, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       input.stateHash,
       input.userId,
       input.provider,
-      input.codeVerifier,
-      input.redirectUri,
+      authType,
       input.connectionId ?? null,
+      pkceEnc,
+      returnTo,
       input.expiresAt,
       now,
     )
@@ -330,9 +438,9 @@ export async function consumeOAuthState(
   return row;
 }
 
-export function isSealed(value: string | null): boolean {
-  return value !== null && isSealedSecret(value);
+export async function clearOAuthStateVerifier(db: D1Database, stateHash: string): Promise<void> {
+  await db
+    .prepare('UPDATE oauth_connection_states SET pkce_verifier_enc = NULL WHERE state_hash = ?')
+    .bind(stateHash)
+    .run();
 }
-
-// Re-export for convenience.
-export { isSealedSecret } from './crypto';

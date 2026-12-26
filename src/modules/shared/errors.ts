@@ -8,7 +8,3 @@ export class DomainError extends Error {
     this.name = 'DomainError';
   }
 }
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unexpected error';
-}

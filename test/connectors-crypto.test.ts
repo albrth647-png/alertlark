@@ -28,8 +28,8 @@ describe('connectors crypto (CONN-CRYPTO)', () => {
   it('CONN-CRYPTO-02 fails to open with a different key', async () => {
     const key = generateKeyBytes();
     const other = generateKeyBytes();
-    const sealed = await sealSecret('value', { 1: key }, 1);
-    await expect(openSecret(sealed, { 1: other })).rejects.toThrow();
+    const sealed = await sealSecret('value', { 1: key }, 1, 'conn_1');
+    await expect(openSecret(sealed, { 1: other }, 'conn_1')).rejects.toThrow();
   });
 
   it('CONN-CRYPTO-03 fails to open with wrong AAD', async () => {
@@ -42,19 +42,19 @@ describe('connectors crypto (CONN-CRYPTO)', () => {
   it('CONN-CRYPTO-04 opens with the previous key after rotation', async () => {
     const oldKey = generateKeyBytes();
     const newKey = generateKeyBytes();
-    const sealed = await sealSecret('rotated', { 1: oldKey }, 1);
+    const sealed = await sealSecret('rotated', { 1: oldKey }, 1, 'conn_1');
     const keyring = { 1: oldKey, 2: newKey };
-    const opened = await openSecret(sealed, keyring);
+    const opened = await openSecret(sealed, keyring, 'conn_1');
     expect(opened).toBe('rotated');
   });
 
   it('CONN-CRYPTO-05 rejects a tampered ciphertext', async () => {
     const key = generateKeyBytes();
     const keyring = { 1: key };
-    const sealed = await sealSecret('value', keyring, 1);
+    const sealed = await sealSecret('value', keyring, 1, 'conn_1');
     const parts = sealed.split(':');
     const tampered = `${parts[0]}:${parts[1]!.slice(0, -4)}AAAA`;
-    await expect(openSecret(tampered, keyring)).rejects.toThrow();
+    await expect(openSecret(tampered, keyring, 'conn_1')).rejects.toThrow();
   });
 
   it('CONN-CRYPTO-06 redacts secrets from text', () => {
@@ -78,7 +78,7 @@ describe('connectors crypto (CONN-CRYPTO)', () => {
 
   it('CONN-CRYPTO-09 throws when opening with a missing version', async () => {
     const key = generateKeyBytes();
-    const sealed = await sealSecret('v', { 1: key }, 1);
-    await expect(openSecret(sealed, {})).rejects.toThrow();
+    const sealed = await sealSecret('v', { 1: key }, 1, 'conn_1');
+    await expect(openSecret(sealed, {}, 'conn_1')).rejects.toThrow();
   });
 });

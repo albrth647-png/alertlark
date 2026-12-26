@@ -3,10 +3,35 @@ import type { AppEnv } from '../shared/env';
 import { escapeHtml } from '../shared/html';
 import { getRequestUser } from '../auth/session';
 import { renderAuthPage } from '../auth/routes';
-import { listConnections, createConnection, revokeConnection } from '../connectors/service';
+import {
+  listConnections,
+  createConnection,
+  revokeConnection,
+  createOAuthState,
+  consumeOAuthState,
+  clearOAuthStateVerifier,
+  updateConnectionTokens,
+  getConnection,
+} from '../connectors/service';
 import { getUserPlan } from '../auth/api-keys';
-import { listEnabledProviders, connectorsEnabled } from '../connectors/registry';
+import {
+  listEnabledProviders,
+  connectorsEnabled,
+  providerEnabled,
+  connectorsBetaAllowed,
+} from '../connectors/registry';
 import { parseKeyringFromEnv } from '../connectors/crypto';
+import {
+  generateOAuthState,
+  generatePkce,
+  stateHash,
+  buildAuthorizeUrl,
+} from '../connectors/oauth';
+import { getOAuthConfig } from '../connectors/oauth-config';
+import { exchangeAuthorizationCode, revokeToken as revokeOAuthToken } from '../connectors/oauth';
+import { readAccessToken } from '../connectors/service';
+import { openSecret, buildTokenAad } from '../connectors/crypto';
+import type { Fetcher } from '../checker/fetch';
 
 const MAX_FORM_BYTES = 16 * 1024;
 
@@ -49,7 +74,7 @@ export async function handleConnectionsPage(c: Context<AppEnv>): Promise<Respons
   const notice = c.req.query('notice');
   const error = c.req.query('error');
   const connections = await listConnections(c.env.DB, user.id);
-  const enabled = connectorsEnabled(c.env);
+  const enabled = connectorsEnabled(c.env) && connectorsBetaAllowed(c.env, user.id);
   const providers = listEnabledProviders(c.env);
 
   const rows = connections
@@ -134,9 +159,15 @@ export async function handleConnectionsPage(c: Context<AppEnv>): Promise<Respons
 export async function handleCreateConnectionWeb(c: Context<AppEnv>): Promise<Response> {
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
+  if (!connectorsBetaAllowed(c.env, user.id)) {
+    return c.redirect('/app/connections?error=connectors_disabled', 303);
+  }
   const form = await parseFormBody(c);
   if (!form) return errorPage(c, 415, 'Invalid form', 'Submit the form as form data.');
   const provider = (form.provider ?? '').trim();
+  if (!providerEnabled(c.env, provider)) {
+    return c.redirect('/app/connections?error=provider_disabled', 303);
+  }
   const displayName = (form.display_name ?? '').trim();
   const accessToken = (form.access_token ?? '').trim();
   if (!provider || !displayName) {
@@ -175,10 +206,224 @@ export async function handleCreateConnectionWeb(c: Context<AppEnv>): Promise<Res
   return c.redirect('/app/connections?notice=connected', 303);
 }
 
+const ALLOWED_RETURN_TO = new Set(['/app/connections', '/app/monitors/new']);
+
+export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  if (!connectorsBetaAllowed(c.env, user.id)) {
+    return c.redirect('/app/connections?error=connectors_disabled', 303);
+  }
+  const provider = c.req.param('provider') ?? '';
+  if (!providerEnabled(c.env, provider)) {
+    return c.redirect('/app/connections?error=provider_disabled', 303);
+  }
+  const meta = listEnabledProviders(c.env).find((p) => p.id === provider);
+  if (!meta || (meta.authType !== 'oauth' && meta.authType !== 'custom_oauth')) {
+    return c.redirect('/app/connections?error=oauth_not_supported', 303);
+  }
+  const form = await parseFormBody(c);
+  const shop = form?.shop?.trim();
+  const config = getOAuthConfig(provider, c.env, shop);
+  if (!config) {
+    return c.redirect('/app/connections?error=provider_not_configured', 303);
+  }
+  const returnToRaw = form?.return_to?.trim() ?? '/app/connections';
+  const returnTo = ALLOWED_RETURN_TO.has(returnToRaw) ? returnToRaw : '/app/connections';
+  const reconnectId = form?.connection_id?.trim() || null;
+  const keyring = parseKeyringFromEnv(
+    c.env.CONNECTOR_TOKEN_KEY,
+    c.env.CONNECTOR_TOKEN_KEY_PREVIOUS,
+    c.env.CONNECTOR_TOKEN_KEY_VERSION,
+  );
+  if (Object.keys(keyring).length === 0) {
+    return c.redirect('/app/connections?error=keyring_not_configured', 303);
+  }
+  const state = generateOAuthState();
+  const hashed = await stateHash(state);
+  const pkce = config.supportsPkce ? await generatePkce() : null;
+  const now = Date.now();
+  const expiresAt = now + 10 * 60 * 1000;
+  await createOAuthState(c.env.DB, {
+    stateHash: hashed,
+    userId: user.id,
+    provider,
+    authType: meta.authType,
+    codeVerifier: pkce?.verifier ?? null,
+    keyring,
+    connectionId: reconnectId,
+    returnTo,
+    expiresAt,
+    now,
+  });
+  const appUrl = c.env.APP_URL ?? new URL(c.req.url).origin;
+  const redirectUri = `${appUrl.replace(/\/$/, '')}/oauth/connectors/${provider}/callback`;
+  const authorizeUrl = buildAuthorizeUrl({
+    authorizationEndpoint: config.authorizationEndpoint,
+    clientId: config.clientId,
+    redirectUri,
+    scopes: config.scopes,
+    state,
+    codeChallenge: pkce?.challenge ?? '',
+    extra: {
+      ...(config.extraAuthorizeParams ?? {}),
+      ...(pkce ? {} : {}),
+    },
+  });
+  // If no PKCE, omit code_challenge params by rebuilding without them.
+  let finalUrl = authorizeUrl;
+  if (!pkce) {
+    const url = new URL(config.authorizationEndpoint);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('client_id', config.clientId);
+    url.searchParams.set('redirect_uri', redirectUri);
+    if (config.scopes) url.searchParams.set('scope', config.scopes);
+    url.searchParams.set('state', state);
+    if (config.extraAuthorizeParams) {
+      for (const [k, v] of Object.entries(config.extraAuthorizeParams)) url.searchParams.set(k, v);
+    }
+    finalUrl = url.toString();
+  }
+  return c.redirect(finalUrl, 302);
+}
+
+export async function handleOAuthCallback(
+  c: Context<AppEnv>,
+  fetcher: Fetcher = (url, init) => fetch(url, init),
+): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  if (!connectorsBetaAllowed(c.env, user.id)) {
+    return c.redirect('/app/connections?error=connectors_disabled', 303);
+  }
+  const provider = c.req.param('provider') ?? '';
+  if (!providerEnabled(c.env, provider)) {
+    return c.redirect('/app/connections?error=provider_disabled', 303);
+  }
+  const code = c.req.query('code');
+  const state = c.req.query('state');
+  if (!code || !state) {
+    return c.redirect('/app/connections?error=missing_code', 303);
+  }
+  const hashed = await stateHash(state);
+  const row = await consumeOAuthState(c.env.DB, hashed);
+  if (!row || row.user_id !== user.id || row.provider !== provider) {
+    return c.redirect('/app/connections?error=invalid_state', 303);
+  }
+  if (row.expires_at < Date.now()) {
+    return c.redirect('/app/connections?error=expired_state', 303);
+  }
+  const keyring = parseKeyringFromEnv(
+    c.env.CONNECTOR_TOKEN_KEY,
+    c.env.CONNECTOR_TOKEN_KEY_PREVIOUS,
+    c.env.CONNECTOR_TOKEN_KEY_VERSION,
+  );
+  let codeVerifier: string | null = null;
+  if (row.pkce_verifier_enc) {
+    try {
+      codeVerifier = await openSecret(
+        row.pkce_verifier_enc,
+        keyring,
+        buildTokenAad(row.state_hash, row.provider, 'pkce_verifier'),
+      );
+    } catch {
+      await clearOAuthStateVerifier(c.env.DB, row.state_hash);
+      return c.redirect('/app/connections?error=invalid_state', 303);
+    }
+  }
+  const config = getOAuthConfig(provider, c.env);
+  if (!config) {
+    return c.redirect('/app/connections?error=provider_not_configured', 303);
+  }
+  const appUrl = c.env.APP_URL ?? new URL(c.req.url).origin;
+  const redirectUri = `${appUrl.replace(/\/$/, '')}/oauth/connectors/${provider}/callback`;
+  let tokenResponse;
+  try {
+    tokenResponse = await exchangeAuthorizationCode({
+      tokenUrl: config.tokenEndpoint,
+      clientId: config.clientId,
+      clientSecret: config.clientSecret,
+      code,
+      redirectUri,
+      codeVerifier: codeVerifier ?? '',
+      fetcher,
+    });
+  } catch {
+    await clearOAuthStateVerifier(c.env.DB, row.state_hash);
+    return c.redirect('/app/connections?error=token_exchange_failed', 303);
+  }
+  await clearOAuthStateVerifier(c.env.DB, row.state_hash);
+  const plan = await getUserPlan(c.env.DB, user.id);
+  const accessExpiresAt = tokenResponse.expires_in
+    ? Date.now() + tokenResponse.expires_in * 1000
+    : null;
+  const scopes = tokenResponse.scope ?? config.scopes;
+  try {
+    if (row.connection_id) {
+      await updateConnectionTokens(
+        c.env.DB,
+        user.id,
+        row.connection_id,
+        {
+          accessToken: tokenResponse.access_token,
+          refreshToken: tokenResponse.refresh_token ?? null,
+          scopes,
+          accessExpiresAt,
+          status: 'active',
+        },
+        keyring,
+      );
+    } else {
+      await createConnection(
+        c.env.DB,
+        user.id,
+        {
+          provider,
+          authType: row.auth_type,
+          displayName: provider,
+          scopes,
+          accessToken: tokenResponse.access_token,
+          refreshToken: tokenResponse.refresh_token ?? null,
+          accessExpiresAt,
+        },
+        keyring,
+        plan,
+      );
+    }
+  } catch (error) {
+    return c.redirect(
+      `/app/connections?error=${encodeURIComponent((error as Error).message)}`,
+      303,
+    );
+  }
+  return c.redirect(row.return_to || '/app/connections', 303);
+}
+
 export async function handleRevokeConnectionWeb(c: Context<AppEnv>): Promise<Response> {
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
   const id = c.req.param('id') ?? '';
+  const conn = await getConnection(c.env.DB, user.id, id);
+  if (conn) {
+    const config = getOAuthConfig(conn.provider, c.env);
+    if (config?.revokeEndpoint) {
+      const keyring = parseKeyringFromEnv(
+        c.env.CONNECTOR_TOKEN_KEY,
+        c.env.CONNECTOR_TOKEN_KEY_PREVIOUS,
+        c.env.CONNECTOR_TOKEN_KEY_VERSION,
+      );
+      const token = await readAccessToken(conn, keyring).catch(() => null);
+      if (token) {
+        await revokeOAuthToken({
+          revokeUrl: config.revokeEndpoint,
+          token,
+          clientId: config.clientId,
+          clientSecret: config.clientSecret,
+          fetcher: (url, init) => fetch(url, init),
+        }).catch(() => {});
+      }
+    }
+  }
   await revokeConnection(c.env.DB, user.id, id);
   return c.redirect('/app/connections?notice=revoked', 303);
 }

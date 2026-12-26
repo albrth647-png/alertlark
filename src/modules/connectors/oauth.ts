@@ -53,10 +53,6 @@ export function buildAuthorizeUrl(params: {
   return url.toString();
 }
 
-export function isExpired(expiresAt: number, now = Date.now()): boolean {
-  return expiresAt < now;
-}
-
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 export interface TokenResponse {
@@ -93,7 +89,7 @@ export async function exchangeAuthorizationCode(params: {
   clientSecret?: string | null;
   code: string;
   redirectUri: string;
-  codeVerifier: string;
+  codeVerifier?: string;
   fetcher?: Fetcher;
 }): Promise<TokenResponse> {
   const fetcher = params.fetcher ?? ((url, init) => fetch(url, init));
@@ -102,8 +98,8 @@ export async function exchangeAuthorizationCode(params: {
     code: params.code,
     redirect_uri: params.redirectUri,
     client_id: params.clientId,
-    code_verifier: params.codeVerifier,
   };
+  if (params.codeVerifier) body.code_verifier = params.codeVerifier;
   if (params.clientSecret) body.client_secret = params.clientSecret;
   return postForm(params.tokenUrl, body, fetcher);
 }

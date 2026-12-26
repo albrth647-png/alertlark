@@ -1,0 +1,5 @@
+# yaml-language-server: $schema=https://cdn.jsdelivr.net/gh/rhysd/actionlint@latest/actionlint.schema.json
+lint:
+  message-ignores:
+    '.github/workflows/*.yml':
+      - 'SC2086:'

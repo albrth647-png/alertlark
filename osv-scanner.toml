@@ -1,0 +1,8 @@
+# Configuración de osv-scanner para AlertLark.
+# Colocar este archivo junto a package-lock.json.
+
+# Ejemplo para ignorar una vulnerabilidad:
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# reason = "no afecta este uso"
+# expiry = "2027-01-01"

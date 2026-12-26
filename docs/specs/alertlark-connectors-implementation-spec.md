@@ -1,7 +1,7 @@
 # AlertLark — Especificación técnica: conectores de aplicaciones (propuesta)
 
 **Fecha:** 2026-12-25
-**Estado:** Propuesta técnica para revisión del fundador. **No aprobada; sin cambios de código, configuración, migraciones ni issues creados.**
+**Estado:** Propuesta técnica. Implementación WIP en rama `feat/connectors` (C2–C4), migración renombrada a `0008_connectors.sql`; no desplegado ni aplicado en D1 remota.
 **Documentos relacionados:** [Discovery](../plans/alertlark-connectors-discovery.md) · [Backlog](../plans/alertlark-connectors-backlog.md) · [Apps 2026](../research/alertlark-connectors-apps-2026.md) · [Opciones de monitoreo](../research/alertlark-monitoring-use-cases-2026.md) · [Precios y redes](../research/alertlark-connectors-pricing-social-2026.md) · [Plan de completitud](../plans/alertlark-completeness-plan.md) · [Prioridades P0–P4](../plans/alertlark-priority-roadmap.md)
 
 > **Cómo usar este documento:** es la fuente de diseño para implementar la línea de conectores si el fundador la aprueba. Cada sección distingue **contrato propuesto** (lo que hay que respetar al implementar) de **decisión pendiente**. Si una decisión no está aprobada, no se implementa: primero se actualiza `blueprint/MEMORY.md`, esta especificación y el backlog.
@@ -105,7 +105,6 @@ flowchart LR
 | `src/modules/connectors/oauth.ts`                | Generación/validación de `state`, PKCE, armado de URLs, intercambio y refresh   |
 | `src/modules/connectors/service.ts`              | CRUD de conexiones, estados, cifrado, auditoría, desconexión/reconexión, cuotas |
 | `src/modules/connectors/input.ts`                | Schemas Zod de configuración de conexión, `source_config` y refs                |
-| `src/modules/connectors/errors.ts`               | Códigos de error normalizados y mapeo a salud/retry                             |
 | `src/modules/connectors/providers/<provider>.ts` | Adaptador por proveedor: auth, recursos, snapshot, normalización                |
 | `src/modules/connectors/custom.ts`               | Conector personalizado (API token/OAuth; MCP en módulo separado si se aprueba)  |
 | `src/modules/connectors/mcp.ts`                  | Cliente MCP condicionado a decisión (no crear sin aprobación)                   |
@@ -116,7 +115,7 @@ flowchart LR
 
 **Regla de dependencias:** `connectors` no importa `web` ni `api`; `checker` usa una interfaz de `connectors` (no al revés); `web`/`api` orquestan y validan sesión/CSRF; `crypto` no depende de D1.
 
-## 4. Modelo de datos propuesto (`migrations/0006_connectors.sql`)
+## 4. Modelo de datos propuesto (`migrations/0008_connectors.sql`)
 
 > Migración aditiva y revisada antes de aplicar. Cualquier cambio a `monitors` debe probarse con datos existentes (backup D1 previo, comparación de filas/hashes). No aplicar en remoto sin aprobación y backup.
 
@@ -440,7 +439,7 @@ Reglas del contrato:
 - `getSnapshot` **no** acepta URLs arbitrarias del cuerpo HTTP; solo `resourceRef` validado contra el proveedor. Para custom/MCP, URL validada por SSRF/allowlist (sección 9).
 - `getSnapshot` no hace POST/PUT/PATCH/DELETE salvo los endpoints de token/refresh/revoke definidos en `oauth`; en pruebas se verifica que el método HTTP de lectura sea GET/consulta declarada y no se llamen endpoints de escritura.
 - `content` se produce con la función común de normalización (sección 6.4); si supera 200 KB se lanza `snapshot_too_large` (no truncar en silencio).
-- Errores normalizados con `ConnectorError` (`code`, `retryable`, `httpStatus?`, `providerMessage?` saneado). El checker decide salud/retry con la tabla 7.2.
+- Errores normalizados con códigos saneados; el checker decide salud/retry con la tabla 7.2.
 - Cualquier nueva operación de lectura necesita tests de contrato y revisión de scopes/términos.
 
 ### 6.3 `source_config` (versión 1)
@@ -669,7 +668,7 @@ sequenceDiagram
 | `provider_4xx` (400/404 inesperado)           | No                             | `error` si es de configuración                | `degraded` estructural                                              | `provider_error`                   |
 | `internal_error`                              | Según caso                     | `active`                                      | Fallo del check; 2 consecutivos ⇒ `degraded`; log con request_id    | `internal_error`                   |
 
-- Los códigos exactos se documentan en `src/modules/connectors/errors.ts`; los mensajes de proveedor se sanean (sin tokens, sin cuerpos completos) y se guardan como máximo 300 caracteres.
+- Los códigos exactos se documentan en la tabla 7.2; los mensajes de proveedor se sanean (sin tokens, sin cuerpos completos) y se guardan como máximo 300 caracteres.
 - Al recuperarse un monitor (`primer check válido`), se emite `monitor.recovered` y se reanuda el baseline congelado; no se borra el candidato pendiente salvo que el pipeline lo resuelva.
 
 ### 7.3 Contrato de eventos, API y evidencia
@@ -882,7 +881,7 @@ flowchart LR
 
 ### 12.3 Migración y rollback
 
-- Antes de aplicar `0006_connectors.sql` en D1 remota: backup export (`wrangler d1 export`), prueba local con migraciones aplicadas, revisión de triggers/índices, verificación de row counts de `monitors`, `snapshots`, `events`.
+- Antes de aplicar `0008_connectors.sql` en D1 remota: backup export (`wrangler d1 export`), prueba local con migraciones aplicadas, revisión de triggers/índices, verificación de row counts de `monitors`, `snapshots`, `events`.
 - La migración es aditiva sobre tablas (`connections`, `oauth_connection_states`, `connector_usage_daily`) y columnas nuevas en `monitors`; no modifica datos existentes. Los triggers de invariantes se aplican después de añadir columnas y antes de habilitar el flag.
 - Rollback de código: `CONNECTORS_ENABLED=false` y deploy de versión anterior; las columnas extra no rompen el código viejo si las consultas seleccionan columnas explícitas (revisar `SELECT *`). No hacer `DROP` de columnas/tablas en producción sin aprobación y backup; los datos conectados quedan inertes.
 - Después de habilitar un proveedor y si hay incidente: quitar de `CONNECTORS_PROVIDERS`, desconectar conexiones afectadas, rotar secretos del proveedor si aplica; monitorear logs/DB.

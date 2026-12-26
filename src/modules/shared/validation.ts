@@ -31,8 +31,6 @@ const consentSchema = z.preprocess(
 
 export const waitlistRoleSchema = z.enum(['agency', 'freelancer', 'developer', 'other']);
 
-export type WaitlistRole = z.infer<typeof waitlistRoleSchema>;
-
 export const waitlistSchema = z
   .object({
     email: emailSchema,
@@ -58,11 +56,7 @@ export const waitlistSchema = z
     }
   });
 
-export type WaitlistInput = z.infer<typeof waitlistSchema>;
-
 export type RuleType = 'ignore_line_contains' | 'ignore_regex';
-
-export const ruleTypeSchema = z.enum(['ignore_line_contains', 'ignore_regex']);
 
 export const rulePatternLimits = {
   ignore_line_contains: 500,
@@ -200,6 +194,8 @@ export function validateRulePattern(
       };
     }
     try {
+      // isDangerousRegex() rejected unsafe patterns above.
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
       new RegExp(pattern);
     } catch {
       return {

@@ -75,8 +75,7 @@ done
 check_health() {
   local url="${WORKER_URL%/}/health"
   echo "Health check: $url"
-  local attempt
-  for attempt in 1 2 3 4 5; do
+  for _ in 1 2 3 4 5; do
     if curl -fsS --max-time 10 "$url"; then
       echo
       return 0

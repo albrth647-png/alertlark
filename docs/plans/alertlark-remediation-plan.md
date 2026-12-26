@@ -37,7 +37,7 @@ Plan para corregir todas las brechas detectadas entre la documentación y el có
 
 ### Fuera de alcance
 
-- Conectores de aplicaciones: siguen en discovery, sin aprobación ni código.
+- Conectores de aplicaciones: WIP en rama `feat/connectors` (C2–C4 implementados localmente, no desplegados); `CONNECTORS_ENABLED=false`; migración `0008` no aplicada en D1 remota.
 - Features de los issues existentes `#2` y `#4`–`#12`.
 - Activar `PAYMENTS_ENABLED=true`: queda condicionado a `#1`, P10 y P11.
 - IA/LLM, MCP, screenshots, navegador headless, canales nativos, white-label y plan Agency.

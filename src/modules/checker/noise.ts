@@ -22,6 +22,8 @@ function containsLiteral(segment: string, pattern: string): boolean {
 
 function matchesRegex(segment: string, pattern: string): boolean {
   try {
+    // Pattern was validated with isDangerousRegex() before storage.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     return new RegExp(pattern).test(segment);
   } catch {
     return false;

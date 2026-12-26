@@ -84,6 +84,7 @@ const monitor: MonitorRow = {
   source_type: 'web_html',
   connection_id: null,
   source_config: null,
+  source_config_hash: null,
   source_label: null,
   client_label: 'Acme',
   interval_minutes: 60,

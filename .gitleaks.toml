@@ -1,0 +1,11 @@
+title = "AlertLark"
+
+[allowlist]
+description = "Archivos de test y migraciones"
+paths = [
+  "test/",
+  "migrations/",
+]
+regexes = [
+  "EXAMPLE_SECRET",
+]

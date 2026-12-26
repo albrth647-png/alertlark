@@ -1,0 +1,4 @@
+{
+  "fileExtensions": ["ts", "js", "mjs"],
+  "tsConfig": "./tsconfig.json"
+}

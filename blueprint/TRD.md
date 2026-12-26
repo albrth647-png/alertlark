@@ -65,3 +65,7 @@
 - **Baja demanda:** el producto puede no tener tracción. Mitigación: validación con 30 agencias + 10 developers, reportes de muestra, entrevistas y 3 pilotos/pre-ventas antes de construir todo; criterio de abandono en [PHASES](PHASES.md).
 - **Dependencia de GitHub OAuth:** caída o cuentas sin email. Mitigación: error claro y magic link en Fase 5.
 - **Riesgo de SSRF/abuso:** usuarios pueden intentar que el Worker acceda a URLs internas o ajenas. Mitigación: validación estricta de URLs y redirects en [SECURITY](SECURITY.md).
+
+## Conectores (WIP en rama `feat/connectors`)
+
+Implementación local de C2–C4; no desplegado; `CONNECTORS_ENABLED=false`.

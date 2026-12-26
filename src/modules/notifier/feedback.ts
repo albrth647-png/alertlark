@@ -38,21 +38,6 @@ export async function setEventFeedback(
   return true;
 }
 
-export async function getEventFeedback(
-  db: D1Database,
-  userId: string,
-  eventId: string,
-): Promise<FeedbackVerdict | null> {
-  const row = await db
-    .prepare('SELECT verdict FROM event_feedback WHERE event_id = ? AND user_id = ?')
-    .bind(eventId, userId)
-    .first<{ verdict: string }>();
-  if (!row) return null;
-  return row.verdict === 'useful' || row.verdict === 'noise'
-    ? (row.verdict as FeedbackVerdict)
-    : null;
-}
-
 export async function feedbackCountsForMonitor(
   db: D1Database,
   monitorId: string,

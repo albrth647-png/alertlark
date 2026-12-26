@@ -118,3 +118,7 @@ La verificación de firmas y el tratamiento de callbacks se detallan en [SECURIT
 - **Datos existentes:** no hay datos de producción; el proyecto es greenfield. El esqueleto de Fase 0 incluye una migración inicial sin aplicar a producción.
 - **Estrategia:** migraciones SQL versionadas en `migrations/` aplicadas con `wrangler d1 migrations apply DB --remote`; antes de Fase 1 la migración inicial debe reflejar todas las tablas e índices de este documento (o añadir `0002_verified_evidence.sql` si `0001` ya se aplicó en local).
 - **Riesgos de calidad:** no aplican datos heredados; el riesgo es que una migración futura rompa datos productivos. Mitigación: migraciones aditivas, export previo y prueba en D1 local antes de producción.
+
+## Conectores (WIP, migración `0008_connectors.sql` no aplicada en D1 remota)
+
+Tablas: `connections`, `oauth_connection_states`, `connector_usage_daily`; columnas/triggers en `monitors` (`source_type`, `connection_id`, `source_config`, `source_config_hash`, `source_label`, `revoked_at` en connections). Detalle en `migrations/0008_connectors.sql`. `CONNECTORS_ENABLED=false`.

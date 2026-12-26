@@ -118,8 +118,55 @@ export function connectorsEnabled(env: Env): boolean {
   );
 }
 
+function parseAllowlist(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+export function connectorsProvidersAllowlist(env: Env): string[] {
+  return parseAllowlist(env.CONNECTORS_PROVIDERS);
+}
+
+export function connectorsBetaUsers(env: Env): string[] {
+  return parseAllowlist(env.CONNECTORS_BETA_USER_IDS);
+}
+
+export function connectorsBetaAllowed(env: Env, userId?: string): boolean {
+  if (!connectorsEnabled(env)) return false;
+  const allowlist = connectorsBetaUsers(env);
+  if (allowlist.length === 0) return true;
+  if (!userId) return false;
+  return allowlist.includes(userId);
+}
+
+export function customConnectorsEnabled(env: Env): boolean {
+  if (!connectorsEnabled(env)) return false;
+  const raw = env.CONNECTORS_CUSTOM_ENABLED;
+  if (raw === undefined || raw.trim() === '') return false;
+  const normalized = raw.trim().toLowerCase();
+  return (
+    normalized !== 'false' && normalized !== '0' && normalized !== 'off' && normalized !== 'no'
+  );
+}
+
+export function providerAllowedByAllowlist(env: Env, providerId: string): boolean {
+  const allowlist = connectorsProvidersAllowlist(env);
+  if (allowlist.length === 0) return true;
+  return allowlist.includes(providerId);
+}
+
 export function providerEnabled(env: Env, providerId: string): boolean {
   if (!connectorsEnabled(env)) return false;
+  if (!providerAllowedByAllowlist(env, providerId)) return false;
+  if (
+    (providerId === 'custom_api' || providerId === 'custom_oauth' || providerId === 'mcp') &&
+    !customConnectorsEnabled(env)
+  ) {
+    return false;
+  }
   const key = `CONNECTORS_${providerId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ENABLED`;
   const raw = (env as unknown as Record<string, string | undefined>)[key];
   if (raw === undefined || raw.trim() === '') return true;

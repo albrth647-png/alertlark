@@ -1,0 +1,4 @@
+# Configuración de ShellCheck
+disable=SC2086
+shell=bash
+external-sources=true

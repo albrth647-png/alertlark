@@ -31,6 +31,9 @@ export default defineConfig(async () => {
       // single test can exceed Vitest's 5 s default without being hung or slow in isolation.
       testTimeout: 30_000,
       hookTimeout: 30_000,
+      coverage: {
+        provider: 'istanbul' as const,
+      },
     },
   };
 });

@@ -112,8 +112,12 @@ describe('connectors checker (CONN-CHK)', () => {
     await runScheduledTick(env.DB, t0, fetch, 'https://alertlark.test', true, null, keyring);
 
     // Change the source content.
-    await env.DB.prepare('UPDATE monitors SET source_config = ? WHERE id = ?')
-      .bind(JSON.stringify({ connectionId: conn.id, content: 'v2' }), monitor.id)
+    const updatedConfig = JSON.stringify({ connectionId: conn.id, content: 'v2' });
+    const updatedHash = await sha256Hex(updatedConfig);
+    await env.DB.prepare(
+      'UPDATE monitors SET source_config = ?, source_config_hash = ? WHERE id = ?',
+    )
+      .bind(updatedConfig, updatedHash, monitor.id)
       .run();
     const t1 = t0 + 60 * 60 * 1000;
     await runScheduledTick(env.DB, t1, fetch, 'https://alertlark.test', true, null, keyring);

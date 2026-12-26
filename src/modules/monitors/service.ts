@@ -1,8 +1,9 @@
 import { DomainError } from '../shared/errors';
 import { writeAuditLog } from '../shared/audit';
 import { getPlanLimits, type PlanId, type PlanLimits } from '../shared/plans';
-import { generateToken } from '../shared/tokens';
+import { generateToken, sha256Hex } from '../shared/tokens';
 import { validatePublicUrl } from '../shared/url';
+import { validateSourceConfig } from '../connectors/source-config';
 import type { MonitorCreateInput, MonitorUpdateInput } from './input';
 
 export interface MonitorRow {
@@ -14,6 +15,7 @@ export interface MonitorRow {
   source_type: string;
   connection_id: string | null;
   source_config: string | null;
+  source_config_hash: string | null;
   source_label: string | null;
   client_label: string | null;
   interval_minutes: number;
@@ -38,7 +40,7 @@ export interface MonitorRow {
   updated_at: number;
 }
 
-const MONITOR_COLUMNS = `id, user_id, name, url, selector, source_type, connection_id, source_config, source_label, client_label, interval_minutes,
+const MONITOR_COLUMNS = `id, user_id, name, url, selector, source_type, connection_id, source_config, source_config_hash, source_label, client_label, interval_minutes,
   verify_enabled, verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds,
   webhook_url, active, health_status, health_reason,
   degraded_at, last_checked_at, last_success_at, last_hash, last_raw_hash, baseline_snapshot_id,
@@ -102,6 +104,10 @@ export async function createMonitor(
   validateUrlField(input.webhook_url, 'Webhook URL');
 
   const sourceType = input.source_type ?? 'web_html';
+  let sourceConfigHash: string | null = null;
+  if (sourceType === 'connected_app' && input.source_config) {
+    sourceConfigHash = await sha256Hex(input.source_config);
+  }
   if (sourceType === 'connected_app') {
     if (!input.connection_id) {
       throw new DomainError(
@@ -112,15 +118,28 @@ export async function createMonitor(
     }
     // Validate ownership + active status.
     const conn = await db
-      .prepare('SELECT id, user_id, status FROM connections WHERE id = ? AND user_id = ?')
+      .prepare('SELECT id, user_id, status, provider FROM connections WHERE id = ? AND user_id = ?')
       .bind(input.connection_id, userId)
-      .first<{ id: string; user_id: string; status: string }>();
+      .first<{ id: string; user_id: string; status: string; provider: string }>();
     if (!conn) {
       throw new DomainError(403, 'forbidden', 'Connection not found.');
     }
     if (conn.status !== 'active') {
       throw new DomainError(400, 'invalid_monitor', 'Connection is not active.');
     }
+    if (!input.source_config) {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'source_config is required for connected monitors.',
+      );
+    }
+    try {
+      JSON.parse(input.source_config);
+    } catch {
+      throw new DomainError(400, 'invalid_monitor', 'source_config must be valid JSON.');
+    }
+    validateSourceConfig(conn.provider, input.source_config);
     const connectedCount = await db
       .prepare(
         "SELECT COUNT(*) AS c FROM monitors WHERE user_id = ? AND source_type = 'connected_app' AND active = 1",
@@ -143,11 +162,11 @@ export async function createMonitor(
          id, user_id, name, url, selector, client_label, interval_minutes, verify_enabled,
          verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds,
          webhook_url, webhook_secret, active, health_status,
-         source_type, connection_id, source_config, source_label,
+         source_type, connection_id, source_config, source_config_hash, source_label,
          consecutive_failures, next_check_at, created_at, updated_at
        )
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'healthy',
-              ?, ?, ?, ?, 0, ?, ?, ?
+              ?, ?, ?, ?, ?, 0, ?, ?, ?
         WHERE (SELECT COUNT(*) FROM monitors WHERE user_id = ? AND active = 1) < ?`,
     )
     .bind(
@@ -167,6 +186,7 @@ export async function createMonitor(
       sourceType,
       input.connection_id ?? null,
       input.source_config ?? null,
+      sourceConfigHash,
       input.source_label ?? null,
       now,
       now,
@@ -220,6 +240,52 @@ export async function updateMonitor(
   if (patch.url !== undefined) validateUrlField(patch.url, 'URL');
   if (patch.webhook_url !== undefined) validateUrlField(patch.webhook_url, 'Webhook URL');
 
+  const nextSourceType = patch.source_type ?? existing.source_type;
+  const nextConnectionId =
+    patch.connection_id !== undefined ? patch.connection_id : existing.connection_id;
+  const nextSourceConfig =
+    patch.source_config !== undefined ? patch.source_config : existing.source_config;
+  const nextSourceLabel =
+    patch.source_label !== undefined ? patch.source_label : existing.source_label;
+
+  if (nextSourceType === 'connected_app') {
+    if (!nextConnectionId) {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'connection_id is required for connected monitors.',
+      );
+    }
+    const conn = await db
+      .prepare('SELECT id, user_id, status, provider FROM connections WHERE id = ? AND user_id = ?')
+      .bind(nextConnectionId, userId)
+      .first<{ id: string; user_id: string; status: string; provider: string }>();
+    if (!conn) {
+      throw new DomainError(403, 'forbidden', 'Connection not found.');
+    }
+    if (conn.status !== 'active') {
+      throw new DomainError(400, 'invalid_monitor', 'Connection is not active.');
+    }
+    if (!nextSourceConfig) {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'source_config is required for connected monitors.',
+      );
+    }
+    try {
+      JSON.parse(nextSourceConfig);
+    } catch {
+      throw new DomainError(400, 'invalid_monitor', 'source_config must be valid JSON.');
+    }
+    validateSourceConfig(conn.provider, nextSourceConfig);
+  }
+
+  const nextSourceConfigHash =
+    nextSourceType === 'connected_app' && nextSourceConfig
+      ? await sha256Hex(nextSourceConfig)
+      : null;
+
   const next = {
     name: patch.name ?? existing.name,
     client_label: patch.client_label !== undefined ? patch.client_label : existing.client_label,
@@ -234,14 +300,21 @@ export async function updateMonitor(
       patch.webhook_retry_base_seconds ?? existing.webhook_retry_base_seconds,
   };
 
-  const resetBaseline = next.url !== existing.url || next.selector !== existing.selector;
+  const resetBaseline =
+    next.url !== existing.url ||
+    next.selector !== existing.selector ||
+    nextSourceType !== existing.source_type ||
+    nextConnectionId !== existing.connection_id ||
+    nextSourceConfig !== existing.source_config;
 
   const updateStatement = db
     .prepare(
       `UPDATE monitors
           SET name = ?, client_label = ?, url = ?, selector = ?, interval_minutes = ?,
               webhook_url = ?, verify_enabled = ?, verify_delay_seconds = ?,
-              webhook_max_attempts = ?, webhook_retry_base_seconds = ?, updated_at = ?
+              webhook_max_attempts = ?, webhook_retry_base_seconds = ?,
+              source_type = ?, connection_id = ?, source_config = ?, source_config_hash = ?,
+              source_label = ?, updated_at = ?
         WHERE id = ? AND user_id = ?`,
     )
     .bind(
@@ -255,6 +328,11 @@ export async function updateMonitor(
       next.verify_delay_seconds,
       next.webhook_max_attempts,
       next.webhook_retry_base_seconds,
+      nextSourceType,
+      nextConnectionId,
+      nextSourceConfig,
+      nextSourceConfigHash,
+      nextSourceLabel,
       now,
       monitorId,
       userId,

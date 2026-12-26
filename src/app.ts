@@ -10,7 +10,9 @@ import { handleAppPage } from './modules/web/dashboard';
 import {
   handleConnectionsPage,
   handleCreateConnectionWeb,
+  handleOAuthCallback,
   handleRevokeConnectionWeb,
+  handleStartConnectionWeb,
 } from './modules/web/connections';
 import { requireApiKey, requireSession } from './modules/api/middleware';
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from './modules/api/api-keys';
@@ -144,6 +146,8 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/app', handleAppPage);
   app.get('/app/connections', handleConnectionsPage);
   app.post('/app/connections', handleCreateConnectionWeb);
+  app.post('/app/connections/:provider/start', (c) => handleStartConnectionWeb(c));
+  app.get('/oauth/connectors/:provider/callback', (c) => handleOAuthCallback(c, webhookFetcher));
   app.post('/app/connections/:id/revoke', handleRevokeConnectionWeb);
   app.get('/app/monitors/new', handleNewMonitorPage);
   app.post('/app/monitors', handleCreateMonitor);

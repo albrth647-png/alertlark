@@ -11,9 +11,17 @@ import {
   listConnections,
   type ConnectionRow,
 } from '../connectors/service';
+import { connectorsEnabled, connectorsBetaAllowed, providerEnabled } from '../connectors/registry';
 
 function userId(c: Context<AppEnv>): string {
   return c.get('apiUserId') ?? '';
+}
+
+function connectorsGuard(c: Context<AppEnv>, userIdValue: string): Response | null {
+  if (!connectorsEnabled(c.env) || !connectorsBetaAllowed(c.env, userIdValue)) {
+    return jsonError(c, 403, 'connectors_disabled', 'Connectors are disabled.');
+  }
+  return null;
 }
 
 function keyringFromEnv(c: Context<AppEnv>) {
@@ -42,14 +50,20 @@ function domainError(c: Context<AppEnv>, error: unknown): Response | null {
 }
 
 export async function handleListConnectionsApi(c: Context<AppEnv>): Promise<Response> {
-  const connections = await listConnections(c.env.DB, userId(c));
+  const uid = userId(c);
+  const guard = connectorsGuard(c, uid);
+  if (guard) return guard;
+  const connections = await listConnections(c.env.DB, uid);
   c.header('Cache-Control', 'no-store');
   return c.json({ data: connections.map(toSafeConnection) });
 }
 
 export async function handleGetConnectionApi(c: Context<AppEnv>): Promise<Response> {
+  const uid = userId(c);
+  const guard = connectorsGuard(c, uid);
+  if (guard) return guard;
   const id = c.req.param('id') ?? '';
-  const conn = await getConnection(c.env.DB, userId(c), id);
+  const conn = await getConnection(c.env.DB, uid, id);
   if (!conn) {
     return jsonError(c, 404, 'not_found', 'Connection not found.');
   }
@@ -58,20 +72,35 @@ export async function handleGetConnectionApi(c: Context<AppEnv>): Promise<Respon
 }
 
 export async function handleDeleteConnectionApi(c: Context<AppEnv>): Promise<Response> {
+  const uid = userId(c);
+  const guard = connectorsGuard(c, uid);
+  if (guard) return guard;
   const id = c.req.param('id') ?? '';
-  const deleted = await deleteConnection(c.env.DB, userId(c), id);
-  if (!deleted) {
-    return jsonError(c, 404, 'not_found', 'Connection not found.');
+  try {
+    const deleted = await deleteConnection(c.env.DB, uid, id);
+    if (!deleted) {
+      return jsonError(c, 404, 'not_found', 'Connection not found.');
+    }
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
   }
   c.header('Cache-Control', 'no-store');
   return c.body(null, 204);
 }
 
 export async function handleListConnectionResourcesApi(c: Context<AppEnv>): Promise<Response> {
+  const uid = userId(c);
+  const guard = connectorsGuard(c, uid);
+  if (guard) return guard;
   const id = c.req.param('id') ?? '';
-  const conn = await getConnection(c.env.DB, userId(c), id);
+  const conn = await getConnection(c.env.DB, uid, id);
   if (!conn) {
     return jsonError(c, 404, 'not_found', 'Connection not found.');
+  }
+  if (!providerEnabled(c.env, conn.provider)) {
+    return jsonError(c, 403, 'provider_disabled', 'Provider is disabled.');
   }
   const adapter = getAdapter(conn.provider);
   if (!adapter) {
@@ -94,13 +123,16 @@ export async function handleListConnectionResourcesApi(c: Context<AppEnv>): Prom
 }
 
 export async function handleGetConnectionUsageApi(c: Context<AppEnv>): Promise<Response> {
+  const uid = userId(c);
+  const guard = connectorsGuard(c, uid);
+  if (guard) return guard;
   const id = c.req.param('id') ?? '';
-  const conn = await getConnection(c.env.DB, userId(c), id);
+  const conn = await getConnection(c.env.DB, uid, id);
   if (!conn) {
     return jsonError(c, 404, 'not_found', 'Connection not found.');
   }
   const result = await c.env.DB.prepare(
-    `SELECT day_start_at, checks_total, checks_success, checks_failed, provider_calls, provider_429, bytes_read, updated_at
+    `SELECT day_start_at, provider, api_calls, api_errors, api_rate_limited, snapshot_bytes, updated_at
        FROM connector_usage_daily WHERE connection_id = ? ORDER BY day_start_at DESC LIMIT 30`,
   )
     .bind(id)

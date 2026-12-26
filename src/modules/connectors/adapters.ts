@@ -42,7 +42,3 @@ export function registerAdapter(adapter: ConnectorAdapter): void {
 export function getAdapter(provider: string): ConnectorAdapter | undefined {
   return adapters.get(provider);
 }
-
-export function listAdapters(): ConnectorAdapter[] {
-  return [...adapters.values()];
-}

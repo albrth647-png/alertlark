@@ -1,4 +1,3 @@
-import { DomainError } from '../shared/errors';
 import { writeAuditLog } from '../shared/audit';
 import { sha256Hex } from '../shared/tokens';
 
@@ -115,5 +114,3 @@ export async function getUserPlan(db: D1Database, userId: string): Promise<strin
     .first<{ plan: string }>();
   return row?.plan ?? 'free';
 }
-
-export { DomainError };

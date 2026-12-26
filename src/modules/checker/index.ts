@@ -1,7 +1,7 @@
 import type { Env } from '../shared/env';
 import { log } from '../shared/log';
 import { sha256Hex } from '../shared/tokens';
-import { getMonitor, type MonitorRow } from '../monitors/service';
+import { getMonitor, type MonitorRow, planLimitsForPlan } from '../monitors/service';
 import { fetchPage, type Fetcher } from './fetch';
 import { fetchConnectedSnapshot } from './sources';
 import { recordUsage } from '../connectors/usage';
@@ -459,6 +459,7 @@ async function resolveCandidate(
 }
 
 import { flagEnabled } from '../shared/env';
+import { connectorsEnabled as connectorsFlagEnabled } from '../connectors/registry';
 
 async function processMonitor(
   db: D1Database,
@@ -468,9 +469,43 @@ async function processMonitor(
   appUrl: string,
   verificationEnabled: boolean,
   keyring: Keyring = {},
+  connectorsEnabledFlag = true,
 ): Promise<void> {
   const interval = monitor.interval_minutes;
   const baselineRawLength = await currentBaselineRawLength(db, monitor);
+
+  if (monitor.source_type === 'connected_app' && monitor.connection_id) {
+    const userRow = await db
+      .prepare('SELECT plan FROM users WHERE id = ?')
+      .bind(monitor.user_id)
+      .first<{ plan: string }>();
+    const limits = planLimitsForPlan(userRow?.plan ?? 'free');
+    if (limits.maxConnectedChecksPerDay <= 0) {
+      await db
+        .prepare(
+          'UPDATE monitors SET last_checked_at = ?, next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+        )
+        .bind(now, addMinutes(now, interval), now, monitor.id, monitor.user_id)
+        .run();
+      return;
+    }
+    const day = now - (now % 86400000);
+    const usage = await db
+      .prepare(
+        'SELECT api_calls FROM connector_usage_daily WHERE connection_id = ? AND day_start_at = ?',
+      )
+      .bind(monitor.connection_id, day)
+      .first<{ api_calls: number }>();
+    if ((usage?.api_calls ?? 0) >= limits.maxConnectedChecksPerDay) {
+      await db
+        .prepare(
+          'UPDATE monitors SET last_checked_at = ?, next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+        )
+        .bind(now, addMinutes(now, interval), now, monitor.id, monitor.user_id)
+        .run();
+      return;
+    }
+  }
 
   const fetched =
     monitor.source_type === 'connected_app'
@@ -481,6 +516,7 @@ async function processMonitor(
           baselineRawLength,
           keyring,
           fetcher,
+          connectorsEnabledFlag,
         )
       : await fetchPage(monitor.url, monitor.selector, baselineRawLength, fetcher);
 
@@ -539,7 +575,10 @@ async function processMonitor(
       .prepare('SELECT * FROM change_candidates WHERE monitor_id = ? AND status = ? LIMIT 1')
       .bind(monitor.id, 'pending')
       .first<CandidateRow>();
-    if (pending) {
+    const connectionStructural =
+      fetched.kind === 'structural' &&
+      /connection_|auth_revoked|insufficient_scope|resource_not_found/i.test(fetched.reason);
+    if (pending && !connectionStructural) {
       const attempts = pending.verify_attempts + 1;
       if (attempts >= 3) {
         await db
@@ -565,7 +604,7 @@ async function processMonitor(
         db,
         monitor.connection_id,
         day,
-        { checksTotal: 1, checksFailed: 1, provider429: rateLimited ? 1 : 0 },
+        { apiCalls: 1, apiErrors: 1, apiRateLimited: rateLimited ? 1 : 0 },
         now,
       ).catch(() => {});
     }
@@ -585,7 +624,7 @@ async function processMonitor(
       db,
       monitor.connection_id,
       day,
-      { checksTotal: 1, checksSuccess: 1, providerCalls: 1, bytesRead: rawContent.length },
+      { apiCalls: 1, snapshotBytes: rawContent.length },
       now,
     ).catch(() => {});
   }
@@ -763,6 +802,7 @@ export async function runScheduledTick(
   verificationEnabled = true,
   paygateConfig: PayGateConfig | null = null,
   keyring: Keyring = {},
+  connectorsEnabledFlag = true,
 ): Promise<void> {
   const candidates = await db
     .prepare(
@@ -802,7 +842,16 @@ export async function runScheduledTick(
     const monitor = await getMonitor(db, row.user_id, row.id);
     if (!monitor) continue;
     try {
-      await processMonitor(db, monitor, now, fetcher, appUrl, verificationEnabled, keyring);
+      await processMonitor(
+        db,
+        monitor,
+        now,
+        fetcher,
+        appUrl,
+        verificationEnabled,
+        keyring,
+        connectorsEnabledFlag,
+      );
     } catch (error) {
       log('error', 'checker.monitor_failed', {
         monitor_id: monitor.id,
@@ -1078,6 +1127,7 @@ export async function runScheduled(
     flagEnabled(env.VERIFICATION_ENABLED, true),
     paygateConfig,
     keyring,
+    connectorsFlagEnabled(env),
   );
 }
 

@@ -35,6 +35,8 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | GET | `/app` | web |
 | GET | `/app/connections` | web |
 | POST | `/app/connections` | web |
+| POST | `/app/connections/:provider/start` | web / connectors |
+| GET | `/oauth/connectors/:provider/callback` | web / connectors |
 | POST | `/app/connections/:id/revoke` | web |
 | GET | `/app/monitors/new` | web |
 | POST | `/app/monitors` | web |

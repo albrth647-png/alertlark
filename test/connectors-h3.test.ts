@@ -292,29 +292,26 @@ describe('connectors h3 providers', () => {
       },
       keyring,
     );
-    const day = Date.now() - (Date.now() % 86400000);
+    const now = Date.now();
+    const day = now - (now % 86400000);
     await recordUsage(env.DB, conn.id, day, {
       checksTotal: 1,
-      checksSuccess: 1,
       providerCalls: 1,
       bytesRead: 10,
     });
     await recordUsage(env.DB, conn.id, day, { checksTotal: 1, checksFailed: 1 });
     const row = await env.DB.prepare(
-      'SELECT checks_total, checks_success, checks_failed, provider_calls, bytes_read FROM connector_usage_daily WHERE connection_id = ?',
+      'SELECT api_calls, api_errors, api_rate_limited, snapshot_bytes FROM connector_usage_daily WHERE connection_id = ?',
     )
       .bind(conn.id)
       .first<{
-        checks_total: number;
-        checks_success: number;
-        checks_failed: number;
-        provider_calls: number;
-        bytes_read: number;
+        api_calls: number;
+        api_errors: number;
+        api_rate_limited: number;
+        snapshot_bytes: number;
       }>();
-    expect(row!.checks_total).toBe(2);
-    expect(row!.checks_success).toBe(1);
-    expect(row!.checks_failed).toBe(1);
-    expect(row!.provider_calls).toBe(1);
-    expect(row!.bytes_read).toBe(10);
+    expect(row!.api_calls).toBe(2);
+    expect(row!.api_errors).toBe(1);
+    expect(row!.snapshot_bytes).toBe(10);
   });
 });

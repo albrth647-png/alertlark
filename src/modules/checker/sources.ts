@@ -19,6 +19,8 @@ export function parseSourceConfig(raw: string | null): ConnectedSourceConfig | n
   }
 }
 
+import { updateConnectionStatus } from '../connectors/service';
+
 export async function fetchConnectedSnapshot(
   db: D1Database,
   userId: string,
@@ -26,7 +28,11 @@ export async function fetchConnectedSnapshot(
   baselineRawLength: number,
   keyring: Keyring,
   fetcher: Fetcher = fetch,
+  connectorsEnabledFlag = true,
 ): Promise<FetchOutcome> {
+  if (!connectorsEnabledFlag) {
+    return { ok: false, kind: 'structural', reason: 'connectors_disabled' };
+  }
   const config = parseSourceConfig(monitor.source_config);
   if (!config || !monitor.connection_id) {
     return { ok: false, kind: 'structural', reason: 'invalid_source_config' };
@@ -53,6 +59,11 @@ export async function fetchConnectedSnapshot(
     const authFailure = /unauthoriz|401|missing_access_token|missing_token|forbidden/i.test(
       message,
     );
+    if (authFailure && connection) {
+      await updateConnectionStatus(db, userId, connection.id, 'needs_reauth', 'auth_revoked').catch(
+        () => {},
+      );
+    }
     return {
       ok: false,
       kind: authFailure ? 'structural' : 'network',
@@ -76,7 +87,3 @@ export async function fetchConnectedSnapshot(
   };
   return { ok: true, page };
 }
-
-// Re-export for tests/convenience.
-export { getConnection } from '../connectors/service';
-export type { ConnectionRow } from '../connectors/service';

@@ -1,7 +1,6 @@
 import { DomainError } from '../shared/errors';
 import { writeAuditLog } from '../shared/audit';
 import { getPlanLimits, type PlanId } from '../shared/plans';
-import { getUserPlan } from '../auth/api-keys';
 
 export interface OrderRow {
   id: string;
@@ -122,18 +121,6 @@ export async function listOrders(db: D1Database, userId: string): Promise<OrderR
     .bind(userId)
     .all<OrderRow>();
   return result.results;
-}
-
-export async function getOrder(
-  db: D1Database,
-  userId: string,
-  orderId: string,
-): Promise<OrderRow | null> {
-  const row = await db
-    .prepare(`SELECT ${ORDER_COLUMNS} FROM orders WHERE id = ? AND user_id = ?`)
-    .bind(orderId, userId)
-    .first<OrderRow>();
-  return row ?? null;
 }
 
 export async function getSubscriptionStatus(
@@ -902,5 +889,3 @@ export async function purgeExpiredData(
 
   return { deletedEvents };
 }
-
-export { getUserPlan };

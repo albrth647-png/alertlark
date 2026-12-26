@@ -37,7 +37,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 if [[ -z "$EXPORT" ]]; then
-  EXPORT="$(ls -1t backups/*.sql 2>/dev/null | head -n 1 || true)"
+  EXPORT="$(find backups -maxdepth 1 -type f -name '*.sql' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 1 | cut -d' ' -f2- || true)"
 fi
 if [[ -z "$EXPORT" || ! -f "$EXPORT" ]]; then
   echo "No backup export found. Pass a file path or create one with:" >&2
