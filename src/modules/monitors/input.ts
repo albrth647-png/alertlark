@@ -80,6 +80,10 @@ const retryBaseUpdate = z.preprocess(
 export const monitorCreateSchema = z.object({
   name: requiredText(100),
   client_label: optionalNullableText(100),
+  source_type: z.enum(['web_html', 'connected_app']).optional(),
+  connection_id: optionalNullableText(100),
+  source_config: optionalNullableText(8192),
+  source_label: optionalNullableText(120),
   url: requiredText(2048),
   selector: optionalNullableText(500),
   interval_minutes: intervalCreate,
@@ -93,6 +97,10 @@ export const monitorCreateSchema = z.object({
 export const monitorUpdateSchema = z.object({
   name: requiredText(100).optional(),
   client_label: optionalNullableText(100),
+  source_type: z.enum(['web_html', 'connected_app']).optional(),
+  connection_id: optionalNullableText(100),
+  source_config: optionalNullableText(8192),
+  source_label: optionalNullableText(120),
   url: requiredText(2048).optional(),
   selector: optionalNullableText(500),
   interval_minutes: intervalUpdate,

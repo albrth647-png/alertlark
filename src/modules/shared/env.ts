@@ -22,6 +22,10 @@ export interface Env {
   VERIFICATION_ENABLED?: string;
   EVIDENCE_REPORTS_ENABLED?: string;
   SUPPORT_EMAIL?: string;
+  CONNECTORS_ENABLED?: string;
+  CONNECTOR_TOKEN_KEY?: string;
+  CONNECTOR_TOKEN_KEY_PREVIOUS?: string;
+  CONNECTOR_TOKEN_KEY_VERSION?: string;
 }
 
 export function flagEnabled(value: string | undefined, defaultValue = true): boolean {

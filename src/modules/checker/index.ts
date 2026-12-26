@@ -3,6 +3,10 @@ import { log } from '../shared/log';
 import { sha256Hex } from '../shared/tokens';
 import { getMonitor, type MonitorRow } from '../monitors/service';
 import { fetchPage, type Fetcher } from './fetch';
+import { fetchConnectedSnapshot } from './sources';
+import { recordUsage } from '../connectors/usage';
+import type { Keyring } from '../connectors/crypto';
+import { parseKeyringFromEnv } from '../connectors/crypto';
 import { computeDiff } from './diff';
 import { applyNoiseRules } from './noise';
 import {
@@ -463,11 +467,22 @@ async function processMonitor(
   fetcher: Fetcher,
   appUrl: string,
   verificationEnabled: boolean,
+  keyring: Keyring = {},
 ): Promise<void> {
   const interval = monitor.interval_minutes;
   const baselineRawLength = await currentBaselineRawLength(db, monitor);
 
-  const fetched = await fetchPage(monitor.url, monitor.selector, baselineRawLength, fetcher);
+  const fetched =
+    monitor.source_type === 'connected_app'
+      ? await fetchConnectedSnapshot(
+          db,
+          monitor.user_id,
+          monitor,
+          baselineRawLength,
+          keyring,
+          fetcher,
+        )
+      : await fetchPage(monitor.url, monitor.selector, baselineRawLength, fetcher);
 
   if (!fetched.ok) {
     const newConsecutive = monitor.consecutive_failures + 1;
@@ -543,6 +558,17 @@ async function processMonitor(
       }
     }
 
+    if (monitor.source_type === 'connected_app' && monitor.connection_id) {
+      const day = now - (now % 86400000);
+      const rateLimited = /rate_limited|429/i.test(fetched.reason);
+      await recordUsage(
+        db,
+        monitor.connection_id,
+        day,
+        { checksTotal: 1, checksFailed: 1, provider429: rateLimited ? 1 : 0 },
+        now,
+      ).catch(() => {});
+    }
     await upsertDailyStats(db, monitor.id, now, {
       checksTotal: 1,
       checksFailed: 1,
@@ -553,6 +579,16 @@ async function processMonitor(
 
   const page = fetched.page;
   const rawContent = page.rawContent;
+  if (monitor.source_type === 'connected_app' && monitor.connection_id) {
+    const day = now - (now % 86400000);
+    await recordUsage(
+      db,
+      monitor.connection_id,
+      day,
+      { checksTotal: 1, checksSuccess: 1, providerCalls: 1, bytesRead: rawContent.length },
+      now,
+    ).catch(() => {});
+  }
   const activeRules = await db
     .prepare(
       'SELECT type, pattern, active FROM monitor_rules WHERE monitor_id = ? AND active = 1 ORDER BY created_at ASC',
@@ -726,6 +762,7 @@ export async function runScheduledTick(
   appUrl: string = DEFAULT_APP_URL,
   verificationEnabled = true,
   paygateConfig: PayGateConfig | null = null,
+  keyring: Keyring = {},
 ): Promise<void> {
   const candidates = await db
     .prepare(
@@ -765,7 +802,7 @@ export async function runScheduledTick(
     const monitor = await getMonitor(db, row.user_id, row.id);
     if (!monitor) continue;
     try {
-      await processMonitor(db, monitor, now, fetcher, appUrl, verificationEnabled);
+      await processMonitor(db, monitor, now, fetcher, appUrl, verificationEnabled, keyring);
     } catch (error) {
       log('error', 'checker.monitor_failed', {
         monitor_id: monitor.id,
@@ -1028,6 +1065,11 @@ export async function runScheduled(
   _ctx: ExecutionContext,
 ): Promise<void> {
   const paygateConfig = paymentsEnabled(env.PAYMENTS_ENABLED) ? getPayGateConfig(env) : null;
+  const keyring = parseKeyringFromEnv(
+    env.CONNECTOR_TOKEN_KEY,
+    env.CONNECTOR_TOKEN_KEY_PREVIOUS,
+    env.CONNECTOR_TOKEN_KEY_VERSION,
+  );
   await runScheduledTick(
     env.DB,
     Date.now(),
@@ -1035,6 +1077,7 @@ export async function runScheduled(
     env.APP_URL ?? DEFAULT_APP_URL,
     flagEnabled(env.VERIFICATION_ENABLED, true),
     paygateConfig,
+    keyring,
   );
 }
 

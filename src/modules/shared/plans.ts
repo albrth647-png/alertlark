@@ -8,6 +8,9 @@ export interface PlanLimits {
   minIntervalMinutes: number;
   retentionDays: number;
   evidenceReportsPerMonth: number;
+  maxConnectedMonitors: number;
+  maxConnections: number;
+  maxConnectedChecksPerDay: number;
 }
 
 export const PLANS: Readonly<Record<PlanId, PlanLimits>> = {
@@ -19,6 +22,9 @@ export const PLANS: Readonly<Record<PlanId, PlanLimits>> = {
     minIntervalMinutes: 360,
     retentionDays: 7,
     evidenceReportsPerMonth: 0,
+    maxConnectedMonitors: 0,
+    maxConnections: 0,
+    maxConnectedChecksPerDay: 0,
   },
   starter: {
     id: 'starter',
@@ -28,6 +34,9 @@ export const PLANS: Readonly<Record<PlanId, PlanLimits>> = {
     minIntervalMinutes: 60,
     retentionDays: 90,
     evidenceReportsPerMonth: 10,
+    maxConnectedMonitors: 8,
+    maxConnections: 5,
+    maxConnectedChecksPerDay: 48,
   },
   pro: {
     id: 'pro',
@@ -37,6 +46,9 @@ export const PLANS: Readonly<Record<PlanId, PlanLimits>> = {
     minIntervalMinutes: 15,
     retentionDays: 365,
     evidenceReportsPerMonth: 50,
+    maxConnectedMonitors: 30,
+    maxConnections: 15,
+    maxConnectedChecksPerDay: 48,
   },
 };
 

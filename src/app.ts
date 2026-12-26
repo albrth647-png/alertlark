@@ -5,7 +5,13 @@ import { log } from './modules/shared/log';
 import { realGitHubClient, type GitHubClient } from './modules/auth/github';
 import { beginGithubAuth, handleGithubCallback, handleLogout } from './modules/auth/routes';
 import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
+import './modules/connectors/providers';
 import { handleAppPage } from './modules/web/dashboard';
+import {
+  handleConnectionsPage,
+  handleCreateConnectionWeb,
+  handleRevokeConnectionWeb,
+} from './modules/web/connections';
 import { requireApiKey, requireSession } from './modules/api/middleware';
 import { handleCreateApiKey, handleListApiKeys, handleRevokeApiKey } from './modules/api/api-keys';
 import {
@@ -88,6 +94,13 @@ import {
   handleAdminPage,
 } from './modules/web/admin';
 import { handleListOrdersApi } from './modules/api/billing';
+import {
+  handleDeleteConnectionApi,
+  handleGetConnectionApi,
+  handleGetConnectionUsageApi,
+  handleListConnectionResourcesApi,
+  handleListConnectionsApi,
+} from './modules/api/connections';
 
 export interface AppDependencies {
   github?: GitHubClient;
@@ -129,6 +142,9 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/auth/github/callback', (c) => handleGithubCallback(c, github));
   app.post('/auth/logout', handleLogout);
   app.get('/app', handleAppPage);
+  app.get('/app/connections', handleConnectionsPage);
+  app.post('/app/connections', handleCreateConnectionWeb);
+  app.post('/app/connections/:id/revoke', handleRevokeConnectionWeb);
   app.get('/app/monitors/new', handleNewMonitorPage);
   app.post('/app/monitors', handleCreateMonitor);
   app.get('/app/monitors/:id', handleMonitorDetail);
@@ -201,6 +217,11 @@ export function createApp(dependencies: AppDependencies = {}) {
   );
   app.post('/api/v1/events/:id/feedback', requireApiKey, handleSetEventFeedbackApi);
   app.delete('/api/v1/monitors/:id', requireApiKey, handleDeleteMonitorApi);
+  app.get('/api/v1/connections', requireApiKey, handleListConnectionsApi);
+  app.get('/api/v1/connections/:id', requireApiKey, handleGetConnectionApi);
+  app.delete('/api/v1/connections/:id', requireApiKey, handleDeleteConnectionApi);
+  app.get('/api/v1/connections/:id/resources', requireApiKey, handleListConnectionResourcesApi);
+  app.get('/api/v1/connections/:id/usage', requireApiKey, handleGetConnectionUsageApi);
   app.get('/api/v1/events', requireApiKey, handleListEventsApi);
   app.get('/api/v1/orders', requireApiKey, handleListOrdersApi);
   app.get('/api/v1/reports', requireApiKey, handleListReportsApi);

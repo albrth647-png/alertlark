@@ -33,6 +33,9 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | GET | `/auth/github/callback` | auth |
 | POST | `/auth/logout` | auth |
 | GET | `/app` | web |
+| GET | `/app/connections` | web |
+| POST | `/app/connections` | web |
+| POST | `/app/connections/:id/revoke` | web |
 | GET | `/app/monitors/new` | web |
 | POST | `/app/monitors` | web |
 | GET | `/app/monitors/:id` | web |
@@ -71,6 +74,11 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | GET | `/api/v1/api-keys` | api / auth |
 | POST | `/api/v1/api-keys` | api / auth |
 | DELETE | `/api/v1/api-keys/:id` | api / auth |
+| GET | `/api/v1/connections` | api / connectors |
+| GET | `/api/v1/connections/:id` | api / connectors |
+| DELETE | `/api/v1/connections/:id` | api / connectors |
+| GET | `/api/v1/connections/:id/resources` | api / connectors |
+| GET | `/api/v1/connections/:id/usage` | api / connectors |
 | GET | `/api/v1/monitors` | api |
 | POST | `/api/v1/monitors` | api |
 | GET | `/api/v1/monitors/:id` | api |

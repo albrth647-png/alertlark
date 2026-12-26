@@ -21,7 +21,7 @@ El conector solo reemplaza la **fuente del snapshot**. El pipeline de AlertLark 
 
 - Conexiones OAuth 2.0 con `state` + PKCE (cuando el proveedor lo soporta) y tokens cifrados.
 - API keys/tokens de solo lectura y credenciales de aplicación para proveedores sin OAuth (p. ej. WordPress/WooCommerce).
-- Conector personalizado para apps del cliente (OAuth/API token; MCP condicionado a aprobación).
+- Conector personalizado para apps del cliente (OAuth/API token; MCP aprobado como acceso de solo lectura).
 - Nuevo origen de monitor `connected_app` conviviendo con `web_html`.
 - Adaptadores prioritarios: Google Workspace, Notion, Shopify, HubSpot, Jira/Confluence, Microsoft 365, WordPress/WooCommerce, Stripe; luego Canva, DocuSign/PandaDoc/Dropbox Sign, Dropbox/Box, Google Analytics/Search Console, Pipedrive, GoHighLevel, Teamwork u otros según pilotos.
 - Gestión en `/app/connections`, API REST de conexiones y monitores conectados, auditoría, desconexión, reconexión y eliminación.
@@ -33,7 +33,7 @@ El conector solo reemplaza la **fuente del snapshot**. El pipeline de AlertLark 
 - Navegador headless, screenshots, renderizado JavaScript, OCR de PDF/imágenes o parseo de binarios Office/PDF.
 - Escritura en apps (crear/editar publicar, responder, aprobar, cambiar precios) o acciones tipo MCP tool destructivas.
 - Monitoreo de perfiles públicos de competidores en redes sociales, scraping con login o DMs.
-- IA/LLM para filtrar o resumir cambios; MCP como protocolo de acceso queda **condicionado a aprobación explícita** porque `AGENTS.md` y `blueprint/MEMORY.md` lo excluyen del MVP.
+- IA/LLM para filtrar o resumir cambios. MCP como protocolo de acceso está **aprobado** (2026-12-25) como acceso de solo lectura; no implica IA/LLM. `AGENTS.md` y `blueprint/MEMORY.md` actualizados.
 - Precio de checkout, precios personalizados por usuario/geografía, stock real en tiempo real no expuesto por API.
 - Suscripciones recurrentes con tarjeta guardada, marketplace de apps, white-label/equipos (siguen en Fase 5 o sin aprobar).
 - Workers Paid, Queues, R2 o cualquier costo de infraestructura sin ingresos y aprobación explícita.

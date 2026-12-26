@@ -20,7 +20,7 @@
 - **Backend:** TypeScript estricto + Hono sobre Cloudflare Workers.
 - **Base de datos:** Cloudflare D1 (SQLite). Sin R2 al inicio.
 - **Scheduler:** Cloudflare Cron Triggers.
-- **Extracción:** `fetch` + HTMLRewriter; sin navegador headless ni GPU; sin LLM/IA, MCP, screenshots ni integraciones nativas de chat/email en el MVP.
+- **Extracción:** `fetch` + HTMLRewriter; sin navegador headless ni GPU; sin LLM/IA, screenshots ni integraciones nativas de chat/email en el MVP. **MCP está permitido como protocolo de acceso (no IA/LLM) en la línea de conectores de Fase 4+**, aprobado por el fundador el 2026-12-25.
 - **Verificación y salud:** candidatos + re-chequeo antes de alertar; `healthy/degraded` con eventos `monitor.degraded` / `monitor.recovered`; baseline solo avanza con verificación o ajuste explícito.
 - **Ruido y evidencia:** Noise Guard por reglas/preview/feedback; Evidence Reports congelados con link read-only `/r/:token` (token hasheado, expiración y revocación, sin login ni PII).
 - **Auth:** GitHub OAuth en el MVP + sesiones propias hasheadas + API keys. Magic link/email en Fase 5.
@@ -35,7 +35,7 @@
 
 1. Leer `blueprint/MEMORY.md`, `blueprint/MARKET.md`, `blueprint/GTM.md`, `blueprint/PHASES.md`, `blueprint/PRD.md` y `blueprint/RULES.md`.
 2. Respetar límites de plan, retención, cuotas de Evidence Reports y alcance definidos en `blueprint/PRD.md` y `blueprint/SCHEMA.md`.
-3. Estado actual: Fases 1–3 implementadas y desplegadas; la Fase 0 sigue activa y su validación humana (P9) está pendiente. No adelantar features de Fase 4–5 ni IA/MCP/screenshots sin decisión en `blueprint/MEMORY.md`.
+3. Estado actual: Fases 1–3 implementadas y desplegadas; la Fase 0 sigue activa y su validación humana (P9) está pendiente. No adelantar features de Fase 4–5 ni IA/screenshots sin decisión en `blueprint/MEMORY.md`. MCP como protocolo de acceso está aprobado (2026-12-25) solo para conectores; no implica IA/LLM.
 4. Implementar por fases y verificar criterios de salida; respetar el alcance aprobado y los pendientes P9–P13 del plan de remediación.
 5. Actualizar `blueprint/MEMORY.md` cuando cambie una decisión, un supuesto o se resuelva una pregunta abierta.
 6. Las migraciones `0001`–`0007` están versionadas y aplicadas en D1 remota; toda migración nueva debe ser aditiva, con backup D1 previo y aplicación manual (CI no migra). El esquema vigente está en `blueprint/SCHEMA.md`.

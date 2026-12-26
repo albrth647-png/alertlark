@@ -1,7 +1,7 @@
 # AlertLark — Discovery de conectores de aplicaciones
 
 **Fecha:** 2026-12-25
-**Estado:** Borrador de discovery; no aprobado. Sin issues nuevos, sin cambios de código ni de configuración.
+**Estado:** Discovery con decisiones del fundador registradas el 2026-12-25 (gate CN-0.1 parcialmente resuelto). Sigue sin implementación ni issues. Sin cambios de código ni de configuración.
 **Investigación base:** [Apps y webs más usadas por clientes (2026)](../research/alertlark-connectors-apps-2026.md)
 **Investigación ampliada:** [Catálogo de opciones de monitoreo](../research/alertlark-monitoring-use-cases-2026.md) · [Precios, redes sociales y APIs](../research/alertlark-connectors-pricing-social-2026.md)
 **Diseño y planificación propuestos:** [Especificación técnica](../specs/alertlark-connectors-implementation-spec.md) · [Backlog](../plans/alertlark-connectors-backlog.md)
@@ -110,13 +110,16 @@ El [backlog propuesto](alertlark-connectors-backlog.md) desglosa estos candidato
 - **Términos de servicio:** cada proveedor regula el acceso por API y el almacenamiento de datos; revisar antes de lanzar cada adaptador.
 - **No hay ranking único de uso:** la prioridad final debe combinar datos de esta investigación con entrevistas/pilotos reales.
 
-## 8. Decisiones que necesito del fundador para avanzar
+## 8. Decisiones del fundador (registradas 2026-12-25)
 
-1. ¿Cuáles 3–5 conectores de entrada ve primero? Propuesta: Google Sheets/Docs/Drive, Notion, Shopify, HubSpot y Jira/Confluence.
-2. ¿El foco inicial es la agencia (conecta sus cuentas y asigna a clientes) o el cliente final (autoriza sus propios recursos)? ¿O ambos con roles distintos?
-3. ¿Confirmamos **solo lectura** para los conectores?
-4. ¿Se aprueba MCP como protocolo de acceso o se empieza solo con APIs OAuth directas? Si se aprueba, actualizamos `AGENTS.md` y `MEMORY.md`.
-5. ¿Ofrecemos un “conector personalizado” para apps propias del cliente desde el inicio o después de los pilotos?
-6. ¿En qué planes entran los monitores conectados y con qué límites?
+1. Proveedores prioritarios: **Google Sheets/Docs/Drive, Notion, Shopify, HubSpot y Jira/Confluence**.
+2. Autorización: **ambos con roles distintos** (agencia y cliente final).
+3. **Solo lectura** para todos los conectores.
+4. **MCP aprobado** como protocolo de acceso (no IA/LLM); `AGENTS.md` y `MEMORY.md` actualizados.
+5. Conector personalizado (app propia del cliente): **desde el inicio** tras el núcleo.
+6. Monitores conectados: **incluidos en Starter y Pro** con límites por plan (valores propuestos en el backlog).
+7. Redes sociales propias y publicidad: **incluidas**, pero solo con **APIs oficiales y gratuitas**.
+8. Presupuesto: **$0**; usar APIs oficiales gratuitas y deshabilitar las que cuestan hasta tener ingresos.
+9. Motor de umbrales/condiciones: **condicional por adaptador/regla** (donde la app lo soporte), no global.
 
 Con esas respuestas actualizo el plan de completitud, creo los issues que correspondan y recién después pasamos a especificar e implementar.

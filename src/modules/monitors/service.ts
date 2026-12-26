@@ -11,6 +11,10 @@ export interface MonitorRow {
   name: string;
   url: string;
   selector: string | null;
+  source_type: string;
+  connection_id: string | null;
+  source_config: string | null;
+  source_label: string | null;
   client_label: string | null;
   interval_minutes: number;
   verify_enabled: number;
@@ -34,7 +38,7 @@ export interface MonitorRow {
   updated_at: number;
 }
 
-const MONITOR_COLUMNS = `id, user_id, name, url, selector, client_label, interval_minutes,
+const MONITOR_COLUMNS = `id, user_id, name, url, selector, source_type, connection_id, source_config, source_label, client_label, interval_minutes,
   verify_enabled, verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds,
   webhook_url, active, health_status, health_reason,
   degraded_at, last_checked_at, last_success_at, last_hash, last_raw_hash, baseline_snapshot_id,
@@ -97,6 +101,41 @@ export async function createMonitor(
   validateUrlField(input.url, 'URL');
   validateUrlField(input.webhook_url, 'Webhook URL');
 
+  const sourceType = input.source_type ?? 'web_html';
+  if (sourceType === 'connected_app') {
+    if (!input.connection_id) {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'connection_id is required for connected monitors.',
+      );
+    }
+    // Validate ownership + active status.
+    const conn = await db
+      .prepare('SELECT id, user_id, status FROM connections WHERE id = ? AND user_id = ?')
+      .bind(input.connection_id, userId)
+      .first<{ id: string; user_id: string; status: string }>();
+    if (!conn) {
+      throw new DomainError(403, 'forbidden', 'Connection not found.');
+    }
+    if (conn.status !== 'active') {
+      throw new DomainError(400, 'invalid_monitor', 'Connection is not active.');
+    }
+    const connectedCount = await db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM monitors WHERE user_id = ? AND source_type = 'connected_app' AND active = 1",
+      )
+      .bind(userId)
+      .first<{ c: number }>();
+    if ((connectedCount?.c ?? 0) >= limits.maxConnectedMonitors) {
+      throw new DomainError(
+        403,
+        'plan_limit',
+        `Your plan allows ${limits.maxConnectedMonitors} connected monitors.`,
+      );
+    }
+  }
+
   const id = `mon_${crypto.randomUUID()}`;
   const result = await db
     .prepare(
@@ -104,9 +143,11 @@ export async function createMonitor(
          id, user_id, name, url, selector, client_label, interval_minutes, verify_enabled,
          verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds,
          webhook_url, webhook_secret, active, health_status,
+         source_type, connection_id, source_config, source_label,
          consecutive_failures, next_check_at, created_at, updated_at
        )
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'healthy', 0, ?, ?, ?
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'healthy',
+              ?, ?, ?, ?, 0, ?, ?, ?
         WHERE (SELECT COUNT(*) FROM monitors WHERE user_id = ? AND active = 1) < ?`,
     )
     .bind(
@@ -123,6 +164,10 @@ export async function createMonitor(
       input.webhook_retry_base_seconds ?? 60,
       input.webhook_url,
       generateToken(32),
+      sourceType,
+      input.connection_id ?? null,
+      input.source_config ?? null,
+      input.source_label ?? null,
       now,
       now,
       now,

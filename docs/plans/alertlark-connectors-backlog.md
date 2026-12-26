@@ -1,7 +1,7 @@
 # AlertLark — Backlog de conectores de aplicaciones (propuesta)
 
 **Fecha:** 2026-12-25
-**Estado:** Borrador de planificación. **No aprobado; no se crearon issues en GitHub, no se modificó código ni configuración.**
+**Estado:** Borrador de planificación. Decisiones del fundador registradas el 2026-12-25 (gate CN-0.1 parcialmente resuelto): proveedores prioritarios, solo lectura, roles, conector custom desde inicio, conectados en Starter/Pro, redes/ads con APIs oficiales gratuitas, MCP aprobado, presupuesto $0, umbrales condicionales. **No se crearon issues ni se modificó código/configuración.**
 **Referencias:** [Discovery](alertlark-connectors-discovery.md) · [Especificación técnica](../specs/alertlark-connectors-implementation-spec.md) · [Apps 2026](../research/alertlark-connectors-apps-2026.md) · [Opciones de monitoreo](../research/alertlark-monitoring-use-cases-2026.md) · [Precios y redes](../research/alertlark-connectors-pricing-social-2026.md) · [Plan de completitud](alertlark-completeness-plan.md) · [MEMORY](../../blueprint/MEMORY.md)
 
 ## Cómo leer este backlog
@@ -33,9 +33,9 @@
 
 ## E0 — Decisiones y gates (0 puntos)
 
-| ID     | Tarea                                                                                                                                             | Criterio de aceptación                                                                                           | Pts | Prioridad | Depende |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | --- | --------- | ------- |
-| CN-0.1 | Confirmar alcance y proveedores prioritarios (3–5), quién autoriza (agencia/cliente), solo lectura, planes/límites, custom, MCP, redes y umbrales | Decisiones escritas en `blueprint/MEMORY.md`; especificación y backlog actualizados; issues creados solo después | 0   | Gate      | —       |
+| ID     | Tarea                                                                                                                                             | Criterio de aceptación                                                                                                                                                                                                                                                    | Pts | Prioridad | Depende |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------- | ------- |
+| CN-0.1 | Confirmar alcance y proveedores prioritarios (3–5), quién autoriza (agencia/cliente), solo lectura, planes/límites, custom, MCP, redes y umbrales | **Parcialmente resuelto 2026-12-25:** proveedores, roles, solo lectura, custom, MCP, redes, presupuesto y umbrales condicionales definidos en `MEMORY.md`. Límites por plan propuestos (opción media) pendientes de ajuste fino. Issues solo después de aprobación final. | 0   | Gate      | —       |
 
 ## E1 — Núcleo de conexiones (26 puntos)
 
@@ -104,7 +104,7 @@
 | CN-6.7 | Adaptadores contables **QuickBooks/Xero/FreshBooks** (listas de precios, presupuestos/facturas metadatos) | Solo lectura; datos financieros cifrados/aislados; sin PII innecesaria; revisión de términos; tests   | 8   | P3        | E2, E3  |
 | CN-6.8 | Adaptador **Teamwork** (proyectos/tareas)                                                                 | OAuth/API; campos estables; tests de paginación y ruido                                               | 4   | P3        | E2, E3  |
 
-## E7 — Redes sociales propias y publicidad (64 puntos; solo con aprobación)
+## E7 — Redes sociales propias y publicidad (64 puntos; aprobado 2026-12-25, solo con APIs oficiales y gratuitas)
 
 | ID     | Tarea                                                                                                                     | Criterio de aceptación                                                                                                     | Pts | Prioridad | Depende |
 | ------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --- | --------- | ------- |
@@ -118,13 +118,13 @@
 
 ## E8 — Precios y reglas de valor (16 puntos)
 
-| ID     | Tarea                                                                               | Criterio de aceptación                                                                                                     | Pts | Prioridad | Depende        |
-| ------ | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --- | --------- | -------------- |
-| CN-8.1 | Normalización de precios/variantes/stock multi-proveedor y fixtures                 | Importes en centavos + moneda; orden estable; casos Shopify/WooCommerce/Sheets/Stripe; cambios de formato no generan ruido | 4   | P1        | CN-4.1–CN-4.5  |
-| CN-8.2 | Plantillas/selector de campos de precio, stock y planes en UI/API                   | Usuario elige campos permitidos y ve ejemplo de snapshot; validación rechaza campos prohibidos/PII; ayuda visible          | 4   | P1        | CN-2.5, CN-8.1 |
-| CN-8.3 | (No aprobado) Motor de umbrales/condiciones (`price < X`, `stock = 0`, variación %) | Diseño de reglas, estado, eventos y planes aprobado por fundador; no implementar antes de decisión                         | 8   | P3        | CN-0.1, CN-8.1 |
+| ID     | Tarea                                                                 | Criterio de aceptación                                                                                                     | Pts | Prioridad | Depende        |
+| ------ | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --- | --------- | -------------- |
+| CN-8.1 | Normalización de precios/variantes/stock multi-proveedor y fixtures   | Importes en centavos + moneda; orden estable; casos Shopify/WooCommerce/Sheets/Stripe; cambios de formato no generan ruido | 4   | P1        | CN-4.1–CN-4.5  |
+| CN-8.2 | Plantillas/selector de campos de precio, stock y planes en UI/API     | Usuario elige campos permitidos y ve ejemplo de snapshot; validación rechaza campos prohibidos/PII; ayuda visible          | 4   | P1        | CN-2.5, CN-8.1 |
+| CN-8.3 | Motor de umbrales/condiciones (`price < X`, `stock = 0`, variación %) | **Condicional por adaptador/regla** (donde la app lo soporte); diseño aprobado por fundador; no global.                    | 8   | P3        | CN-0.1, CN-8.1 |
 
-## E9 — Cliente MCP (16 puntos; condicionado)
+## E9 — Cliente MCP (16 puntos; aprobado 2026-12-25 como protocolo de acceso, no IA/LLM)
 
 | ID     | Tarea                                                                                                                             | Criterio de aceptación                                                                                         | Pts | Prioridad | Depende        |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --- | --------- | -------------- |
