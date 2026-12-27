@@ -241,3 +241,20 @@ flowchart TD
 ## Conectores (WIP en rama `feat/connectors`)
 
 Implementación local de C2–C4: OAuth real, feature gates, límites, lifecycle, adaptadores y UI. No desplegado; `CONNECTORS_ENABLED=false`; migración `0008` no aplicada en D1 remota.
+
+## Futuro: agente lector (documentado, no implementado)
+
+Feature futura (Fase 4+), no del MVP. Solo lectura en Amazon y todas las webs, sin IA. El Worker nunca navega; crea órdenes (`agent_jobs`) que un agente en el dispositivo del cliente reclama, ejecuta y devuelve. Reutiliza `snapshots`, `change_candidates`, `events`, `monitor_daily_stats`, `evidence_reports` y `audit_logs`; añade tablas `agent_devices`, `agent_jobs`, `agent_approvals`, `push_subscriptions` y la columna opcional `snapshots.structured_json` (migración aditiva `0009+`, con backup previo y aplicación manual).
+
+Aclaraciones para no contradecir el blueprint vigente:
+- La restricción "sin navegador headless" del MVP aplica al Worker/infraestructura de AlertLark. El agente lector usa un navegador (Camoucat) en el dispositivo del cliente, no en el Worker.
+- Screenshots opt-in y monitoreo de páginas con login son Fase 4+, no MVP.
+- OTP por correo (IMAP) es email de entrada; no se envían alertas por email en el MVP.
+- Amazon con sesión está en zona gris legal: sus ToS prohíben scraping con sesión. Requiere revisión legal (P10) y opt-in por plataforma.
+- Retención de snapshots estructurados por plan y límites del plan gratis para el agente lector quedan por definir al implementar.
+- Coordinar la migración `0008` (conectores, no aplicada) con `0009+` (agente lector).
+- "Costo $0" se refiere a infraestructura; las apps (Electron/Tauri, Android) son trabajo nuevo no en el stack actual.
+- Android es experimental (Chrome/WebView, más detectable); no se garantiza éxito en sitios con anti-bot. CAPTCHA no se resuelve: se pausa y pide al humano.
+- P9 (validación humana de Fase 0) sigue pendiente y no se mezcla con esta feature.
+- Flag `AGENT_READER_ENABLED` pendiente de implementación.
+- Almacenamiento: D1 sigue siendo la fuente de verdad del estado relacional; los payloads pesados (snapshots completos, artefactos de Evidence Report, backups cifrados de la bóveda) van a Backblaze B2 (sin tarjeta, 10 GB gratis), por híbrido D1 + Backblaze B2 (hueco 5 cerrado el 2026-12-27). Heartbeat con umbral de 5 min para reducir escrituras en D1.

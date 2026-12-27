@@ -64,6 +64,7 @@ export interface EventDeliveryRow {
   replay_count: number;
   created_at: number;
   delivered_at: number | null;
+  expected?: number;
 }
 
 export interface WebhookSendOutcome {
@@ -142,6 +143,7 @@ export function eventWebhookData(event: EventDeliveryRow): Record<string, unknow
       detected_at: typeof details.detected_at === 'number' ? details.detected_at : event.created_at,
       verified_at: typeof details.verified_at === 'number' ? details.verified_at : event.created_at,
       snapshot_id: typeof details.snapshot_id === 'string' ? details.snapshot_id : null,
+      expected: event.expected === 1,
     };
   }
   return {
@@ -338,7 +340,7 @@ export async function deliverDueEventRetries(
   const due = await db
     .prepare(
       `SELECT e.id, e.type, e.monitor_id, e.diff, e.details, e.previous_hash, e.current_hash,
-              e.status, e.attempts, e.replay_count, e.created_at, e.delivered_at
+              e.status, e.attempts, e.replay_count, e.created_at, e.delivered_at, e.expected
          FROM events e
          JOIN monitors m ON m.id = e.monitor_id
         WHERE e.status = 'pending' AND e.next_attempt_at IS NOT NULL AND e.next_attempt_at <= ? AND m.active = 1
@@ -422,7 +424,7 @@ export async function replayEvent(
   const event = await db
     .prepare(
       `SELECT e.id, e.type, e.monitor_id, e.diff, e.details, e.previous_hash, e.current_hash,
-              e.status, e.attempts, e.replay_count, e.created_at, e.delivered_at
+              e.status, e.attempts, e.replay_count, e.created_at, e.delivered_at, e.expected
          FROM events e
          JOIN monitors m ON m.id = e.monitor_id
         WHERE e.id = ? AND m.user_id = ?`,

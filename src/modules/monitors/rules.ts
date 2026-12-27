@@ -13,6 +13,8 @@ export interface RuleRow {
   created_by_user_id: string;
   created_at: number;
   updated_at: number;
+  platform_pack: string | null;
+  platform_pack_version: number | null;
 }
 
 export interface RuleCreateInput {
@@ -20,6 +22,8 @@ export interface RuleCreateInput {
   pattern: string;
   active?: number;
   created_from_event_id?: string | null;
+  platform_pack?: string | null;
+  platform_pack_version?: number | null;
 }
 
 export interface RuleUpdateInput {
@@ -28,7 +32,7 @@ export interface RuleUpdateInput {
   active?: number;
 }
 
-const RULE_COLUMNS = `id, monitor_id, type, pattern, active, created_from_event_id, created_by_user_id, created_at, updated_at`;
+const RULE_COLUMNS = `id, monitor_id, type, pattern, active, created_from_event_id, created_by_user_id, created_at, updated_at, platform_pack, platform_pack_version`;
 
 async function ensureOwnedMonitor(
   db: D1Database,
@@ -60,6 +64,8 @@ export async function listRules(
 export interface RuleCreateOptions {
   /** Recalculate from the pending candidate raw content when present. */
   recalculateFromPendingCandidate?: boolean;
+  /** Skip the 20 active-rules limit (used by Pro noise packs). */
+  skipRuleLimit?: boolean;
 }
 
 /**
@@ -72,6 +78,7 @@ export async function assertRuleCanBeCreated(
   type: RuleType,
   pattern: string,
   active = 1,
+  skipLimit = false,
 ): Promise<void> {
   const validation = validateRulePattern(type, pattern);
   if (!validation.ok) {
@@ -79,6 +86,7 @@ export async function assertRuleCanBeCreated(
   }
 
   if (active !== 1) return;
+  if (skipLimit) return;
 
   const count = await db
     .prepare('SELECT COUNT(*) AS total FROM monitor_rules WHERE monitor_id = ? AND active = 1')
@@ -112,15 +120,25 @@ export async function createRule(
   const type = input.type;
   const pattern = input.pattern;
   const active = input.active === 0 ? 0 : 1;
+  const platformPack = input.platform_pack ?? null;
+  const platformPackVersion = input.platform_pack_version ?? null;
 
-  await assertRuleCanBeCreated(db, monitorId, type, pattern, active);
+  await assertRuleCanBeCreated(
+    db,
+    monitorId,
+    type,
+    pattern,
+    active,
+    options.skipRuleLimit === true,
+  );
 
   const id = `rule_${crypto.randomUUID()}`;
   await db
     .prepare(
       `INSERT INTO monitor_rules (
-         id, monitor_id, type, pattern, active, created_from_event_id, created_by_user_id, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         id, monitor_id, type, pattern, active, created_from_event_id, created_by_user_id, created_at, updated_at,
+         platform_pack, platform_pack_version
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -132,6 +150,8 @@ export async function createRule(
       userId,
       now,
       now,
+      platformPack,
+      platformPackVersion,
     )
     .run();
 

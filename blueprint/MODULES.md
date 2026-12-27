@@ -38,6 +38,11 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | POST | `/app/connections/:provider/start` | web / connectors |
 | GET | `/oauth/connectors/:provider/callback` | web / connectors |
 | POST | `/app/connections/:id/revoke` | web |
+| GET | `/app/review` | web |
+| POST | `/app/review/:id/acknowledge` | web |
+| POST | `/app/review/:id/dismiss` | web |
+| POST | `/app/monitors/:id/clusters/:clusterId/suppress` | web |
+| POST | `/app/monitors/:id/clusters/:clusterId/unsuppress` | web |
 | GET | `/app/monitors/new` | web |
 | POST | `/app/monitors` | web |
 | GET | `/app/monitors/:id` | web |
@@ -47,6 +52,10 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | POST | `/app/monitors/:id/rules/:ruleId/delete` | web |
 | POST | `/app/monitors/:id/ignore/preview` | web |
 | POST | `/app/monitors/:id/ignore` | web |
+| POST | `/app/monitors/:id/packs/preview` | web |
+| POST | `/app/monitors/:id/packs/apply` | web |
+| POST | `/app/monitors/:id/maintenance` | web |
+| POST | `/app/monitors/:id/maintenance/:windowId/delete` | web |
 | POST | `/app/monitors/:id/pause` | web |
 | POST | `/app/monitors/:id/resume` | web |
 | POST | `/app/monitors/:id/rebaseline` | web |

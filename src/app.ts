@@ -55,8 +55,17 @@ import {
   handleMonitorDetail,
   handleNewMonitorPage,
   handlePauseMonitor,
+  handleReviewQueuePage,
+  handleAcknowledgeReview,
+  handleApplyPack,
+  handleDismissReview,
+  handleSuppressCluster,
+  handleUnsuppressCluster,
   handlePreviewIgnoreChange,
+  handlePreviewPack,
   handlePreviewRule,
+  handleCreateMaintenanceWindow,
+  handleDeleteMaintenanceWindow,
   handleRebaselineMonitor,
   handleSetEventFeedback,
   handleReplayWebhook,
@@ -149,6 +158,11 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/connections/:provider/start', (c) => handleStartConnectionWeb(c));
   app.get('/oauth/connectors/:provider/callback', (c) => handleOAuthCallback(c, webhookFetcher));
   app.post('/app/connections/:id/revoke', handleRevokeConnectionWeb);
+  app.get('/app/review', handleReviewQueuePage);
+  app.post('/app/review/:id/acknowledge', handleAcknowledgeReview);
+  app.post('/app/review/:id/dismiss', handleDismissReview);
+  app.post('/app/monitors/:id/clusters/:clusterId/suppress', handleSuppressCluster);
+  app.post('/app/monitors/:id/clusters/:clusterId/unsuppress', handleUnsuppressCluster);
   app.get('/app/monitors/new', handleNewMonitorPage);
   app.post('/app/monitors', handleCreateMonitor);
   app.get('/app/monitors/:id', handleMonitorDetail);
@@ -158,6 +172,10 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/monitors/:id/rules/:ruleId/delete', handleDeleteRule);
   app.post('/app/monitors/:id/ignore/preview', handlePreviewIgnoreChange);
   app.post('/app/monitors/:id/ignore', handleIgnoreChange);
+  app.post('/app/monitors/:id/packs/preview', handlePreviewPack);
+  app.post('/app/monitors/:id/packs/apply', handleApplyPack);
+  app.post('/app/monitors/:id/maintenance', handleCreateMaintenanceWindow);
+  app.post('/app/monitors/:id/maintenance/:windowId/delete', handleDeleteMaintenanceWindow);
   app.post('/app/monitors/:id/pause', handlePauseMonitor);
   app.post('/app/monitors/:id/resume', handleResumeMonitor);
   app.post('/app/monitors/:id/rebaseline', (c) => handleRebaselineMonitor(c, webhookFetcher));

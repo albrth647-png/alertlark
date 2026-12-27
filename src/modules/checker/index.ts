@@ -280,36 +280,54 @@ async function confirmChange(
     )
     .run();
 
+  const { isInMaintenanceWindow } = await import('../monitors/maintenance');
+  const expected = (await isInMaintenanceWindow(db, monitor.id, now)) ? 1 : 0;
+
   const details = {
     detected_at: detectedAt,
     verified_at: now,
     snapshot_id: snapshotId,
+    expected: expected === 1,
   };
   await db
     .prepare(
       `INSERT INTO events (
-         id, monitor_id, type, diff, details, previous_hash, current_hash, status, attempts, created_at
-       ) VALUES (?, ?, 'change.detected', ?, ?, ?, ?, 'pending', 0, ?)`,
+         id, monitor_id, type, diff, details, previous_hash, current_hash, status, attempts, created_at, expected
+       ) VALUES (?, ?, 'change.detected', ?, ?, ?, ?, 'pending', 0, ?, ?)`,
     )
-    .bind(eventId, monitor.id, diff, JSON.stringify(details), monitor.last_hash, currentHash, now)
+    .bind(
+      eventId,
+      monitor.id,
+      diff,
+      JSON.stringify(details),
+      monitor.last_hash,
+      currentHash,
+      now,
+      expected,
+    )
     .run();
 
+  let resolvedCandidateId: string | null = candidateId;
   if (candidateId) {
     await db
       .prepare(
-        'UPDATE change_candidates SET status = ?, resolved_at = ?, created_event_id = ?, verify_attempts = verify_attempts WHERE id = ?',
+        'UPDATE change_candidates SET status = ?, resolved_at = ?, created_event_id = ?, verify_attempts = verify_attempts, resolution_reason = ?, resolution_detail = ?, expected = ? WHERE id = ?',
       )
-      .bind('confirmed', now, eventId, candidateId)
+      .bind('confirmed', now, eventId, 'confirmed', null, expected, candidateId)
       .run();
   } else {
     const newCandidateId = `cand_${crypto.randomUUID()}`;
+    resolvedCandidateId = newCandidateId;
+    const signature = computeMinHash(fetched.content);
+    const clusterId = await resolveClusterId(db, monitor.user_id, signature, now);
     await db
       .prepare(
         `INSERT INTO change_candidates (
-           id, monitor_id, previous_snapshot_id, candidate_content, candidate_hash,
-           candidate_raw_content, candidate_raw_hash, diff, detected_at, verify_after,
-           status, verify_attempts, resolved_at, created_event_id, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 0, ?, ?, ?)`,
+            id, monitor_id, previous_snapshot_id, candidate_content, candidate_hash,
+            candidate_raw_content, candidate_raw_hash, diff, detected_at, verify_after,
+            status, verify_attempts, resolved_at, created_event_id, created_at,
+            resolution_reason, noise_lines_removed, minhash_signature, cluster_id, expected
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 0, ?, ?, ?, 'confirmed', 0, ?, ?, ?)`,
       )
       .bind(
         newCandidateId,
@@ -325,6 +343,9 @@ async function confirmChange(
         now,
         eventId,
         now,
+        JSON.stringify(signature),
+        clusterId,
+        expected,
       )
       .run();
   }
@@ -364,7 +385,38 @@ async function confirmChange(
     created_at: now,
     delivered_at: null,
   };
-  await deliverEventWebhook(db, monitor, event, now, fetcher, appUrl);
+  if ((monitor as { review_required?: number }).review_required === 1) {
+    await db
+      .prepare(
+        `INSERT INTO review_queue (id, monitor_id, event_id, user_id, status, created_at)
+         VALUES (?, ?, ?, ?, 'pending', ?)`,
+      )
+      .bind(`rq_${crypto.randomUUID()}`, monitor.id, eventId, monitor.user_id, now)
+      .run();
+  } else {
+    let suppressed = false;
+    if (resolvedCandidateId) {
+      const cand = await db
+        .prepare('SELECT cluster_id FROM change_candidates WHERE id = ?')
+        .bind(resolvedCandidateId)
+        .first<{ cluster_id: string | null }>();
+      if (cand?.cluster_id) {
+        const sup = await db
+          .prepare('SELECT 1 FROM cluster_suppressions WHERE user_id = ? AND cluster_id = ?')
+          .bind(monitor.user_id, cand.cluster_id)
+          .first();
+        if (sup) suppressed = true;
+      }
+    }
+    if (suppressed) {
+      await db
+        .prepare('UPDATE events SET status = ?, suppressed = 1, delivered_at = ? WHERE id = ?')
+        .bind('failed', now, eventId)
+        .run();
+    } else {
+      await deliverEventWebhook(db, monitor, event, now, fetcher, appUrl);
+    }
+  }
 
   await upsertDailyStats(db, monitor.id, now, {
     checksTotal: 1,
@@ -393,8 +445,10 @@ async function resolveCandidate(
 
   if (currentHash === monitor.last_hash) {
     await db
-      .prepare('UPDATE change_candidates SET status = ?, resolved_at = ? WHERE id = ?')
-      .bind('transient', now, candidate.id)
+      .prepare(
+        'UPDATE change_candidates SET status = ?, resolved_at = ?, resolution_reason = ?, resolution_detail = ? WHERE id = ?',
+      )
+      .bind('transient', now, 'transient', 'recheck_matched_baseline', candidate.id)
       .run();
     await db
       .prepare(
@@ -412,21 +466,26 @@ async function resolveCandidate(
   }
 
   await db
-    .prepare('UPDATE change_candidates SET status = ?, resolved_at = ? WHERE id = ?')
-    .bind('superseded', now, candidate.id)
+    .prepare(
+      'UPDATE change_candidates SET status = ?, resolved_at = ?, resolution_reason = ?, resolution_detail = ? WHERE id = ?',
+    )
+    .bind('superseded', now, 'superseded', 'newer_content_observed', candidate.id)
     .run();
 
   const newCandidateId = `cand_${crypto.randomUUID()}`;
   const rawHash = await sha256Hex(fetched.rawContent);
   const baselineContent = await getBaselineContent(db, monitor);
   const currentDiff = computeDiff(baselineContent, fetched.content);
+  const signature = computeMinHash(fetched.content);
+  const clusterId = await resolveClusterId(db, monitor.user_id, signature, now);
   await db
     .prepare(
       `INSERT INTO change_candidates (
          id, monitor_id, previous_snapshot_id, candidate_content, candidate_hash,
          candidate_raw_content, candidate_raw_hash, diff, detected_at, verify_after,
-         status, verify_attempts, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)`,
+         status, verify_attempts, created_at,
+         minhash_signature, cluster_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`,
     )
     .bind(
       newCandidateId,
@@ -440,6 +499,8 @@ async function resolveCandidate(
       now,
       now + monitor.verify_delay_seconds * 1000,
       now,
+      JSON.stringify(signature),
+      clusterId,
     )
     .run();
 
@@ -459,7 +520,43 @@ async function resolveCandidate(
 }
 
 import { flagEnabled } from '../shared/env';
+import { computeMinHash, signatureSimilarity, signaturesCandidatePair } from './clustering';
 import { connectorsEnabled as connectorsFlagEnabled } from '../connectors/registry';
+
+async function resolveClusterId(
+  db: D1Database,
+  userId: string,
+  signature: number[],
+  now: number,
+): Promise<string> {
+  const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+  const rows = await db
+    .prepare(
+      `SELECT cc.cluster_id, cc.minhash_signature FROM change_candidates cc
+       JOIN monitors m ON m.id = cc.monitor_id
+       WHERE m.user_id = ? AND cc.detected_at >= ? AND cc.minhash_signature IS NOT NULL`,
+    )
+    .bind(userId, cutoff)
+    .all<{ cluster_id: string | null; minhash_signature: string }>();
+  let bestCluster: string | null = null;
+  let bestSim = 0;
+  for (const row of rows.results) {
+    let otherSig: number[];
+    try {
+      otherSig = JSON.parse(row.minhash_signature) as number[];
+    } catch {
+      continue;
+    }
+    if (!signaturesCandidatePair(signature, otherSig)) continue;
+    const sim = signatureSimilarity(signature, otherSig);
+    if (sim >= 0.75 && sim > bestSim && row.cluster_id) {
+      bestSim = sim;
+      bestCluster = row.cluster_id;
+    }
+  }
+  if (bestCluster) return bestCluster;
+  return `clu_${crypto.randomUUID()}`;
+}
 
 async function processMonitor(
   db: D1Database,
@@ -587,9 +684,9 @@ async function processMonitor(
       if (attempts >= 3) {
         await db
           .prepare(
-            'UPDATE change_candidates SET status = ?, resolved_at = ?, verify_attempts = ?, last_verify_error = ? WHERE id = ?',
+            'UPDATE change_candidates SET status = ?, resolved_at = ?, verify_attempts = ?, last_verify_error = ?, resolution_reason = ?, resolution_detail = ? WHERE id = ?',
           )
-          .bind('expired', now, attempts, fetched.reason, pending.id)
+          .bind('expired', now, attempts, fetched.reason, 'expired', fetched.reason, pending.id)
           .run();
       } else {
         await db
@@ -760,13 +857,16 @@ async function processMonitor(
   const rawHash = await sha256Hex(page.rawContent);
   const baselineContent = await getBaselineContent(db, monitor);
   const diff = computeDiff(baselineContent, page.content);
+  const signature = computeMinHash(page.content);
+  const clusterId = await resolveClusterId(db, monitor.user_id, signature, now);
   await db
     .prepare(
       `INSERT INTO change_candidates (
          id, monitor_id, previous_snapshot_id, candidate_content, candidate_hash,
          candidate_raw_content, candidate_raw_hash, diff, detected_at, verify_after,
-         status, verify_attempts, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)`,
+         status, verify_attempts, created_at, noise_lines_removed,
+         minhash_signature, cluster_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)`,
     )
     .bind(
       candidateId,
@@ -780,6 +880,9 @@ async function processMonitor(
       now,
       now + monitor.verify_delay_seconds * 1000,
       now,
+      removedLines,
+      JSON.stringify(signature),
+      clusterId,
     )
     .run();
 

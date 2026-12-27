@@ -1,6 +1,6 @@
 # Market — AlertLark
 
-> **Fecha de corte:** 2026-12-24. Precios, límites y features cambian con frecuencia; confirmar en la fuente antes de usarlos en copy público, propuestas o comparativas. Este documento es investigación interna, no una promesa contractual.
+> **Fecha de corte:** 2026-12-27 (base 2026-12-24; actualización de competidores de evidencia del 2026-12-27). Precios, límites y features cambian con frecuencia; confirmar en la fuente antes de usarlos en copy público, propuestas o comparativas. Este documento es investigación interna, no una promesa contractual.
 
 ## Resumen ejecutivo
 
@@ -28,6 +28,8 @@ La combinación que AlertLark puede defender en el segmento de agencias es:
 Ninguna pieza aislada es un foso permanente. El foso debe ser la **combinación enfocada en agencias**, la calidad de ejecución y la confianza. Cualquier competidor puede copiar una feature; la validación con clientes y el foco de mensaje son la ventaja real.
 
 > **Corrección de investigación (2026-12-24):** Visualping ya ofrece un dashboard **Monitor Health** en todos los planes, incluido Free, con detalle de chequeos, monitores que fallan repetidamente y notificación por email ante fallos. Por tanto, “monitor health” **no puede venderse como exclusivo del mercado**. La diferenciación de AlertLark está en tratarlo como **evento de primera clase para webhooks/API**, integrarlo a la evidencia compartible y combinarlo con verificación y Noise Guard a precio de agencia pequeña.
+
+> **Actualización de investigación (2026-12-27):** una segunda ronda encontró competidores centrados en evidencia web verificable (SHA-256, RFC 3161, verificación pública y bundles exportables desde $19–$29/mes o gratis). La evidencia ya es **paridad necesaria, no el único diferenciador**. La propuesta revisada —pendiente de aprobación— es vender **monitoreo con rendición de cuentas para agencias**: verificación visible, contabilidad del ruido (Noise Ledger) y un Certificado de Cobertura mensual. Detalle completo, ideas, límites y fuentes en [Investigación profunda de diferenciación (2026-12-27)](../docs/research/alertlark-differentiation-deep-research-2026-12-27.md); propuestas sin adoptar en [MEMORY.md](MEMORY.md).
 
 ## Contexto y tamaño de mercado
 
@@ -72,6 +74,23 @@ Precios mensuales salvo que se indique “anual”. Verificar siempre en la fuen
 | **changedetection.io** | Open source Apache-2.0; hosted $8.99/mes | Self-host gratis; hosted hasta 5,000 monitores; fetcher HTTP o Chrome real; browser steps; filtros CSS/XPath/JSONPath/ignore text; restock; 170+ notificaciones; MCP; API | Mejor relación precio/valor para técnicos; comunidad grande; control self-hosted; mucha flexibilidad | Requiere criterio técnico para self-host; hosted es una herramienta, no un deliverable de agencia; sin Evidence Report ni flujo de cliente; UI menos orientada a negocio |
 | **Hexowatch / Orion** | Free; Personal $10.50/mes anual ($126/año); Plus $38.50/mes anual; Scale $133/mes anual; mensual más caro | Free 2 watches; Personal 25; Plus 50/3 usuarios/API/webhooks/MCP/Slack/Teams; Scale 400/10 usuarios; múltiples tipos de watch (visual, contenido, precio, keyword, HTML, tech, WHOIS, RSS, sitemap, etc.) | Muchos tipos de monitoreo en un solo lugar; opción anual agresiva; buenos para no-técnicos | Sistema de tokens/créditos y precios anuales; foco en cantidad de tipos de watch, no en flujo de agencia/evidencia; API/MCP desde Plus |
 | **Wachete / Sken.io / Fluxguard / Browse AI / Little Warden** | Wachete desde ~$5.40/mes; Sken.io desde ~€3/mes; Fluxguard desde ~$110/mes; Browse AI desde ~$19/mes anual; etc. | Monitoreo general, cambios de sitio, compliance con evidencia (Fluxguard), automatizaciones (Browse AI), SEO (Little Warden) | Cubren nichos adyacentes y precio bajo | No son el benchmark principal para el wedge de agencias, pero presionan precio hacia abajo y validan disposición a pagar por evidencia/compliance en el extremo alto |
+
+## Competidores de evidencia (actualización 2026-12-27)
+
+La investigación del 2026-12-27 encontró actores que ya ofrecen capturas o recibos con hash, sellado temporal, verificación pública y bundles exportables. Las cifras son afirmaciones de sus páginas públicas consultadas ese día, no una validación independiente. La implicación es directa: **la capa de prueba verificable ya es paridad competitiva; no alcanza como único eje de posicionamiento**.
+
+| Actor | Propuesta pública (consultada 2026-12-27) | Precio / modelo | Lección para AlertLark |
+| --- | --- | --- | --- |
+| **[SnagKit](https://snagkit.io/pricing)** | Capturas programadas con SHA-256 + RFC 3161, verificación pública y bundle de evidencia; [docs de verificación](https://snagkit.io/docs/verification). | $29/mes (10 páginas, diario); $79/mes (50 páginas, 10 cada hora, Slack/webhooks/API); $199/mes (250 páginas, espacios de cliente y white-label). | Ya ofrece evidencia + timestamp + workspaces de agencia a precio medio; la evidencia es mesa de apuestas, no titular. |
+| **[Captureze](https://captureze.com/pricing)** | Certificado de Captura con SHA-256 y RFC 3161, verificación pública, capturas y PDF; [detalle](https://captureze.com/certificate-of-capture). | Desde $19/mes (10 sitios, cada 4 h); $49/mes (50 sitios, cada hora); $149/mes (200 sitios, cada 15 min). | Compite de cerca en precio/frecuencia, con capturas visuales y enfoque legal; no puede ser el único eje. |
+| **[Elucora](https://elucora.com/pricing)** | Recibos firmados (JSON canónico RFC 8785 + ES256), log público enlazado por hash, RFC 3161/OpenTimestamps opcional, API y MCP; [seguridad](https://elucora.com/security). | Gratis 500 recibos/mes; $29/mes por 5.000; $99/mes por 25.000. | La capa de recibo verificable para agentes/desarrolladores ya existe y es barata; los conectores WIP no deben ser la única defensa. |
+| **[Keepword](https://keepword.net/)** | Red de testigos independientes open source (AGPL-3.0, Rust), aleatoriedad pública + Bitcoin, Merkle log y verificación offline; [repositorio](https://git.keepword.net/keepword/keepword). | Proyecto abierto; no se comparó su costo operativo. | “No confíes en el proveedor” ya es una narrativa disponible; no competir en infraestructura de testigos. |
+| **[GetProofAnchor](https://getproofanchor.com/pricing)** | Timestamp cualificado eIDAS + anclaje Bitcoin/OpenTimestamps + Evidence ZIP; [website monitoring](https://getproofanchor.com/website-monitoring). | Desde 9 € por 3 pruebas; 19 €/mes; 39 €/mes; monitorización desde 99 €/mes; captura asistida desde 49 €. | Ocupa el extremo legal/enterprise; no intentar igualarlo en eIDAS/Bitcoin/PDF pesado. |
+| **[Ironfang Audit](https://ironfang.com/audit)** | Reglas deterministas de compliance, Merkle root firmado + RFC 3161, webhooks firmados, export a S3; [pricing](https://ironfang.com/pricing). | 100 capturas gratis/mes y £6 por 1.000. | Incluso “reglas deterministas + evidencia” ya existe en compliance adyacente; la diferencia debe estar en el trabajo de agencia y el control de ruido. |
+
+Además, los monitores masivos ya cubren workspaces y white-label: PageCrawl Ultimate (~$99/mes anual con reportes de marca) y WebsiteChange Growth ($99/mes anual, 3 workspaces y 10 asientos), entre otras suites de agencia/enterprise revisadas. AlertLark no debe ganar copiando features genéricas.
+
+**Conclusión:** AlertLark está en un sándwich competitivo —monitores masivos con más canales/capturas/IA/portales arriba; actores de evidencia con timestamp y verificación pública desde $19–$29/mes o gratis a los lados—. Sus activos reales (rechequeo antes de alertar, `degraded/recovered`, Noise Guard, webhooks firmados y bajo coste) todavía no forman una categoría propia. La oportunidad propuesta es **monitoreo con rendición de cuentas para agencias**: verificación visible, contabilidad del ruido (Noise Ledger/clustering) y un **Certificado de Cobertura** mensual que muestre qué se vigiló, qué cambió, qué se descartó y qué salud tuvo el servicio. Es una propuesta, no una decisión adoptada; el análisis completo está en [Investigación profunda de diferenciación (2026-12-27)](../docs/research/alertlark-differentiation-deep-research-2026-12-27.md).
 
 ## Dolores validados
 
@@ -166,10 +185,12 @@ El miedo más caro no es una alerta de más: es **creer que estás protegido y e
 
 ## Huecos reales para AlertLark
 
+> **Revisión 2026-12-27:** el hueco #2 cambió de forma importante. La evidencia compartible con hashes, timestamp y verificación pública ya se ofrece desde $19–$29/mes o gratis (SnagKit, Captureze, Elucora, Ironfang, Keepword, GetProofAnchor). “Tener Evidence Reports” es paridad; el hueco revisado es **contabilidad del ruido + Certificado de Cobertura del trabajo de monitoreo**, no la evidencia en abstracto. Ver [Competidores de evidencia](#competidores-de-evidencia-actualización-2026-12-27) y el [informe completo](../docs/research/alertlark-differentiation-deep-research-2026-12-27.md).
+
 1. **Verificación como mecanismo de producto, no como filtro opaco:** confirmar por re-chequeo que un cambio persiste antes de notificar. No encontramos un competidor que documente esto como pieza central; Visualping/Firecrawl usan IA como filtro y Visualping tiene “false alert management” en Business. Validar en Fase 0; no asumir exclusividad.
-2. **Evidencia para el cliente a precio de agencia pequeña:** reporte congelado, link read-only sin login, cobertura, `client_label` para agrupar monitores/reportes por cliente y prueba de trabajo invisible; hoy los reportes avanzados de agencia están en planes de $78–$140/mes.
+2. **Evidencia para el cliente a precio de agencia pequeña:** reporte congelado, link read-only sin login, cobertura, `client_label` para agrupar monitores/reportes por cliente y prueba de trabajo invisible; hoy los reportes avanzados de agencia están en planes de $78–$140/mes. **Actualización 2026-12-27:** la evidencia verificable ya es paridad; el diferencial propuesto pasa a ser mostrar qué se suprimió y por qué (Noise Ledger/clustering) y un Certificado de Cobertura mensual del servicio, no solo una captura o lista de cambios.
 3. **Salud accionable por webhook + evidencia:** Visualping tiene health dashboard/email; AlertLark puede hacer `monitor.degraded/recovered` eventos firmados, reintentables y visibles en el reporte.
-4. **Ruido corregible sin IA ni selectores:** “Ignore this change” y feedback útil/ruido; Visualping tiene false alert management en Business; AlertLark lo lleva a Starter/Pro con flujo simple.
+4. **Ruido corregible sin IA ni selectores:** “Ignore this change” y feedback útil/ruido; Visualping tiene false alert management en Business; AlertLark lo lleva a Starter/Pro con flujo simple. **Actualización 2026-12-27:** ampliar a agrupación entre monitores del mismo sitio, motivos deterministas y supresiones visibles/opt-in.
 5. **Precio sin créditos:** monitores + intervalo, con una promesa explícita y fácil de entender; validar que el límite de checks no se convierta en letra pequeña.
 6. **Webhook DX de nivel producción:** timestamp + firma, event ID idempotente, log por intento, test, replay y rotación con período de gracia. Es table stakes para developers y refuerza la confianza.
 
@@ -190,7 +211,9 @@ El miedo más caro no es una alerta de más: es **creer que estás protegido y e
 - ¿El precio de $19/$49 se percibe como barato frente a $78–$140 de reportes de agencia, o como “otro monitor barato”? Probar en entrevistas con el reporte de muestra.
 - ¿La verificación con 60 segundos de retraso es aceptable para precios/changelogs? Si no, ajustar `verify_delay_seconds` por caso de uso o desactivar en monitores urgentes.
 
-## Fuentes consultadas (acceso 2026-12-24)
+## Fuentes consultadas (acceso 2026-12-24; ampliado 2026-12-27)
+
+### Investigación base (2026-12-24)
 
 - Visualping — Pricing y límites/FAQs: https://visualping.io/pricing
 - Visualping — Monitor Health: https://visualping.io/monitor-health
@@ -213,3 +236,26 @@ El miedo más caro no es una alerta de más: es **creer que estás protegido y e
 - unitQ — Feature validation (ruido de alertas): https://www.unitq.com/research/reports/feature-validation
 - Artículo de agencia sobre prueba y monitoreo: https://clerkwatch.com/blog/agency-competitor-monitoring
 - Informes de tamaño de mercado: estimaciones privadas dispares consultadas; no se usan como cifra dura.
+
+### Actualización de evidencia y diferenciación (acceso 2026-12-27)
+
+- SnagKit — Pricing: https://snagkit.io/pricing
+- SnagKit — Verification: https://snagkit.io/docs/verification
+- Captureze — Pricing: https://captureze.com/pricing
+- Captureze — Certificate of Capture: https://captureze.com/certificate-of-capture
+- Elucora — Pricing: https://elucora.com/pricing
+- Elucora — Security: https://elucora.com/security
+- Elucora — How to prove when a web page changed: https://elucora.com/learn/prove-when-a-page-changed
+- Keepword: https://keepword.net/
+- Keepword — Repositorio: https://git.keepword.net/keepword/keepword
+- GetProofAnchor — Pricing: https://getproofanchor.com/pricing
+- GetProofAnchor — Website monitoring: https://getproofanchor.com/website-monitoring
+- Ironfang Audit: https://ironfang.com/audit
+- Ironfang — Pricing: https://ironfang.com/pricing
+- PageCrawl — Pricing: https://pagecrawl.io/pricing
+- WebsiteChange — Comparativa para agencias: https://websitechange.com/blog/best-website-change-monitoring-software-for-agencies
+- Cloudflare Workers Web Crypto: https://developers.cloudflare.com/workers/runtime-apis/web-crypto
+- Cloudflare D1 — Límites: https://developers.cloudflare.com/d1/platform/limits
+- Cloudflare Workers — Pricing: https://developers.cloudflare.com/workers/platform/pricing/
+- x402 en Polygon: https://docs.polygon.technology/payment-services/agentic-payments/x402/intro
+- Informe completo con estándares (RFC 3161, 6962, 8785, 6902, 7396, 4287, 9309, 9116, 7089), formatos y librerías: [Investigación profunda de diferenciación (2026-12-27)](../docs/research/alertlark-differentiation-deep-research-2026-12-27.md)

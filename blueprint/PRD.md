@@ -70,6 +70,7 @@ Los requisitos no funcionales están en [TRD](TRD.md#requisitos-no-funcionales).
 - White-label, equipos, roles, dominios personalizados y portal de clientes en el MVP.
 - Reventa de datos crudos, API para terceros sin cuenta, venta de contenido monitoreado o uso de contenido de clientes para entrenar modelos.
 - Afirmar que AlertLark reemplaza herramientas de uptime, monitoreo de infraestructura o compliance enterprise.
+- **Nota (Fase 4+):** el agente lector (solo lectura, sin IA) documentado en `docs/research/` es una feature futura, no del MVP. Reutiliza el pipeline de verificación para páginas con login del propio cliente, requiere una app de escritorio/móvil y revisión legal (P10) para plataformas con ToS restrictivos (p. ej. Amazon con sesión). No altera los límites de “Fuera de alcance” del MVP.
 
 ## Métricas de éxito
 

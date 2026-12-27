@@ -15,6 +15,13 @@ import {
   updateMonitor,
 } from '../monitors/service';
 import { rebaselineMonitor } from '../checker';
+import { listReviewQueue, acknowledgeReview, dismissReview } from '../monitors/review';
+import { listPacks, getPack, previewPack, applyPack, appliedPacks } from '../monitors/packs';
+import {
+  listMaintenanceWindows,
+  createMaintenanceWindow,
+  deleteMaintenanceWindow,
+} from '../monitors/maintenance';
 import {
   assertRuleCanBeCreated,
   createRule,
@@ -102,6 +109,7 @@ export function renderMonitorForm(options: {
     verify_delay_seconds: number;
     webhook_max_attempts?: number;
     webhook_retry_base_seconds?: number;
+    review_required?: number;
   };
   suggestedRules?: string[];
   connections?: Array<{ id: string; display_name: string; provider: string; status: string }>;
@@ -162,6 +170,10 @@ export function renderMonitorForm(options: {
         <option value="1"${values.verify_enabled === 1 ? ' selected' : ''}>Enabled (recommended)</option>
         <option value="0"${values.verify_enabled === 0 ? ' selected' : ''}>Disabled</option>
       </select>
+    </div>
+    <div class="form-field">
+      <label for="monitor-review-required"><input id="monitor-review-required" name="review_required" type="checkbox" value="1"${values.review_required === 1 ? ' checked' : ''} /> Require human review before alerting</label>
+      <p class="form-hint">When enabled, verified changes wait in the review queue for acknowledge or dismiss. Default off.</p>
     </div>
     <div class="form-grid">
       <div class="form-field">
@@ -225,6 +237,7 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
         webhook_url: '',
         verify_enabled: playbook.verifyEnabled,
         verify_delay_seconds: playbook.verifyDelaySeconds,
+        review_required: 0,
       }
     : {
         name: '',
@@ -235,6 +248,7 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
         webhook_url: '',
         verify_enabled: 1,
         verify_delay_seconds: 60,
+        review_required: 0,
       };
   const connections =
     connectorsEnabled(c.env) && connectorsBetaAllowed(c.env, user.id)
@@ -394,6 +408,7 @@ interface DeliverySummary {
 const NOTICE_TEXT: Record<string, string> = {
   'rebaseline-ok': 'Baseline reset to the current page content. No change alert was sent.',
   'ignore-ok': 'Rule saved. Baseline adjusted without an alert.',
+  'pack-applied': 'Noise pack applied. Baseline adjusted without an alert.',
   'test-delivered': 'Test webhook delivered.',
   'test-failed': 'Test webhook failed. Check the delivery log below.',
   'replay-delivered': 'Event replayed and delivered with the same event ID.',
@@ -506,6 +521,42 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
   )
     .bind(monitor.id)
     .first<CandidateSummary>();
+  const candidateRows = await c.env.DB.prepare(
+    'SELECT id, status, resolution_reason, resolution_detail, noise_lines_removed, detected_at, resolved_at, candidate_hash, cluster_id FROM change_candidates WHERE monitor_id = ? ORDER BY detected_at DESC LIMIT 20',
+  )
+    .bind(monitor.id)
+    .all<{
+      id: string;
+      status: string;
+      resolution_reason: string | null;
+      resolution_detail: string | null;
+      noise_lines_removed: number;
+      detected_at: number;
+      resolved_at: number | null;
+      candidate_hash: string;
+      cluster_id: string | null;
+    }>();
+
+  // Clusters involving this monitor.
+  const clusterRows = await c.env.DB.prepare(
+    `SELECT cc.cluster_id,
+            COUNT(*) AS members,
+            GROUP_CONCAT(m.name, ', ') AS monitor_names
+       FROM change_candidates cc
+       JOIN monitors m ON m.id = cc.monitor_id
+      WHERE cc.cluster_id IS NOT NULL
+        AND cc.cluster_id IN (SELECT cluster_id FROM change_candidates WHERE monitor_id = ?)
+      GROUP BY cc.cluster_id
+      ORDER BY members DESC`,
+  )
+    .bind(monitor.id)
+    .all<{ cluster_id: string; members: number; monitor_names: string }>();
+  const suppressedClusters = await c.env.DB.prepare(
+    'SELECT cluster_id FROM cluster_suppressions WHERE user_id = ?',
+  )
+    .bind(user.id)
+    .all<{ cluster_id: string }>();
+  const suppressedSet = new Set(suppressedClusters.results.map((r) => r.cluster_id));
   const events = await c.env.DB.prepare(
     'SELECT id, type, diff, status, attempts, replay_count, last_error, created_at, delivered_at FROM events WHERE monitor_id = ? ORDER BY created_at DESC LIMIT 15',
   )
@@ -605,6 +656,53 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
     }
   </section>`;
 
+  const candidateLedgerRows = candidateRows.results
+    .map(
+      (row) => `<tr>
+        <td>${escapeHtml(row.status)}</td>
+        <td>${escapeHtml(row.resolution_reason ?? 'pending')}</td>
+        <td>${row.noise_lines_removed}</td>
+        <td>${escapeHtml(row.resolution_detail ?? '—')}</td>
+        <td>${formatUtc(row.detected_at)}</td>
+        <td>${formatUtc(row.resolved_at)}</td>
+      </tr>`,
+    )
+    .join('');
+  const candidatesHtml = `<section class="report-window" aria-labelledby="candidates-title">
+    <h2 id="candidates-title">Noise Ledger (recent candidates)</h2>
+    ${
+      candidateRows.results.length === 0
+        ? '<p class="report-meta">No candidates yet.</p>'
+        : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Status</th><th>Reason</th><th>Noise lines</th><th>Detail</th><th>Detected</th><th>Resolved</th></tr></thead><tbody>${candidateLedgerRows}</tbody></table></div>`
+    }
+  </section>`;
+
+  const clusterRowsHtml = clusterRows.results
+    .map(
+      (row) => `<tr>
+        <td>${escapeHtml(row.cluster_id)}</td>
+        <td>${row.members}</td>
+        <td>${escapeHtml(row.monitor_names ?? '')}</td>
+        <td>${row.members > 1 ? row.members - 1 : 0} alerts avoidable</td>
+        <td>
+          ${
+            suppressedSet.has(row.cluster_id)
+              ? `<form class="inline-form" method="post" action="/app/monitors/${safeId}/clusters/${encodeURIComponent(row.cluster_id)}/unsuppress"><button class="btn btn-secondary btn-sm" type="submit">Unsuppress</button></form>`
+              : `<form class="inline-form" method="post" action="/app/monitors/${safeId}/clusters/${encodeURIComponent(row.cluster_id)}/suppress"><button class="btn btn-secondary btn-sm" type="submit">Suppress</button></form>`
+          }
+        </td>
+      </tr>`,
+    )
+    .join('');
+  const clustersHtml = `<section class="report-window" aria-labelledby="clusters-title">
+    <h2 id="clusters-title">Change clusters (similar changes across monitors)</h2>
+    ${
+      clusterRows.results.length === 0
+        ? '<p class="report-meta">No clusters yet.</p>'
+        : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Cluster</th><th>Members</th><th>Monitors</th><th>Savings</th><th></th></tr></thead><tbody>${clusterRowsHtml}</tbody></table></div>`
+    }
+  </section>`;
+
   const rules = await listRules(c.env.DB, user.id, monitor.id);
   const ruleRows = rules
     .map(
@@ -635,6 +733,55 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         <button class="btn btn-primary btn-sm" type="submit">Add rule</button>
         <button class="btn btn-secondary btn-sm" type="submit" formaction="/app/monitors/${safeId}/rules/preview" formmethod="post">Preview filtered text</button>
       </div>
+    </form>
+  </section>`;
+
+  const applied = await appliedPacks(c.env.DB, monitor.id);
+  const appliedMap = new Map(applied.map((p) => [p.platform, p.version]));
+  const packsHtml = `<section class="report-window" aria-labelledby="packs-title">
+    <h2 id="packs-title">Noise Packs (platform templates)</h2>
+    <p class="report-meta">Apply a versioned template of Noise Guard rules for a platform. Preview shows the rules that will be added; existing rules are skipped. Counts within the 20 active rule limit (Pro may exceed).</p>
+    <form class="stack-form" method="post" action="/app/monitors/${safeId}/packs/preview">
+      <label class="field"><span>Pack</span>
+        <select name="pack_id">
+          ${listPacks()
+            .map(
+              (pack) =>
+                `<option value="${escapeHtml(pack.id)}">${escapeHtml(pack.name)} v${pack.version}${appliedMap.has(pack.platform) ? ` (applied v${appliedMap.get(pack.platform)})` : ''}</option>`,
+            )
+            .join('')}
+        </select>
+      </label>
+      <button class="btn btn-primary btn-sm" type="submit">Preview pack</button>
+    </form>
+  </section>`;
+
+  const windows = await listMaintenanceWindows(c.env.DB, user.id, monitor.id);
+  const windowRows = windows
+    .map(
+      (w) => `<tr>
+        <td>${w.weekday !== null ? `Weekly (day ${w.weekday}) ${w.start_minute ?? 0}-${w.end_minute ?? 0} min` : `${formatUtc(w.starts_at)} → ${formatUtc(w.ends_at)}`}</td>
+        <td><form class="inline-form" method="post" action="/app/monitors/${safeId}/maintenance/${encodeURIComponent(w.id)}/delete"><button class="btn btn-secondary btn-sm" type="submit">Delete</button></form></td>
+      </tr>`,
+    )
+    .join('');
+  const maintenanceHtml = `<section class="report-window" aria-labelledby="mw-title">
+    <h2 id="mw-title">Maintenance windows</h2>
+    <p class="report-meta">Changes detected during a window are marked expected=true in the webhook and ledger. Windows may overlap.</p>
+    ${
+      windows.length === 0
+        ? '<p class="report-meta">No windows yet.</p>'
+        : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Window</th><th></th></tr></thead><tbody>${windowRows}</tbody></table></div>`
+    }
+    <form class="stack-form" method="post" action="/app/monitors/${safeId}/maintenance">
+      <p class="form-hint">One-off window (UTC epoch ms):</p>
+      <label class="field"><span>Starts at (ms)</span><input name="starts_at" type="number" min="0" step="1" /></label>
+      <label class="field"><span>Ends at (ms)</span><input name="ends_at" type="number" min="0" step="1" /></label>
+      <p class="form-hint">Or recurring weekly:</p>
+      <label class="field"><span>Weekday (0-6, Sun=0)</span><input name="weekday" type="number" min="0" max="6" step="1" /></label>
+      <label class="field"><span>Start minute of day</span><input name="start_minute" type="number" min="0" max="1439" step="1" /></label>
+      <label class="field"><span>End minute of day</span><input name="end_minute" type="number" min="0" max="1439" step="1" /></label>
+      <button class="btn btn-primary btn-sm" type="submit">Add window</button>
     </form>
   </section>`;
 
@@ -677,7 +824,11 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
       ${latestDiffHtml}
       ${eventsHtml}
       ${deliveriesHtml}
+      ${candidatesHtml}
+      ${clustersHtml}
       ${rulesHtml}
+      ${packsHtml}
+      ${maintenanceHtml}
       <section class="report-window">
         <h2>Edit monitor</h2>
         <p class="report-meta">Saving a different URL or CSS selector resets the baseline and health state.</p>
@@ -696,6 +847,7 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
             verify_delay_seconds: monitor.verify_delay_seconds,
             webhook_max_attempts: monitor.webhook_max_attempts,
             webhook_retry_base_seconds: monitor.webhook_retry_base_seconds,
+            review_required: monitor.review_required,
           },
         })}
       </section>
@@ -1226,4 +1378,350 @@ export async function handleSetEventFeedback(c: Context<AppEnv>): Promise<Respon
     );
   }
   return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handleReviewQueuePage(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const items = await listReviewQueue(c.env.DB, user.id);
+  const rows = items
+    .map(
+      (item) => `<tr>
+        <td>${escapeHtml(item.monitor_name)}</td>
+        <td><pre class="diff-snippet diff">${escapeHtml(item.diff ?? '')}</pre></td>
+        <td>${formatUtc(item.detected_at)}</td>
+        <td>
+          <form class="inline-form" method="post" action="/app/review/${encodeURIComponent(item.id)}/acknowledge"><button class="btn btn-primary btn-sm" type="submit">Acknowledge</button></form>
+          <form class="inline-form" method="post" action="/app/review/${encodeURIComponent(item.id)}/dismiss"><button class="btn btn-secondary btn-sm" type="submit">Dismiss</button></form>
+        </td>
+      </tr>`,
+    )
+    .join('');
+  c.header('Cache-Control', 'no-store');
+  return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Review queue — AlertLark</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <main class="container section">
+      <p class="eyebrow">Dashboard</p>
+      <h1>Review queue</h1>
+      <p class="section-lead">Verified changes waiting for human review. Acknowledge sends the webhook; dismiss advances the baseline without alerting.</p>
+      ${items.length === 0 ? '<p class="report-meta">No pending reviews.</p>' : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Monitor</th><th>Diff</th><th>Detected</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`}
+      <p><a href="/app">Back to dashboard</a></p>
+    </main>
+  </body>
+</html>`);
+}
+
+export async function handleAcknowledgeReview(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const reviewId = c.req.param('id') ?? '';
+  const ok = await acknowledgeReview(
+    c.env.DB,
+    user.id,
+    reviewId,
+    Date.now(),
+    (url, init) => fetch(url, init),
+    appUrlFrom(c),
+  );
+  if (!ok) {
+    return errorPage(
+      c,
+      404,
+      'Review not found',
+      'This review item does not exist or is already resolved.',
+      {
+        href: '/app/review',
+        label: 'Back to review queue',
+      },
+    );
+  }
+  return c.redirect('/app/review', 303);
+}
+
+export async function handleDismissReview(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const reviewId = c.req.param('id') ?? '';
+  const ok = await dismissReview(c.env.DB, user.id, reviewId, Date.now());
+  if (!ok) {
+    return errorPage(
+      c,
+      404,
+      'Review not found',
+      'This review item does not exist or is already resolved.',
+      {
+        href: '/app/review',
+        label: 'Back to review queue',
+      },
+    );
+  }
+  return c.redirect('/app/review', 303);
+}
+
+export async function handleSuppressCluster(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const clusterId = decodeURIComponent(c.req.param('clusterId') ?? '');
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor || !clusterId) {
+    return errorPage(c, 404, 'Not found', 'Monitor or cluster not found.', {
+      href: '/app',
+      label: 'Dashboard',
+    });
+  }
+  await c.env.DB.prepare(
+    'INSERT OR IGNORE INTO cluster_suppressions (user_id, cluster_id, created_at) VALUES (?, ?, ?)',
+  )
+    .bind(user.id, clusterId, Date.now())
+    .run();
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handleUnsuppressCluster(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const clusterId = decodeURIComponent(c.req.param('clusterId') ?? '');
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor || !clusterId) {
+    return errorPage(c, 404, 'Not found', 'Monitor or cluster not found.', {
+      href: '/app',
+      label: 'Dashboard',
+    });
+  }
+  await c.env.DB.prepare('DELETE FROM cluster_suppressions WHERE user_id = ? AND cluster_id = ?')
+    .bind(user.id, clusterId)
+    .run();
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handleCreateMaintenanceWindow(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      {
+        href: '/app',
+        label: 'Back to dashboard',
+      },
+    );
+  }
+  const back = monitorBackAction(monitor.id);
+  const form = await parseFormBody(c);
+  if (!form) {
+    return errorPage(c, 415, 'Invalid form', 'Submit the form as form data.', back);
+  }
+  const startsAtRaw = (form.starts_at ?? '').trim();
+  const endsAtRaw = (form.ends_at ?? '').trim();
+  const weekdayRaw = (form.weekday ?? '').trim();
+  const startMinuteRaw = (form.start_minute ?? '').trim();
+  const endMinuteRaw = (form.end_minute ?? '').trim();
+
+  const hasOneOff = startsAtRaw.length > 0 || endsAtRaw.length > 0;
+  const hasRecurring = weekdayRaw.length > 0;
+
+  try {
+    if (hasRecurring) {
+      const weekday = Number(weekdayRaw);
+      const startMinute = startMinuteRaw.length > 0 ? Number(startMinuteRaw) : 0;
+      const endMinute = endMinuteRaw.length > 0 ? Number(endMinuteRaw) : 1439;
+      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error('bad weekday');
+      if (!Number.isInteger(startMinute) || startMinute < 0 || startMinute > 1439)
+        throw new Error('bad start');
+      if (!Number.isInteger(endMinute) || endMinute < 0 || endMinute > 1439)
+        throw new Error('bad end');
+      await createMaintenanceWindow(
+        c.env.DB,
+        user.id,
+        monitor.id,
+        {
+          weekday,
+          start_minute: startMinute,
+          end_minute: endMinute,
+        },
+        Date.now(),
+      );
+    } else if (hasOneOff) {
+      const startsAt = Number(startsAtRaw);
+      const endsAt = Number(endsAtRaw);
+      if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || startsAt >= endsAt) {
+        throw new Error('bad range');
+      }
+      await createMaintenanceWindow(
+        c.env.DB,
+        user.id,
+        monitor.id,
+        {
+          starts_at: startsAt,
+          ends_at: endsAt,
+        },
+        Date.now(),
+      );
+    } else {
+      return errorPage(
+        c,
+        400,
+        'Invalid window',
+        'Provide either a one-off range or a recurring weekday.',
+        back,
+      );
+    }
+  } catch {
+    return errorPage(c, 400, 'Window not created', 'Invalid maintenance window values.', back);
+  }
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitor.id)}`, 303);
+}
+
+export async function handleDeleteMaintenanceWindow(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const windowId = c.req.param('windowId') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      {
+        href: '/app',
+        label: 'Back to dashboard',
+      },
+    );
+  }
+  await deleteMaintenanceWindow(c.env.DB, user.id, monitorId, windowId);
+  return c.redirect(`/app/monitors/${encodeURIComponent(monitorId)}`, 303);
+}
+
+export async function handlePreviewPack(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      {
+        href: '/app',
+        label: 'Back to dashboard',
+      },
+    );
+  }
+  const back = monitorBackAction(monitor.id);
+  const form = await parseFormBody(c);
+  const packId = (form?.pack_id ?? '').trim();
+  const pack = getPack(packId);
+  if (!pack) {
+    return errorPage(c, 400, 'Unknown pack', 'The selected noise pack does not exist.', back);
+  }
+  const preview = await previewPack(c.env.DB, monitor.id, packId);
+  if (!preview) {
+    return errorPage(c, 400, 'Unknown pack', 'The selected noise pack does not exist.', back);
+  }
+  const safeId = encodeURIComponent(monitor.id);
+  const toAddRows = preview.toAdd
+    .map(
+      (rule) =>
+        `<tr><td>${escapeHtml(rule.type)}</td><td><code>${escapeHtml(rule.pattern)}</code></td></tr>`,
+    )
+    .join('');
+  const emptyNote =
+    preview.toAdd.length === 0
+      ? '<p class="report-meta">All rules from this pack are already present. Nothing to add.</p>'
+      : '';
+  c.header('Cache-Control', 'no-store');
+  return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Preview noise pack — AlertLark</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <main class="container section">
+      <p class="eyebrow">Noise Packs · ${escapeHtml(monitor.name)}</p>
+      <h1>Preview: ${escapeHtml(pack.name)} v${pack.version}</h1>
+      <p class="section-lead">${preview.toAdd.length} new rule(s) will be added; ${preview.alreadyPresent} already present and skipped.</p>
+      <section class="report-window" aria-labelledby="pack-preview-title">
+        <h2 id="pack-preview-title">Rules to add</h2>
+        ${
+          preview.toAdd.length === 0
+            ? '<p class="report-meta">No new rules.</p>'
+            : `<div class="table-wrap"><table class="report-table"><thead><tr><th>Type</th><th>Pattern</th></tr></thead><tbody>${toAddRows}</tbody></table></div>`
+        }
+        ${emptyNote}
+      </section>
+      <section class="report-window" aria-labelledby="confirm-pack-title">
+        <h2 id="confirm-pack-title">Apply pack</h2>
+        <p class="report-meta">Confirmation creates the new rules and recalculates the baseline without sending a change alert. Rules are validated against ReDoS.</p>
+        <form class="stack-form" method="post" action="/app/monitors/${safeId}/packs/apply">
+          <input type="hidden" name="pack_id" value="${escapeHtml(pack.id)}" />
+          <button class="btn btn-primary" type="submit"${preview.toAdd.length === 0 ? ' disabled' : ''}>Apply pack</button>
+        </form>
+        <p><a href="/app/monitors/${safeId}">Back to monitor</a></p>
+      </section>
+    </main>
+  </body>
+</html>`);
+}
+
+export async function handleApplyPack(c: Context<AppEnv>): Promise<Response> {
+  const user = await getRequestUser(c);
+  if (!user) return c.redirect('/', 302);
+  const monitorId = c.req.param('id') ?? '';
+  const monitor = await getMonitor(c.env.DB, user.id, monitorId);
+  if (!monitor) {
+    return errorPage(
+      c,
+      404,
+      'Monitor not found',
+      'This monitor does not exist or you do not have access to it.',
+      {
+        href: '/app',
+        label: 'Back to dashboard',
+      },
+    );
+  }
+  const back = monitorBackAction(monitor.id);
+  const form = await parseFormBody(c);
+  const packId = (form?.pack_id ?? '').trim();
+  try {
+    const result = await applyPack(c.env.DB, user.id, monitor.id, packId, user.plan, Date.now());
+    return c.redirect(
+      `/app/monitors/${encodeURIComponent(monitor.id)}?notice=pack-applied&added=${result.added}`,
+      303,
+    );
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return errorPage(
+        c,
+        error.status === 403 ? 403 : error.status === 404 ? 404 : 400,
+        'Pack not applied',
+        error.message,
+        back,
+      );
+    }
+    throw error;
+  }
 }
