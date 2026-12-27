@@ -2,6 +2,7 @@
 # Worker deployment inspection and rollback helper.
 # Default mode is read-only: list deployments and check /health.
 # A real rollback only runs when --rollback <version-id> is passed explicitly.
+# Network access is disabled unless ALERTLARK_ALLOW_NETWORK=1 is set.
 set -euo pipefail
 
 WORKER_URL="${ALERTLARK_URL:-https://alertlark.relvidra.workers.dev}"
@@ -25,6 +26,9 @@ Options:
 
 A real rollback is an operational decision: this script never rolls back unless
 --rollback <id> is supplied, and never rolls back in the default inspection mode.
+
+This script uses the network (Cloudflare API and /health). Set
+ALERTLARK_ALLOW_NETWORK=1 explicitly to allow it to run.
 EOF
 }
 
@@ -72,6 +76,21 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "${ALERTLARK_ALLOW_NETWORK:-0}" != "1" ]]; then
+  echo "Network access is disabled. Set ALERTLARK_ALLOW_NETWORK=1 to run this online operational script." >&2
+  exit 2
+fi
+
+export DO_NOT_TRACK=1
+export WRANGLER_SEND_METRICS=false
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WRANGLER_BIN="$REPO_ROOT/node_modules/.bin/wrangler"
+if [[ ! -x "$WRANGLER_BIN" ]]; then
+  echo "wrangler not found at $WRANGLER_BIN; run npm ci once." >&2
+  exit 1
+fi
+
 check_health() {
   local url="${WORKER_URL%/}/health"
   echo "Health check: $url"
@@ -99,7 +118,7 @@ if [[ "$MODE" == "rollback" ]]; then
     exit 2
   fi
   echo "Listing deployments before rollback:"
-  npx wrangler deployments list --config "$CONFIG"
+  "$WRANGLER_BIN" deployments list --config "$CONFIG"
   if [[ "$ASSUME_YES" -ne 1 ]]; then
     read -r -p "Roll back to version $ROLLBACK_ID? [y/N] " answer
     if [[ ! "$answer" =~ ^[Yy]$ ]]; then
@@ -108,13 +127,13 @@ if [[ "$MODE" == "rollback" ]]; then
     fi
   fi
   echo "Rolling back Worker to version $ROLLBACK_ID..."
-  npx wrangler rollback "$ROLLBACK_ID" --message "$MESSAGE" --yes --config "$CONFIG"
+  "$WRANGLER_BIN" rollback "$ROLLBACK_ID" --message "$MESSAGE" --yes --config "$CONFIG"
   check_health
   exit 0
 fi
 
 echo "Worker deployments (read-only inspection):"
-if ! npx wrangler deployments list --config "$CONFIG"; then
+if ! "$WRANGLER_BIN" deployments list --config "$CONFIG"; then
   echo "Could not list deployments (check Cloudflare credentials)." >&2
   exit 1
 fi

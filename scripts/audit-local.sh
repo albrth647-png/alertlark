@@ -21,9 +21,9 @@ run madge "$HOME/.local/share/alertlark-tools/node_modules/.bin/madge" --circula
 run gitleaks gitleaks detect --source . --config .gitleaks.toml --no-git
 run actionlint actionlint
 run shellcheck shellcheck scripts/*.sh
-run semgrep semgrep --config .semgrep.yml --error .
+run semgrep semgrep --config .semgrep.yml --metrics=off --disable-version-check --error .
 run tests npm test
-run dryrun-main npx wrangler deploy --dry-run
-run dryrun-paygate npx wrangler deploy --dry-run --config paygate-worker/wrangler.toml
+run dryrun-main env DO_NOT_TRACK=1 WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler deploy --dry-run
+run dryrun-paygate env DO_NOT_TRACK=1 WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler deploy --dry-run --config paygate-worker/wrangler.toml
 
 echo "=== audit:local done ==="

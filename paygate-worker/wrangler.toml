@@ -1,6 +1,7 @@
 name = "alertlark-paygate"
 main = "index.ts"
 compatibility_date = "2026-12-23"
+send_metrics = false
 workers_dev = true
 
 [vars]

@@ -88,16 +88,17 @@ No usar `task` ni `problem` como categoría: no son válidas en esta versión de
 │   ├── app.ts
 │   └── modules/{web,api,auth,monitors,checker,notifier,evidence,billing,admin,account,shared}/
 ├── paygate-worker/
-├── scripts/ (d1-restore-drill.sh, worker-rollback.sh, lightpanda-nav-check.sh, lightpanda-click-nav.mjs)
+├── scripts/ (d1-restore-drill.sh, worker-rollback.sh, lightpanda-nav-check.sh, lightpanda-click-nav.mjs, audit-local.sh)
 ├── migrations/
 ├── test/
 ├── .github/workflows/ci.yml
+├── .npmrc
 ├── wrangler.toml
 ├── package.json
 └── tsconfig.json
 ```
 
-## Comandos de proyecto (definidos en blueprint/RULES.md)
+## Comandos de proyecto
 
 ```
 npm ci
@@ -105,13 +106,28 @@ npm run lint
 npm run format:check
 npm run typecheck
 npm test
-npx wrangler deploy --dry-run
-npx wrangler deploy --dry-run --config paygate-worker/wrangler.toml
+npm run audit:local                   # auditoría local offline (sin red)
+./node_modules/.bin/wrangler deploy --dry-run
+./node_modules/.bin/wrangler deploy --dry-run --config paygate-worker/wrangler.toml
 scripts/d1-restore-drill.sh            # drill local de restore D1, sin producción
-scripts/worker-rollback.sh             # inspección de deployments + /health (rollback con --rollback <id>)
-scripts/lightpanda-nav-check.sh        # navegación de rutas con Lightpanda
-node scripts/lightpanda-click-nav.mjs  # navegación con clics reales en Lightpanda
+ALERTLARK_ALLOW_NETWORK=1 scripts/worker-rollback.sh  # online: deployments + /health (rollback con --rollback <id>)
+scripts/lightpanda-nav-check.sh        # Lightpanda contra localhost http://127.0.0.1:8787
+scripts/lightpanda-nav-check.sh --url https://alertlark.relvidra.workers.dev --allow-remote  # smoke online
+node scripts/lightpanda-click-nav.mjs  # clics reales contra localhost por defecto
+node scripts/lightpanda-click-nav.mjs --base https://alertlark.relvidra.workers.dev --allow-remote
 ```
+
+## Herramientas y uso de red
+
+El tooling local está configurado para no usar internet por defecto:
+
+- **Wrangler:** `send_metrics = false` en `wrangler.toml` y `paygate-worker/wrangler.toml`; usar `./node_modules/.bin/wrangler` en scripts/CI en lugar de `npx` para no resolver paquetes. `deploy --dry-run`, `db:migrate:local`, `wrangler dev` y el drill D1 local funcionan offline. `wrangler deploy`, D1 remoto/export y el rollback real son online por naturaleza.
+- **npm:** `.npmrc` fija `update-notifier=false`, `audit=false` y `fund=false`. `npm run audit:prod` (`npm audit`) sigue siendo online porque consulta el registry; `npm ci` necesita red o caché completa.
+- **`scripts/audit-local.sh` (`npm run audit:local`):** auditoría local offline; ejecuta lint, `format:check`, typecheck, knip, depcruise, madge, gitleaks, actionlint, shellcheck, Semgrep con `--metrics=off --disable-version-check`, `npm test` y dry-runs de ambos Workers con `DO_NOT_TRACK=1 WRANGLER_SEND_METRICS=false`. No ejecuta `npm audit`, `osv-scanner`, deploy ni scripts online.
+- **`scripts/d1-restore-drill.sh`:** solo D1 local (`--local --persist-to` temporal), usa el binario local de Wrangler y no llama a la API de Cloudflare; exporta `DO_NOT_TRACK=1` y `WRANGLER_SEND_METRICS=false`.
+- **`scripts/worker-rollback.sh`:** online (API Cloudflare y `/health`), bloqueado por defecto; requiere `ALERTLARK_ALLOW_NETWORK=1`. Usa el Wrangler local, desactiva telemetría y solo hace rollback real con `--rollback <id>` explícito.
+- **Lightpanda:** `scripts/lightpanda-nav-check.sh` y `scripts/lightpanda-click-nav.mjs` apuntan por defecto a `http://127.0.0.1:8787` (requiere `wrangler dev` local). Las URLs no loopback se rechazan salvo `--allow-remote` o `ALERTLARK_ALLOW_NETWORK=1`.
+- **Online explícito:** `npm ci` sin caché, `npm audit`/`audit:prod`, `osv-scanner` sin base offline (para offline, sembrar la BD con `--download-offline-databases` y ejecutar con `--offline`), `wrangler deploy`, D1 remoto/export, `worker-rollback.sh` con `ALERTLARK_ALLOW_NETWORK=1`, Lightpanda remoto con `--allow-remote` y CI/GitHub Actions.
 
 ## Herramientas de auditoría instaladas (Termux Debian, sin root)
 
@@ -129,6 +145,8 @@ Instaladas y verificadas el 2026-12-26 en `$HOME/.local/bin` y `$HOME/.local/sha
 - `knip` 6.58.0 (devDependency del proyecto)
 - `dependency-cruiser` (`depcruise`) 18.9.1 (devDependency del proyecto)
 - `@vitest/coverage-istanbul` 4.1.12 (devDependency del proyecto)
+
+Uso de red: `osv-scanner` y `npm audit` consultan internet por defecto; `semgrep` debe invocarse con `--metrics=off --disable-version-check` para uso offline (ya aplicado en `scripts/audit-local.sh`).
 
 `PATH` incluye `$HOME/.local/bin` y `$HOME/.local/go/bin` en `~/.bashrc`.
 

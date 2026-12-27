@@ -4,15 +4,17 @@
 # and checks HTTP 200, navigation errors and a text marker on each page.
 #
 # Usage:
-#   scripts/lightpanda-nav-check.sh [--url https://alertlark.relvidra.workers.dev]
+#   scripts/lightpanda-nav-check.sh [--url http://127.0.0.1:8787]
 #   scripts/lightpanda-nav-check.sh --url http://127.0.0.1:8787 \
 #     --authenticated --cookie /tmp/cookies.txt \
 #     --extra "/app/monitors/mon_x|Monitor name" --extra "/r/token|Report title"
+#   scripts/lightpanda-nav-check.sh --url https://alertlark.relvidra.workers.dev --allow-remote
 set -euo pipefail
 
-BASE_URL="${ALERTLARK_URL:-https://alertlark.relvidra.workers.dev}"
+BASE_URL="${ALERTLARK_URL:-http://127.0.0.1:8787}"
 COOKIE_FILE=""
 AUTHENTICATED=0
+ALLOW_REMOTE="${ALERTLARK_ALLOW_NETWORK:-0}"
 EXTRAS=()
 
 usage() {
@@ -22,7 +24,8 @@ Usage: scripts/lightpanda-nav-check.sh [options]
 Requires the Lightpanda binary in PATH (`lightpanda version`).
 
 Options:
-  --url <base-url>          Base URL to check (default ALERTLARK_URL or production URL).
+  --url <base-url>          Base URL to check (default ALERTLARK_URL or http://127.0.0.1:8787).
+  --allow-remote            Allow a non-loopback URL (also ALERTLARK_ALLOW_NETWORK=1).
   --authenticated           Also check /app, /app/monitors/new, /app/reports,
                             /app/billing, /app/playbooks, /app/settings and the
                             admin dashboard. Requires --cookie with a session
@@ -41,6 +44,10 @@ while [[ $# -gt 0 ]]; do
     --url)
       BASE_URL="${2:-}"
       shift 2
+      ;;
+    --allow-remote)
+      ALLOW_REMOTE=1
+      shift
       ;;
     --authenticated)
       AUTHENTICATED=1
@@ -79,6 +86,17 @@ if [[ -n "$COOKIE_FILE" && ! -f "$COOKIE_FILE" ]]; then
   exit 2
 fi
 BASE_URL="${BASE_URL%/}"
+
+if [[ "$ALLOW_REMOTE" != "1" ]]; then
+  BASE_HOST="$(node -e 'try { console.log(new URL(process.argv[1]).hostname); } catch { process.exit(1); }' "$BASE_URL" 2>/dev/null || true)"
+  case "$BASE_HOST" in
+    127.0.0.1 | localhost | ::1 | "[::1]") ;;
+    *)
+      echo "Refusing non-loopback URL '$BASE_URL'. Use http://127.0.0.1:8787 or pass --allow-remote." >&2
+      exit 2
+      ;;
+  esac
+fi
 
 ROUTES_FILE="$(mktemp)"
 OUT_FILE="$(mktemp)"

@@ -6,6 +6,9 @@
 # It never calls Cloudflare and never touches the production database.
 set -euo pipefail
 
+export DO_NOT_TRACK=1
+export WRANGLER_SEND_METRICS=false
+
 DB_NAME="${ALERTLARK_D1_NAME:-alertlark-db}"
 EXPORT="${1:-}"
 
@@ -34,14 +37,19 @@ if [[ $# -gt 1 ]]; then
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WRANGLER_BIN="$REPO_ROOT/node_modules/.bin/wrangler"
 cd "$REPO_ROOT"
+if [[ ! -x "$WRANGLER_BIN" ]]; then
+  echo "wrangler not found at $WRANGLER_BIN; run npm ci once." >&2
+  exit 1
+fi
 
 if [[ -z "$EXPORT" ]]; then
   EXPORT="$(find backups -maxdepth 1 -type f -name '*.sql' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 1 | cut -d' ' -f2- || true)"
 fi
 if [[ -z "$EXPORT" || ! -f "$EXPORT" ]]; then
   echo "No backup export found. Pass a file path or create one with:" >&2
-  echo "  mkdir -p backups && npx wrangler d1 export alertlark-db --remote --output backups/<name>.sql" >&2
+  echo "  mkdir -p backups && ./node_modules/.bin/wrangler d1 export alertlark-db --remote --output backups/<name>.sql" >&2
   exit 2
 fi
 
@@ -113,7 +121,7 @@ with open(query_path, "w", encoding="utf-8") as handle:
 PY
 
 RESTORE_START_MS="$(date +%s%3N)"
-if ! npx wrangler d1 execute "$DB_NAME" --local --persist-to "$TMP_DIR" --file "$EXPORT" \
+if ! "$WRANGLER_BIN" d1 execute "$DB_NAME" --local --persist-to "$TMP_DIR" --file "$EXPORT" \
   >"$TMP_DIR/restore.log" 2>&1; then
   echo "Restore failed:" >&2
   cat "$TMP_DIR/restore.log" >&2
@@ -123,7 +131,7 @@ RESTORE_MS=$(( $(date +%s%3N) - RESTORE_START_MS ))
 echo "  Restore time: ${RESTORE_MS} ms"
 
 SQL="$(cat "$TMP_DIR/query.sql")"
-if ! npx wrangler d1 execute "$DB_NAME" --local --persist-to "$TMP_DIR" --json --command "$SQL" \
+if ! "$WRANGLER_BIN" d1 execute "$DB_NAME" --local --persist-to "$TMP_DIR" --json --command "$SQL" \
   >"$TMP_DIR/d1.json" 2>"$TMP_DIR/d1.err"; then
   echo "Verification query failed:" >&2
   cat "$TMP_DIR/d1.err" >&2

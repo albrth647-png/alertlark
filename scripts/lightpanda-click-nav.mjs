@@ -8,6 +8,7 @@
 //   node scripts/lightpanda-click-nav.mjs --scenario public
 //   node scripts/lightpanda-click-nav.mjs --base http://127.0.0.1:8787 \
 //     --scenario authenticated --cookie /tmp/cookies.txt
+//   node scripts/lightpanda-click-nav.mjs --base https://alertlark.relvidra.workers.dev --allow-remote
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
@@ -15,7 +16,8 @@ function usage() {
   console.log(`Usage: node scripts/lightpanda-click-nav.mjs [options]
 
 Options:
-  --base <url>        Base URL (default https://alertlark.relvidra.workers.dev)
+  --base <url>        Base URL (default http://127.0.0.1:8787)
+  --allow-remote      Allow a non-loopback base URL (also ALERTLARK_ALLOW_NETWORK=1)
   --scenario <name>   public | authenticated | both (default public)
   --cookie <path>     Cookie file passed to Lightpanda (required for authenticated)
   --port <number>     Local CDP port for the temporary Lightpanda server (default 9333)
@@ -26,14 +28,16 @@ monitor and the session cookie (plus an admin cookie for /admin) in the cookie f
 `);
 }
 
-let baseUrl = process.env.ALERTLARK_URL ?? 'https://alertlark.relvidra.workers.dev';
+let baseUrl = process.env.ALERTLARK_URL ?? 'http://127.0.0.1:8787';
 let scenario = 'public';
 let cookieFile = '';
 let port = 9333;
+let allowRemote = process.env.ALERTLARK_ALLOW_NETWORK === '1';
 
 for (let index = 2; index < process.argv.length; index += 1) {
   const arg = process.argv[index];
   if (arg === '--base') baseUrl = process.argv[++index];
+  else if (arg === '--allow-remote') allowRemote = true;
   else if (arg === '--scenario') scenario = process.argv[++index];
   else if (arg === '--cookie') cookieFile = process.argv[++index];
   else if (arg === '--port') port = Number(process.argv[++index]);
@@ -47,6 +51,21 @@ for (let index = 2; index < process.argv.length; index += 1) {
   }
 }
 baseUrl = baseUrl.replace(/\/$/, '');
+if (!allowRemote) {
+  let host = '';
+  try {
+    host = new URL(baseUrl).hostname;
+  } catch {
+    console.error(`Invalid base URL: ${baseUrl}`);
+    process.exit(2);
+  }
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)) {
+    console.error(
+      `Refusing non-loopback base URL ${baseUrl}. Use http://127.0.0.1:8787 or pass --allow-remote.`,
+    );
+    process.exit(2);
+  }
+}
 if (!['public', 'authenticated', 'both'].includes(scenario)) {
   console.error(`Invalid --scenario: ${scenario}`);
   process.exit(2);
