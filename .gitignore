@@ -19,3 +19,7 @@ skills-lock.json
 # Python caches
 __pycache__/
 *.pyc
+
+# Stryker mutation testing
+.stryker-tmp/
+reports/mutation/

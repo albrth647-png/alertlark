@@ -53,7 +53,7 @@ export async function handleListConnectionsApi(c: Context<AppEnv>): Promise<Resp
   const uid = userId(c);
   const guard = connectorsGuard(c, uid);
   if (guard) return guard;
-  const connections = await listConnections(c.env.DB, uid);
+  const connections = await listConnections(c.env.DB, uid, c.env);
   c.header('Cache-Control', 'no-store');
   return c.json({ data: connections.map(toSafeConnection) });
 }
@@ -63,7 +63,7 @@ export async function handleGetConnectionApi(c: Context<AppEnv>): Promise<Respon
   const guard = connectorsGuard(c, uid);
   if (guard) return guard;
   const id = c.req.param('id') ?? '';
-  const conn = await getConnection(c.env.DB, uid, id);
+  const conn = await getConnection(c.env.DB, uid, id, c.env);
   if (!conn) {
     return jsonError(c, 404, 'not_found', 'Connection not found.');
   }
@@ -77,7 +77,7 @@ export async function handleDeleteConnectionApi(c: Context<AppEnv>): Promise<Res
   if (guard) return guard;
   const id = c.req.param('id') ?? '';
   try {
-    const deleted = await deleteConnection(c.env.DB, uid, id);
+    const deleted = await deleteConnection(c.env.DB, uid, id, Date.now(), c.env);
     if (!deleted) {
       return jsonError(c, 404, 'not_found', 'Connection not found.');
     }
@@ -95,7 +95,7 @@ export async function handleListConnectionResourcesApi(c: Context<AppEnv>): Prom
   const guard = connectorsGuard(c, uid);
   if (guard) return guard;
   const id = c.req.param('id') ?? '';
-  const conn = await getConnection(c.env.DB, uid, id);
+  const conn = await getConnection(c.env.DB, uid, id, c.env);
   if (!conn) {
     return jsonError(c, 404, 'not_found', 'Connection not found.');
   }
@@ -127,7 +127,7 @@ export async function handleGetConnectionUsageApi(c: Context<AppEnv>): Promise<R
   const guard = connectorsGuard(c, uid);
   if (guard) return guard;
   const id = c.req.param('id') ?? '';
-  const conn = await getConnection(c.env.DB, uid, id);
+  const conn = await getConnection(c.env.DB, uid, id, c.env);
   if (!conn) {
     return jsonError(c, 404, 'not_found', 'Connection not found.');
   }

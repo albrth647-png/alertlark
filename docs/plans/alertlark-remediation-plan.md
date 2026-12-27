@@ -10,11 +10,11 @@
 
 ## Overview
 
-Plan para corregir todas las brechas detectadas entre la documentación y el código real de AlertLark, migrar el correo de soporte a `sopothlark@gmail.com` y cerrar los bloqueos operativos de lanzamiento. Mantiene el alcance del MVP, el presupuesto de infraestructura de $0 y `PAYMENTS_ENABLED=false` hasta completar la validación legal/fiscal y el pago real de prueba.
+Plan para corregir todas las brechas detectadas entre la documentación y el código real de AlertLark, migrar el correo de soporte a `sopothlark@gmail.com` y cerrar los bloqueos operativos de lanzamiento. Mantiene el alcance del MVP, el presupuesto de infraestructura de $0. `PAYMENTS_ENABLED=true` se activó por decisión explícita del fundador el 2026-12-25; P10/P11 siguen pendientes de evidencia y el pago real de prueba no se ha ejecutado.
 
 ## Estado de ejecución (2026-12-25)
 
-- **P1–P8:** completados y desplegados en `master`: P1/P2 en `6bdf114`; P3–P7 en `fa0d6ee`, desplegados y verificados en producción el 2026-12-25 (sin migraciones nuevas, `PAYMENTS_ENABLED=false`); P8 documentado en esta pasada.
+- **P1–P8:** completados y desplegados en `master`: P1/P2 en `6bdf114`; P3–P7 en `fa0d6ee`, desplegados y verificados en producción el 2026-12-25 (sin migraciones nuevas, `PAYMENTS_ENABLED=true`); P8 documentado en esta pasada.
 - **P9:** bloqueado / no ejecutado; requiere outreach, samples, entrevistas, compromisos, pago real y decisión humana con evidencia verificable.
 - **P10–P13:** pendientes (checklist legal/fiscal, runbook/prueba de pago y expiración, QA de lanzamiento/beta y rollback/restore).
 

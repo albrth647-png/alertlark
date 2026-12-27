@@ -73,7 +73,7 @@ export async function handleConnectionsPage(c: Context<AppEnv>): Promise<Respons
   if (!user) return c.redirect('/', 302);
   const notice = c.req.query('notice');
   const error = c.req.query('error');
-  const connections = await listConnections(c.env.DB, user.id);
+  const connections = await listConnections(c.env.DB, user.id, c.env);
   const enabled = connectorsEnabled(c.env) && connectorsBetaAllowed(c.env, user.id);
   const providers = listEnabledProviders(c.env);
 
@@ -196,6 +196,8 @@ export async function handleCreateConnectionWeb(c: Context<AppEnv>): Promise<Res
       },
       keyring,
       plan,
+      Date.now(),
+      c.env,
     );
   } catch (error) {
     return c.redirect(
@@ -388,6 +390,8 @@ export async function handleOAuthCallback(
         },
         keyring,
         plan,
+        Date.now(),
+        c.env,
       );
     }
   } catch (error) {
@@ -403,7 +407,7 @@ export async function handleRevokeConnectionWeb(c: Context<AppEnv>): Promise<Res
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
   const id = c.req.param('id') ?? '';
-  const conn = await getConnection(c.env.DB, user.id, id);
+  const conn = await getConnection(c.env.DB, user.id, id, c.env);
   if (conn) {
     const config = getOAuthConfig(conn.provider, c.env);
     if (config?.revokeEndpoint) {

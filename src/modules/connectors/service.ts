@@ -1,9 +1,13 @@
 import { writeAuditLog } from '../shared/audit';
+import type { Env } from '../shared/env';
+import type { Fetcher } from '../checker/fetch';
 import { DomainError } from '../shared/errors';
 import type { Keyring } from './crypto';
 import { sealSecret, openSecret, buildTokenAad } from './crypto';
-import { findProvider } from './registry';
+import { findProvider, connectorsEnabled } from './registry';
 import { planLimitsForPlan } from '../monitors/service';
+import { getOAuthConfig } from './oauth-config';
+import { refreshAccessToken } from './oauth';
 
 export interface ConnectionRow {
   id: string;
@@ -64,7 +68,12 @@ function validateProvider(provider: string): void {
   }
 }
 
-export async function listConnections(db: D1Database, userId: string): Promise<ConnectionRow[]> {
+export async function listConnections(
+  db: D1Database,
+  userId: string,
+  env?: Env,
+): Promise<ConnectionRow[]> {
+  if (env && !connectorsEnabled(env)) return [];
   const result = await db
     .prepare(
       `SELECT ${CONNECTION_COLUMNS} FROM connections WHERE user_id = ? ORDER BY created_at ASC`,
@@ -78,7 +87,9 @@ export async function getConnection(
   db: D1Database,
   userId: string,
   connectionId: string,
+  env?: Env,
 ): Promise<ConnectionRow | null> {
+  if (env && !connectorsEnabled(env)) return null;
   const row = await db
     .prepare(`SELECT ${CONNECTION_COLUMNS} FROM connections WHERE id = ? AND user_id = ?`)
     .bind(connectionId, userId)
@@ -93,7 +104,11 @@ export async function createConnection(
   keyring: Keyring,
   plan?: string,
   now = Date.now(),
+  env?: Env,
 ): Promise<ConnectionRow> {
+  if (env && !connectorsEnabled(env)) {
+    throw new DomainError(403, 'connectors_disabled', 'Connectors are disabled.');
+  }
   validateProvider(input.provider);
   if (plan) {
     const limits = planLimitsForPlan(plan);
@@ -194,7 +209,9 @@ export async function deleteConnection(
   userId: string,
   connectionId: string,
   now = Date.now(),
+  env?: Env,
 ): Promise<boolean> {
+  if (env && !connectorsEnabled(env)) return false;
   const dependent = await db
     .prepare('SELECT COUNT(*) AS c FROM monitors WHERE connection_id = ? AND user_id = ?')
     .bind(connectionId, userId)
@@ -230,7 +247,9 @@ export async function updateConnectionStatus(
   status: string,
   errorCode: string | null = null,
   now = Date.now(),
+  env?: Env,
 ): Promise<void> {
+  if (env && !connectorsEnabled(env)) return;
   await db
     .prepare(
       'UPDATE connections SET status = ?, last_error_code = ?, last_error_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
@@ -252,11 +271,14 @@ export async function updateConnectionTokens(
     accessExpiresAt?: number | null;
     refreshExpiresAt?: number | null;
     status?: string;
+    lastRefreshedAt?: number | null;
   },
   keyring: Keyring,
   now = Date.now(),
+  env?: Env,
 ): Promise<ConnectionRow | null> {
-  const existing = await getConnection(db, userId, connectionId);
+  if (env && !connectorsEnabled(env)) return null;
+  const existing = await getConnection(db, userId, connectionId, env);
   if (!existing) return null;
   const version = existing.token_key_version;
   let accessEnc: string | null = existing.access_token_enc;
@@ -289,6 +311,7 @@ export async function updateConnectionTokens(
          display_name = COALESCE(?, display_name),
          access_expires_at = COALESCE(?, access_expires_at),
          refresh_expires_at = COALESCE(?, refresh_expires_at),
+         last_refreshed_at = COALESCE(?, last_refreshed_at),
          status = ?, revoked_at = NULL, updated_at = ?
        WHERE id = ? AND user_id = ?`,
     )
@@ -300,6 +323,7 @@ export async function updateConnectionTokens(
       input.displayName ?? null,
       input.accessExpiresAt ?? null,
       input.refreshExpiresAt ?? null,
+      input.lastRefreshedAt ?? null,
       input.status ?? 'active',
       now,
       connectionId,
@@ -321,12 +345,96 @@ export async function readAccessToken(
   );
 }
 
+const refreshInFlight = new Map<string, Promise<ConnectionRow | null>>();
+
+export async function ensureFreshAccessToken(
+  db: D1Database,
+  userId: string,
+  connection: ConnectionRow,
+  keyring: Keyring,
+  fetcher: Fetcher,
+  env: Env,
+  now = Date.now(),
+): Promise<ConnectionRow> {
+  const meta = findProvider(connection.provider);
+  if (!meta?.supportsRefresh) return connection;
+  const expiresAt = connection.access_expires_at;
+  const needsRefresh = expiresAt !== null && expiresAt - now < 5 * 60 * 1000;
+  if (!needsRefresh) return connection;
+
+  const existingPromise = refreshInFlight.get(connection.id);
+  if (existingPromise) {
+    const result = await existingPromise;
+    return result ?? connection;
+  }
+
+  const promise = (async (): Promise<ConnectionRow | null> => {
+    try {
+      if (!connection.refresh_token_enc) return connection;
+      const refreshToken = await openSecret(
+        connection.refresh_token_enc,
+        keyring,
+        buildTokenAad(connection.id, connection.provider, 'refresh'),
+      );
+      const config = getOAuthConfig(connection.provider, env);
+      if (!config) return connection;
+      const tokenResponse = await refreshAccessToken({
+        tokenUrl: config.tokenEndpoint,
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        refreshToken,
+        fetcher,
+      });
+      const accessExpiresAt = tokenResponse.expires_in
+        ? now + tokenResponse.expires_in * 1000
+        : connection.access_expires_at;
+      const updated = await updateConnectionTokens(
+        db,
+        userId,
+        connection.id,
+        {
+          accessToken: tokenResponse.access_token,
+          refreshToken: tokenResponse.refresh_token ?? refreshToken,
+          scopes: tokenResponse.scope ?? connection.scopes ?? undefined,
+          accessExpiresAt,
+          status: 'active',
+          lastRefreshedAt: now,
+        },
+        keyring,
+        now,
+      );
+      return updated ?? connection;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/oauth_http_401|invalid_grant|invalid_token/i.test(message)) {
+        await updateConnectionStatus(
+          db,
+          userId,
+          connection.id,
+          'needs_reauth',
+          'connection_needs_reauth',
+          now,
+        ).catch(() => {});
+      }
+      return connection;
+    } finally {
+      refreshInFlight.delete(connection.id);
+    }
+  })();
+
+  refreshInFlight.set(connection.id, promise);
+  const result = await promise;
+  return result ?? connection;
+}
+
 export async function revokeConnection(
   db: D1Database,
   userId: string,
   connectionId: string,
   now = Date.now(),
+  env?: Env,
 ): Promise<boolean> {
+  if (env && !connectorsEnabled(env)) return false;
   const result = await db
     .prepare(
       "UPDATE connections SET status = 'revoked', access_token_enc = NULL, refresh_token_enc = NULL, client_secret_enc = NULL, revoked_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",

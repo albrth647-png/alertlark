@@ -1,6 +1,8 @@
 import { getAdapter } from '../connectors/adapters';
-import { getConnection } from '../connectors/service';
+import { getConnection, ensureFreshAccessToken } from '../connectors/service';
+import { connectorsEnabled } from '../connectors/registry';
 import type { Keyring } from '../connectors/crypto';
+import type { Env } from '../shared/env';
 import type { FetchOutcome, FetchedPage, Fetcher } from './fetch';
 
 export interface ConnectedSourceConfig {
@@ -29,8 +31,12 @@ export async function fetchConnectedSnapshot(
   keyring: Keyring,
   fetcher: Fetcher = fetch,
   connectorsEnabledFlag = true,
+  env?: Env,
 ): Promise<FetchOutcome> {
   if (!connectorsEnabledFlag) {
+    return { ok: false, kind: 'structural', reason: 'connectors_disabled' };
+  }
+  if (env && !connectorsEnabled(env)) {
     return { ok: false, kind: 'structural', reason: 'connectors_disabled' };
   }
   const config = parseSourceConfig(monitor.source_config);
@@ -38,9 +44,12 @@ export async function fetchConnectedSnapshot(
     return { ok: false, kind: 'structural', reason: 'invalid_source_config' };
   }
 
-  const connection = await getConnection(db, userId, monitor.connection_id);
+  let connection = await getConnection(db, userId, monitor.connection_id);
   if (!connection) {
     return { ok: false, kind: 'structural', reason: 'connection_not_found' };
+  }
+  if (env) {
+    connection = await ensureFreshAccessToken(db, userId, connection, keyring, fetcher, env);
   }
   if (connection.status !== 'active') {
     return { ok: false, kind: 'structural', reason: `connection_${connection.status}` };
@@ -60,14 +69,18 @@ export async function fetchConnectedSnapshot(
       message,
     );
     if (authFailure && connection) {
-      await updateConnectionStatus(db, userId, connection.id, 'needs_reauth', 'auth_revoked').catch(
-        () => {},
-      );
+      await updateConnectionStatus(
+        db,
+        userId,
+        connection.id,
+        'needs_reauth',
+        'connection_needs_reauth',
+      ).catch(() => {});
     }
     return {
       ok: false,
       kind: authFailure ? 'structural' : 'network',
-      reason: authFailure ? 'auth_revoked' : message,
+      reason: authFailure ? 'connection_needs_reauth' : message,
     };
   }
 

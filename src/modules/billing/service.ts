@@ -723,6 +723,7 @@ export async function purgeExpiredData(
   let deletedCandidates = 0;
   let deletedDeliveries = 0;
   let deletedSnapshots = 0;
+  let deletedConnectorUsage = 0;
 
   for (const plan of plans) {
     const limits = getPlanLimits(plan);
@@ -828,6 +829,14 @@ export async function purgeExpiredData(
     .run();
   const deletedApiKeys = apiKeys.meta?.changes ?? 0;
 
+  // Connector usage: 90 days of daily aggregates.
+  const connectorUsageCutoff = now - 90 * DAY_MS;
+  const connectorUsage = await db
+    .prepare('DELETE FROM connector_usage_daily WHERE day_start_at < ?')
+    .bind(connectorUsageCutoff)
+    .run();
+  deletedConnectorUsage += connectorUsage.meta?.changes ?? 0;
+
   // Waitlist: 90 days from signup or earlier deletion request.
   const waitlistCutoff = now - 90 * DAY_MS;
   const waitlist = await db
@@ -863,7 +872,8 @@ export async function purgeExpiredData(
     deletedSessions +
     deletedApiKeys +
     deletedWaitlist +
-    deletedUsers;
+    deletedUsers +
+    deletedConnectorUsage;
   if (purgedTotal > 0) {
     await writeAuditLog(db, {
       actorUserId: null,
@@ -882,6 +892,7 @@ export async function purgeExpiredData(
         api_keys: deletedApiKeys,
         waitlist: deletedWaitlist,
         deleted_users: deletedUsers,
+        connector_usage: deletedConnectorUsage,
       },
       now,
     });

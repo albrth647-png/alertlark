@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { sha256Hex } from '../shared/tokens';
 
 export interface PkcePair {
@@ -63,6 +64,14 @@ export interface TokenResponse {
   token_type?: string;
 }
 
+const tokenResponseSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().optional(),
+  expires_in: z.number().int().nonnegative().optional(),
+  scope: z.string().optional(),
+  token_type: z.string().optional(),
+});
+
 async function postForm(
   url: string,
   body: Record<string, string>,
@@ -76,11 +85,17 @@ async function postForm(
   if (!response.ok) {
     throw new Error(`oauth_http_${response.status}`);
   }
-  const json = (await response.json()) as TokenResponse;
-  if (!json || typeof json.access_token !== 'string') {
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
     throw new Error('oauth_invalid_response');
   }
-  return json;
+  const parsed = tokenResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new Error('oauth_invalid_response');
+  }
+  return parsed.data as TokenResponse;
 }
 
 export async function exchangeAuthorizationCode(params: {

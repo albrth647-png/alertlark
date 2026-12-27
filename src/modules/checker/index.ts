@@ -470,6 +470,7 @@ async function processMonitor(
   verificationEnabled: boolean,
   keyring: Keyring = {},
   connectorsEnabledFlag = true,
+  env?: Env,
 ): Promise<void> {
   const interval = monitor.interval_minutes;
   const baselineRawLength = await currentBaselineRawLength(db, monitor);
@@ -517,6 +518,7 @@ async function processMonitor(
           keyring,
           fetcher,
           connectorsEnabledFlag,
+          env,
         )
       : await fetchPage(monitor.url, monitor.selector, baselineRawLength, fetcher);
 
@@ -577,7 +579,9 @@ async function processMonitor(
       .first<CandidateRow>();
     const connectionStructural =
       fetched.kind === 'structural' &&
-      /connection_|auth_revoked|insufficient_scope|resource_not_found/i.test(fetched.reason);
+      /connection_|connection_needs_reauth|insufficient_scope|resource_not_found/i.test(
+        fetched.reason,
+      );
     if (pending && !connectionStructural) {
       const attempts = pending.verify_attempts + 1;
       if (attempts >= 3) {
@@ -803,6 +807,7 @@ export async function runScheduledTick(
   paygateConfig: PayGateConfig | null = null,
   keyring: Keyring = {},
   connectorsEnabledFlag = true,
+  env?: Env,
 ): Promise<void> {
   const candidates = await db
     .prepare(
@@ -851,6 +856,7 @@ export async function runScheduledTick(
         verificationEnabled,
         keyring,
         connectorsEnabledFlag,
+        env,
       );
     } catch (error) {
       log('error', 'checker.monitor_failed', {
@@ -1128,6 +1134,7 @@ export async function runScheduled(
     paygateConfig,
     keyring,
     connectorsFlagEnabled(env),
+    env,
   );
 }
 

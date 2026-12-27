@@ -30,6 +30,8 @@ beforeEach(async () => {
   await env.DB.prepare('DELETE FROM users').run();
 });
 
+const mockFetch = async () => new Response('', { status: 200 });
+
 describe('connectors checker (CONN-CHK)', () => {
   it('CONN-CHK-01 connected monitor creates a baseline on first check', async () => {
     const userId = await seedUser('u1');
@@ -64,7 +66,15 @@ describe('connectors checker (CONN-CHK)', () => {
     );
 
     const baseNow = Date.now();
-    await runScheduledTick(env.DB, baseNow, fetch, 'https://alertlark.test', true, null, keyring);
+    await runScheduledTick(
+      env.DB,
+      baseNow,
+      mockFetch,
+      'https://alertlark.test',
+      true,
+      null,
+      keyring,
+    );
 
     const updated = await env.DB.prepare(
       'SELECT last_hash, baseline_snapshot_id, health_status FROM monitors WHERE id = ?',
@@ -109,7 +119,7 @@ describe('connectors checker (CONN-CHK)', () => {
     );
 
     const t0 = Date.now();
-    await runScheduledTick(env.DB, t0, fetch, 'https://alertlark.test', true, null, keyring);
+    await runScheduledTick(env.DB, t0, mockFetch, 'https://alertlark.test', true, null, keyring);
 
     // Change the source content.
     const updatedConfig = JSON.stringify({ connectionId: conn.id, content: 'v2' });
@@ -120,7 +130,7 @@ describe('connectors checker (CONN-CHK)', () => {
       .bind(updatedConfig, updatedHash, monitor.id)
       .run();
     const t1 = t0 + 60 * 60 * 1000;
-    await runScheduledTick(env.DB, t1, fetch, 'https://alertlark.test', true, null, keyring);
+    await runScheduledTick(env.DB, t1, mockFetch, 'https://alertlark.test', true, null, keyring);
 
     // Candidate should exist.
     const cand = await env.DB.prepare('SELECT status FROM change_candidates WHERE monitor_id = ?')
@@ -130,7 +140,7 @@ describe('connectors checker (CONN-CHK)', () => {
 
     // Resolve verification after delay.
     const t2 = t1 + 35_000;
-    await runScheduledTick(env.DB, t2, fetch, 'https://alertlark.test', true, null, keyring);
+    await runScheduledTick(env.DB, t2, mockFetch, 'https://alertlark.test', true, null, keyring);
 
     const event = await env.DB.prepare(
       "SELECT type FROM events WHERE monitor_id = ? AND type = 'change.detected'",

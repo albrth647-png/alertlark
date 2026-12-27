@@ -27,6 +27,8 @@ import type { RuleType } from '../shared/validation';
 import { findPlaybook } from './playbooks';
 import { feedbackCountsForMonitor, setEventFeedback } from '../notifier/feedback';
 import type { Fetcher } from '../checker/fetch';
+import { listConnections } from '../connectors/service';
+import { connectorsEnabled, connectorsBetaAllowed } from '../connectors/registry';
 import {
   DEFAULT_APP_URL,
   listWebhookDeliveries,
@@ -102,6 +104,7 @@ export function renderMonitorForm(options: {
     webhook_retry_base_seconds?: number;
   };
   suggestedRules?: string[];
+  connections?: Array<{ id: string; display_name: string; provider: string; status: string }>;
 }): string {
   const { values } = options;
   const suggestedRules = options.suggestedRules ?? [];
@@ -172,6 +175,36 @@ export function renderMonitorForm(options: {
         <p class="form-hint">10 to 3600 seconds. Default 60. Backoff doubles each attempt with 50-100% jitter, capped at 6 hours.</p>
       </div>
     </div>
+    <fieldset class="form-field">
+      <legend>Source (optional)</legend>
+      <div class="form-field">
+        <label for="monitor-source-type">Source type</label>
+        <select id="monitor-source-type" name="source_type">
+          <option value="web_html">Public web page</option>
+          <option value="connected_app">Connected app</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="monitor-connection-id">Connection</label>
+        <select id="monitor-connection-id" name="connection_id">
+          <option value="">None</option>
+          ${(options.connections ?? [])
+            .map(
+              (conn) =>
+                `<option value="${escapeHtml(conn.id)}">${escapeHtml(conn.display_name)} (${escapeHtml(conn.provider)})</option>`,
+            )
+            .join('')}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="monitor-source-config">Source config (JSON)</label>
+        <textarea id="monitor-source-config" name="source_config" rows="4" maxlength="8192" placeholder='{"version":1,...}'></textarea>
+      </div>
+      <div class="form-field">
+        <label for="monitor-source-label">Source label</label>
+        <input id="monitor-source-label" name="source_label" type="text" maxlength="120" />
+      </div>
+    </fieldset>
     ${rulesFieldset}
     <button class="btn btn-primary" type="submit">${escapeHtml(options.submitLabel)}</button>
   </form>`;
@@ -203,6 +236,10 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
         verify_enabled: 1,
         verify_delay_seconds: 60,
       };
+  const connections =
+    connectorsEnabled(c.env) && connectorsBetaAllowed(c.env, user.id)
+      ? await listConnections(c.env.DB, user.id, c.env)
+      : [];
   const playbookSection = playbook
     ? `<section class="report-window" aria-labelledby="playbook-title">
         <h2 id="playbook-title">${escapeHtml(playbook.title)} playbook</h2>
@@ -236,6 +273,7 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
           minInterval: limits.minIntervalMinutes,
           values,
           suggestedRules: playbook?.suggestedRules,
+          connections,
         })}
       </section>
       <p><a href="/app/playbooks">Playbooks</a> · <a href="/app">Back to dashboard</a></p>
