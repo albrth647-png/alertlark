@@ -353,6 +353,8 @@ Registra la respuesta y si dio permiso para citarlo o mencionarlo. Con que **1 a
 
 Esta prueba es independiente del MVP: aún no hay billing implementado y `PAYMENTS_ENABLED` sigue en `false`. Sirve para confirmar que el flujo USD → USDC en Polygon funciona.
 
+> **Nota histórica (2026-12-28):** este paso se escribió antes de implementar billing en Fase 2. El billing automático PayGate.to ya está implementado y `PAYMENTS_ENABLED=true` fue activado en producción por decisión explícita del fundador el 2026-12-25; la revisión legal/fiscal (P10) y el runbook/pago real de prueba (P11) siguen pendientes. El texto original de este paso se conserva como procedimiento histórico de la prueba manual de $5–$10; el estado vigente está en `blueprint/MEMORY.md`.
+
 1. Genera un link de pago de **$5–$10** desde PayGate.to (su panel o su API con las credenciales que están en `.env`).
 2. Págalo con una tarjeta real usando el checkout hospedado. **Nunca** escribas los datos de tarjeta en archivos del repositorio.
 3. Verifica que los USDC lleguen a tu wallet de Polygon y anota monto, fecha y **tx hash** en una nota privada y en `blueprint/MEMORY.md`.
