@@ -1,5 +1,7 @@
 # Plan de corrección de código — AlertLark
 
+> **Nota histórica (2026-12-28):** este plan está fechado el 2026-12-25; los conteos de 21 archivos/242 tests (y los intermedios de 209) corresponden a ese cierre. La suite actual es **31 archivos/301 tests** (29/291 Workers + 2/10 Node), con C1–C5 desplegados en producción el 2026-12-28 (migraciones `0008`–`0013` aplicadas en D1 remota). P9 está diferida desde el 2026-12-27; P10–P13 siguen pendientes. Ver `blueprint/MEMORY.md`.
+
 > Creado el 2026-12-25. Complementa al [plan de remediación](alertlark-remediation-plan.md): cubre solo lo que se puede resolver en código, sin revisión humana, sin pago real y sin tareas de negocio (P9–P11, onboarding beta, OAuth real, revisión legal, FR-11–FR-14 y conectores quedan fuera).
 
 ## Estado

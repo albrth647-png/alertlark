@@ -8,7 +8,9 @@
 - **Candidata WIP:** `feat/connectors` @ `fb356bd` + cambios locales sin commit. Se audita como puerta de habilitación de conectores, no como producción.
 - **Hito anterior:** [auditoría 2026-12-26](alertlark-audit-report-2026-12-26.md) y [plan de auditoría completa](alertlark-full-audit-plan.md).
 
-Restricciones vigentes: `CONNECTORS_ENABLED=false`; `migrations/0008_connectors.sql` **no aplicar** en D1 remota; no desplegar durante la auditoría; `PAYMENTS_ENABLED=true` se mantiene por decisión del fundador; P9–P13 siguen pendientes y no se marcan sin evidencia humana real.
+Restricciones vigentes: `CONNECTORS_ENABLED=false`; `migrations/0008_connectors.sql` **no aplicar** en D1 remota mientras no se corrija y se cumpla la secuencia aprobada; no desplegar durante la auditoría; `PAYMENTS_ENABLED=true` se mantiene por decisión del fundador; P9 está diferida por decisión del fundador (2026-12-27) con trigger aprobado el 2026-12-28 (agente/conectores + C6–C18 mínimamente listos y siempre antes del registro público/escalado) y P10–P13 siguen pendientes; ninguna se marca sin evidencia humana real.
+
+> **Estado al 2026-12-28:** C1–C5 fueron **desplegados en producción el 2026-12-28** (migraciones `0008`–`0013` aplicadas en D1 remota con backup `backups/d1-backup-pre-c1c5-20261228-063959.sql`; `/health` OK). Este plan se redactó antes de ese despliegue y no los audita como superficie de producción; sus restricciones de entonces (`0008` sin aplicar) quedan como registro histórico. Estado vigente de ramas y migraciones en `blueprint/MEMORY.md`.
 
 ---
 
@@ -77,7 +79,7 @@ Las organizaciones maduras no dependen de un escaneo puntual. Combinan controles
 - Activar conectores, aplicar `0008`, desplegar o cambiar flags.
 - Asesoría legal/fiscal (P10): la auditoría verifica coherencia técnica, no sustituye abogado ni contador.
 - Validación de Fase 0 (P9): outreach, entrevistas, samples y compromisos no se fabrican ni se marcan aquí.
-- Funciones de Fase 4–5 no aprobadas (IA/LLM, screenshots, email, FlatCryptoPay, etc.).
+- Funciones de Fase 4–5 no aprobadas o fuera de este alcance (IA/LLM en el núcleo, screenshots, email, FlatCryptoPay, etc.). Las aprobaciones de Gate 0 del 2026-12-27 (Web Bot Auth, WebMCP/MCP como protocolo, review queue, SLO, WARC/WACZ, SSO, multi-asientos, i18n y accesibilidad manual) no convierten C1–C5 locales ni conectores WIP en superficie desplegada; este plan no audita su implementación como producción.
 
 ### 3.3 Entorno y datos
 
@@ -93,7 +95,7 @@ Las organizaciones maduras no dependen de un escaneo puntual. Combinan controles
 2. Todo hallazgo incluye commit base, precondiciones, pasos, resultado esperado vs. real y evidencia redactada.
 3. Los cambios en producción quedan prohibidos salvo lectura; cualquier prueba activa requiere aprobación escrita del fundador.
 4. La verificación de remediaciones la hace un rol distinto del autor del arreglo (verificación independiente).
-5. Los riesgos de negocio/legales y P9–P13 se registran como riesgos abiertos, no se “cierran” con controles técnicos.
+5. Los riesgos de negocio/legales, P9 (diferida) y P10–P13 se registran como riesgos abiertos, no se “cierran” con controles técnicos.
 
 ---
 
@@ -154,7 +156,7 @@ Total aproximado: **17–23 días-persona** (calendario realista de 3–5 semana
 ### F0 — Preparación, congelado y entorno (1 día)
 
 - Confirmar el commit desplegado de `master` y el SHA de `feat/connectors`; commitear/stashear los cambios locales o separarlos en una rama de trabajo con revisión propia.
-- Verificar estado real: flags (`CONNECTORS_ENABLED=false`, `PAYMENTS_ENABLED=true`), migraciones aplicadas (`0001`–`0007`; `0008` pendiente), rama y árbol limpio.
+- Verificar estado real: flags (`CONNECTORS_ENABLED=false`, `PAYMENTS_ENABLED=true`), migraciones aplicadas (`0001`–`0007`; `0008` pendiente y a corregir antes de aplicar), rama y árbol limpio.
 - Inventariar rutas, endpoints, jobs Cron, bindings, secretos (solo nombres), tablas y flujos desde `blueprint/` y código.
 - Levantar staging local con D1 sintética, dos tenants, IdP/PayGate simulados y sink de webhooks; verificar que no usa secretos ni datos de producción.
 - Redactar carta de autorización, reglas de enfrentamiento, contacto de emergencia y estructura de evidencia.
@@ -168,7 +170,7 @@ Total aproximado: **17–23 días-persona** (calendario realista de 3–5 semana
 - Modelar activos y fronteras: navegador ↔ Worker; lector anónimo de `/r/:token`; sitios objetivo; webhooks; PayGate; GitHub OAuth; GitHub Actions ↔ Cloudflare; admin; Cron; conectores (gated).
 - Aplicar **STRIDE** por frontera, **LINDDUN** para PII y **PASTA** para escenarios de negocio.
 - Escenarios de abuso prioritarios (no solo vulnerabilidades): activación de plan sin pago o con pago insuficiente; lectura cruzada de otro tenant; XSS almacenado en dashboard/diff/reporte; SSRF a red interna o metadata; toma de sesión/OAuth; fuga de link de evidencia; falsificación/replay de webhook; agotamiento de CPU por regex/extracción; fraude en checkout proxy; interrupción de Cron sin alerta.
-- Construir la matriz de trazabilidad y el registro de riesgos inicial; incluir P9–P13 como riesgos abiertos separados.
+- Construir la matriz de trazabilidad y el registro de riesgos inicial; incluir P9 (diferida) y P10–P13 como riesgos abiertos separados.
 
 **Criterio de salida:** threat model aprobado, top de escenarios con IDs de prueba, matriz ASVS con estado “no verificado/pasa/falla/NA” y registro de riesgos priorizado.
 
@@ -272,7 +274,7 @@ Ejecutar sobre staging aislado, con scripts reproducibles fuera de producción:
 - Clasificación final (CVSS 4.0 + impacto de negocio), descarte de falsos positivos y consolidación del registro de riesgos.
 - Plan de remediación separado con owners, plazos, tests de regresión y evidencia de cierre.
 - Resumen ejecutivo (postura, riesgos residuales, decisiones necesarias) + informe técnico + paquete de evidencia.
-- Confirmar explícitamente qué sigue pendiente (P9–P13, pago real, legal/fiscal, habilitación de conectores) y calendarizar aseguramiento continuo.
+- Confirmar explícitamente qué sigue pendiente (P9 diferida, P10–P13 abiertos, pago real, legal/fiscal, habilitación de conectores) y calendarizar aseguramiento continuo.
 
 **Criterio de salida:** informe final aprobado, riesgo residual aceptado por el fundador y ningún crítico/alto abierto sin mitigación.
 
@@ -331,9 +333,9 @@ La auditoría puede declararse cerrada solo si:
 - [ ] SLO y alertas mínimas existen; el tabletop de incidentes quedó documentado.
 - [ ] Privacidad y retención son coherentes entre código, política y backups.
 - [ ] Un verificador independiente re-ejecutó los críticos/altos corregidos.
-- [ ] El fundador firmó el riesgo residual y P9–P13 siguen marcados honestamente como pendientes cuando corresponda.
+- [ ] El fundador firmó el riesgo residual y P9 (diferida) y P10–P13 se mantienen marcados honestamente según su estado.
 
-**No se puede cerrar** sobre un árbol sucio, con auto-revisión exclusiva, con pruebas solo unitarias, con escaneos a producción no autorizados o marcando P9–P13 sin evidencia real.
+**No se puede cerrar** sobre un árbol sucio, con auto-revisión exclusiva, con pruebas solo unitarias, con escaneos a producción no autorizados o marcando P9–P13 como cerrados sin evidencia real.
 
 ---
 

@@ -6,6 +6,8 @@ Commit base: `1840031` (árbol de trabajo con cambios sin commit)
 Alcance: Fases 1–3 + conectores C4–C6.
 Restricciones respetadas: no se desplegó, no se aplicó `0008_connectors.sql`, `CONNECTORS_ENABLED=false`.
 
+> **Nota histórica (2026-12-28):** informe fechado el 2026-12-26 sobre `feat/connectors` @ `1840031`; el conteo de 291 tests (27 archivos/281 Workers + 2/10 Node) corresponde a ese momento. La suite actual es **31 archivos/301 tests** (29/291 Workers + 2/10 Node). C1–C5 están desplegados en producción el 2026-12-28 (migraciones `0008`–`0013` aplicadas en D1 remota) y P9 está diferida desde el 2026-12-27. Los hallazgos y resultados de este informe se conservan como registro histórico de esa base.
+
 ## Resultado por control
 
 | Control                                   | Resultado          | Evidencia                                                                        |

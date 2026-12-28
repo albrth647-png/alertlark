@@ -1,7 +1,7 @@
 # AlertLark — Especificación técnica: conectores de aplicaciones (propuesta)
 
 **Fecha:** 2026-12-25
-**Estado:** Propuesta técnica. Implementación WIP en rama `feat/connectors` (C2–C4), migración renombrada a `0008_connectors.sql`; no desplegado ni aplicado en D1 remota.
+**Estado:** Propuesta técnica. Implementación WIP en rama `feat/connectors` (C2–C4), migración renombrada a `0008_connectors.sql`; no desplegado ni aplicado en D1 remota. **Nota (2026-12-28):** decisiones de producto aplicables en `blueprint/MEMORY.md` (“Decisiones aprobadas del fundador (2026-12-28)”): Free con 1 monitor activo total; MCP aprobado como protocolo de acceso (2026-12-25) y WebMCP/MCP como fuente funcional pospuestos a esta fase con `CONNECTORS_ENABLED=false`; `0008` se corrige en la rama de integración antes de aplicar (admitir `session_agent` y `webmcp`/`mcp` si se prevén) y se aplica en la secuencia `0008` → `0009`–`0013` → `0014+` con backup previo. Estado remoto no verificado offline.
 **Documentos relacionados:** [Discovery](../plans/alertlark-connectors-discovery.md) · [Backlog](../plans/alertlark-connectors-backlog.md) · [Apps 2026](../research/alertlark-connectors-apps-2026.md) · [Opciones de monitoreo](../research/alertlark-monitoring-use-cases-2026.md) · [Precios y redes](../research/alertlark-connectors-pricing-social-2026.md) · [Plan de completitud](../plans/alertlark-completeness-plan.md) · [Prioridades P0–P4](../plans/alertlark-priority-roadmap.md)
 
 > **Cómo usar este documento:** es la fuente de diseño para implementar la línea de conectores si el fundador la aprueba. Cada sección distingue **contrato propuesto** (lo que hay que respetar al implementar) de **decisión pendiente**. Si una decisión no está aprobada, no se implementa: primero se actualiza `blueprint/MEMORY.md`, esta especificación y el backlog.
@@ -793,7 +793,7 @@ sequenceDiagram
 
 ### 10.1 Límites de planes (propuesta sujeta a decisión)
 
-- Los monitores conectados **cuentan contra `maxMonitors`** del plan y respetan `minIntervalMinutes` (Free 2/360 min; Starter 15/60 min; Pro 60/15 min) — no crear un sistema paralelo de cuotas salvo decisión.
+- Los monitores conectados **cuentan contra `maxMonitors`** del plan y respetan `minIntervalMinutes` (Free 1 monitor activo total/360 min — actualizado el 2026-12-28, antes 2 monitores; Starter 15/60 min; Pro 60/15 min) — no crear un sistema paralelo de cuotas salvo decisión.
 - El intervalo efectivo es `max(intervalo elegido, mínimo del plan, mínimo del proveedor)`. Cada adaptador declara su mínimo recomendado por cuota/costo (p. ej. YouTube search o X con límites más estrictos; si no se puede cumplir, el proveedor no se ofrece en ese plan).
 - Límite de conexiones propuesto: `maxConnections = max(1, maxMonitors del plan)` por defecto, configurable; Free puede conectar (para probar el wedge) o solo Starter/Pro (decisión pendiente).
 - `connector_usage_daily` permite cortar o degradar checks si una conexión/proveedor supera un presupuesto diario configurable (`CONNECTOR_DAILY_CALL_BUDGET` opcional); por defecto sin tope adicional hasta medir.
@@ -887,6 +887,8 @@ flowchart LR
 - Después de habilitar un proveedor y si hay incidente: quitar de `CONNECTORS_PROVIDERS`, desconectar conexiones afectadas, rotar secretos del proveedor si aplica; monitorear logs/DB.
 
 ## 13. Decisiones pendientes y riesgos
+
+> **Nota (2026-12-28):** las decisiones de producto ya aprobadas para conectores están en `blueprint/MEMORY.md` (MCP como protocolo de acceso aprobado el 2026-12-25; línea de conectores, proveedores prioritarios y solo lectura aprobados en Gate 0 el 2026-12-27; Free con 1 monitor activo total y secuencia de migraciones aprobadas el 2026-12-28). Varias filas de esta tabla son detalle de implementación/piloto o quedan sujetas a P10/P11, no preguntas de producto abiertas de las 12 decisiones; el estado remoto de `0008` no se pudo verificar offline.
 
 | #   | Decisión / riesgo                                                                       | Bloquea                                                             | Dueño                    |
 | --- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------ |

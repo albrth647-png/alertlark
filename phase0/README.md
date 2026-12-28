@@ -2,7 +2,7 @@
 
 > Iniciada el **2026-12-24** por orden del fundador. Esta carpeta contiene el material operativo de la Fase 0 definida en [blueprint/PHASES.md](../blueprint/PHASES.md) y [blueprint/GTM.md](../blueprint/GTM.md).
 >
-> **Estado (2026-12-25):** las fases 1–3 y la remediación P1–P8 están implementadas y desplegadas; la validación humana de Fase 0 (outreach, samples, entrevistas, compromisos, pago de prueba y decisión) sigue pendiente.
+> **Estado (2026-12-28):** las fases 1–3 y la remediación P1–P8 están implementadas y desplegadas; la validación humana de Fase 0 (outreach, samples, entrevistas, compromisos, pago de prueba y decisión) está **diferida por decisión del fundador (2026-12-27)**, con trigger aprobado el 2026-12-28: se reanuda cuando el prototipo de agente/conectores y C6–C18 estén mínimamente listos, y siempre antes del registro público o de escalar planes (coordinada con P11). Los materiales de `phase0/` se conservan y P9 no bloquea la implementación hasta ese trigger.
 >
 > **Empieza aquí si es tu primera vez:** [guia-paso-a-paso.md](guia-paso-a-paso.md) — guía práctica desde cero, con preparación, búsqueda de prospectos, mensajes, entrevistas, samples, pago de prueba y decisión final.
 >
@@ -23,12 +23,12 @@ Validar con agencias pequeñas (5–25 clientes) y developers que valoran **veri
 - Formulario y endpoint `POST /waitlist` con validación Zod: email normalizado y único, `role`, `client_count`, `current_tool`, `main_pain`, `willingness_to_pay`, `source`, `consent_at`, honeypot y límite de tamaño. Upsert por email, errores estables y sin PII en logs.
 - Migraciones `migrations/0001_init.sql`–`0007_webhook_retry_settings.sql` aplicadas en D1 remota: `0001` crea la waitlist calificada y el esquema se completó con `0002_oauth_states.sql`, `0003_phase1_schema.sql`, `0004_phase3_integrity.sql`, `0005_automatic_billing.sql`, `0006_rate_limits.sql` y `0007_webhook_retry_settings.sql`.
 - `GET /health` verifica Worker + D1.
-- Suite actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers con `@cloudflare/vitest-plugin@^1.13.2` limitado a `test/**/*.test.ts` excepto `test/a11y/` y `test/route-contract.test.ts`, más 2 archivos/10 en Node con `vitest.a11y.config.ts`: 9 de accesibilidad axe y 1 de contrato ruta↔docs); `test/landing.test.ts` (13 tests) cubre landing, sample report, assets, waitlist, health y correo de soporte.
+- Suite actual (2026-12-28): **31 archivos, 301 tests en verde** (29 archivos/291 en Workers con `@cloudflare/vitest-plugin@^1.13.2` limitado a `test/**/*.test.ts` excepto `test/a11y/` y `test/route-contract.test.ts`, más 2 archivos/10 en Node con `vitest.a11y.config.ts`: 9 de accesibilidad axe y 1 de contrato ruta↔docs); incluye C1–C5 desplegados en producción el 2026-12-28 (migraciones `0008`–`0013` aplicadas). `test/landing.test.ts` (13 tests) cubre landing, sample report, assets, waitlist, health y correo de soporte.
 - Assets propios (`/assets/app.css`, `/assets/app.js`, `/favicon.svg`); sin CDNs, sin cookies ni trackers; CSP restrictiva y cabeceras de seguridad.
 
 ## Qué falta (requiere fundador / cuentas / tiempo)
 
-La validación humana de Fase 0 (P9 del plan de remediación) sigue pendiente: el tracker no tiene contactos registrados, no hay entrevistas ni samples manuales documentados, no hay compromisos de piloto/pre-venta ni pago real de prueba, y no existe decisión escrita de avanzar/ajustar/abandonar. No se marca como completada sin evidencia real.
+La validación humana de Fase 0 (P9 del plan de remediación) está **diferida por decisión del fundador (2026-12-27)**, con trigger aprobado el 2026-12-28 (prototipo de agente/conectores + C6–C18 mínimamente listos y siempre antes del registro público/escalado, coordinada con P11); no hay evidencia registrada: el tracker no tiene contactos registrados, no hay entrevistas ni samples manuales documentados, no hay compromisos de piloto/pre-venta ni pago real de prueba, y no existe decisión escrita de avanzar/ajustar/abandonar. No se marca como completada sin evidencia real.
 
 | Entregable                                                              | Estado    | Notas                                                                                                                                                                                                                                          |
 | ----------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

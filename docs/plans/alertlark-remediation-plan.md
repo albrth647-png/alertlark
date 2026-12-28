@@ -1,7 +1,7 @@
 # Project Plan: AlertLark — Remediación de auditoría y cierre de lanzamiento
 
 **Generated:** 2026-12-25
-**Status:** Active — P1–P8 completados (2026-12-25); P9–P13 pendientes
+**Status:** Active — P1–P8 completados (2026-12-25); P9 diferida por decisión del fundador (2026-12-27) con trigger aprobado el 2026-12-28; P10–P13 pendientes
 **Owner:** @albrth647-png
 **Base auditada:** `606d923` · 2026-12-25
 **Documentos relacionados:** [Plan de completitud](alertlark-completeness-plan.md) · [Prioridades P0–P4 y auditoría de cobertura](alertlark-priority-roadmap.md) · [MEMORY](../../blueprint/MEMORY.md) · [Fase 0](../../phase0/README.md) · [Fase 1](../../phase1/README.md) · [Fase 2](../../phase2/README.md) · [Fase 3](../../phase3/README.md)
@@ -12,11 +12,12 @@
 
 Plan para corregir todas las brechas detectadas entre la documentación y el código real de AlertLark, migrar el correo de soporte a `sopothlark@gmail.com` y cerrar los bloqueos operativos de lanzamiento. Mantiene el alcance del MVP, el presupuesto de infraestructura de $0. `PAYMENTS_ENABLED=true` se activó por decisión explícita del fundador el 2026-12-25; P10/P11 siguen pendientes de evidencia y el pago real de prueba no se ha ejecutado.
 
-## Estado de ejecución (2026-12-25)
+## Estado de ejecución (actualizado 2026-12-28)
 
 - **P1–P8:** completados y desplegados en `master`: P1/P2 en `6bdf114`; P3–P7 en `fa0d6ee`, desplegados y verificados en producción el 2026-12-25 (sin migraciones nuevas, `PAYMENTS_ENABLED=true`); P8 documentado en esta pasada.
-- **P9:** bloqueado / no ejecutado; requiere outreach, samples, entrevistas, compromisos, pago real y decisión humana con evidencia verificable.
+- **P9:** **diferida por decisión del fundador (2026-12-27)**; se reanuda cuando el prototipo de agente/conectores y C6–C18 estén mínimamente listos, y siempre antes del registro público o de escalar planes (coordinada con P11). No ejecutada y sin evidencia real; requiere outreach, samples, entrevistas, compromisos, pago real y decisión humana con evidencia verificable cuando se retome.
 - **P10–P13:** pendientes (checklist legal/fiscal, runbook/prueba de pago y expiración, QA de lanzamiento/beta y rollback/restore).
+- **Estado posterior (2026-12-28):** Gate 0 aprobado; C1–C5 de Fase 4 desplegados en producción (migraciones `0008`–`0013` aplicadas en D1 remota con backup previo; `/health` OK); suite actual 31 archivos/301 tests. Ver `docs/plans/alertlark-implementation-plan-2026-12-27.md`.
 
 ## Goals
 
@@ -24,7 +25,7 @@ Plan para corregir todas las brechas detectadas entre la documentación y el có
 - Aplicar `sopothlark@gmail.com` en configuración, código, páginas públicas, tests y documentación operativa.
 - Actualizar la documentación obsoleta, incluidos `docs/plans/alertlark-completeness-plan.md` y `docs/plans/alertlark-priority-roadmap.md`.
 - Cerrar la validación de Fase 0, la revisión legal/fiscal, el pago real de prueba, el QA de lanzamiento y la prueba de rollback/restore.
-- No activar cobros ni ampliar features fuera del alcance aprobado.
+- No activar cobros ni ampliar features fuera del alcance aprobado (en esa fecha; los pagos se activaron el 2026-12-25 por decisión explícita del fundador y P10/P11 siguen pendientes).
 
 ## Scope
 
@@ -37,7 +38,7 @@ Plan para corregir todas las brechas detectadas entre la documentación y el có
 
 ### Fuera de alcance
 
-- Conectores de aplicaciones: WIP en rama `feat/connectors` (C2–C4 implementados localmente, no desplegados); `CONNECTORS_ENABLED=false`; migración `0008` no aplicada en D1 remota.
+- Conectores de aplicaciones: WIP en rama `feat/connectors` (C2–C4 implementados localmente, no desplegados); `CONNECTORS_ENABLED=false`; migración `0008` corregida y aplicada en D1 remota el 2026-12-28.
 - Features de los issues existentes `#2` y `#4`–`#12`.
 - Activar `PAYMENTS_ENABLED=true`: queda condicionado a `#1`, P10 y P11.
 - IA/LLM, MCP, screenshots, navegador headless, canales nativos, white-label y plan Agency.
@@ -314,7 +315,7 @@ flowchart TB
 
 **Criterios de aceptación:**
 
-- [x] `phase0/README.md`: eliminar la afirmación de que el resto de `0001_init.sql` sigue siendo esqueleto; reflejar migraciones `0001`–`0005` aplicadas y que la validación humana de Fase 0 sigue pendiente.
+- [x] `phase0/README.md`: eliminar la afirmación de que el resto de `0001_init.sql` sigue siendo esqueleto; reflejar migraciones `0001`–`0005` aplicadas y que la validación humana de Fase 0 sigue pendiente (en esa fecha; P9 fue diferida el 2026-12-27).
 - [x] `phase1/README.md`: reescribir el estado actual: fases desplegadas, migraciones remotas aplicadas, `phase1-webhook-dx` commiteado, `/app/settings` existe, rama `master`, secretos de CI verificados y conteo real de tests; eliminar “no se hizo push/deploy”, “pendiente de commit” y “próximo paso commitear”.
 - [x] `phase2/README.md` y `phase3/README.md`: actualizar fechas, conteos de tests y estado de verificación tras todas las correcciones.
 - [x] `.specs/features/phase2-billing/tasks.md`: marcar el alcance real (billing automático y admin de solo lectura, sin activación manual) y actualizar handoff/estado.
@@ -324,15 +325,15 @@ flowchart TB
 - [x] `docs/plans/alertlark-completeness-plan.md`: actualizar notas de soporte/estado, conteo de tests/verificación, enlaces y relación con este plan de remediación; mantener la tabla `#1`–`#12`.
 - [x] `docs/plans/alertlark-priority-roadmap.md`: actualizar P0.1/PR-0A y estado del correo, enlazar este plan y dejar claro qué candidatos `PR-*` siguen pendientes y cuáles cubre la remediación.
 - [x] `AGENTS.md`, `README.md` y `blueprint/MEMORY.md`: actualizar conteos reales de archivos/tests, fecha de verificación, decisión del correo y decisiones tomadas en P5/P7.
-- [x] `docs/plans/alertlark-connectors-*.md`, `docs/research/*` y `docs/specs/alertlark-connectors-implementation-spec.md` permanecen como discovery/draft sin aprobación; no se presentan como implementados.
+- [x] `docs/plans/alertlark-connectors-*.md`, `docs/research/*` y `docs/specs/alertlark-connectors-implementation-spec.md` permanecen como discovery/draft sin aprobación en esa fecha (posteriormente las propuestas de investigación fueron aprobadas en Gate 0 el 2026-12-27; C1–C5 están desplegados en producción (2026-12-28) y los conectores siguen WIP en `feat/connectors`); no se presentan como implementados.
 - [x] `npm run format:check` pasa y no quedan referencias obsoletas detectables con búsquedas de control.
 
 **Estado de implementación (2026-12-25):** completado, commiteado y desplegado en `master`. Documentación alineada con el código real y los flags vigentes; los documentos de conectores y research se mantienen como discovery/draft sin aprobación.
 
 #### Registro de ejecución P8 (2026-12-25)
 
-- **Documentación actualizada:** `phase0/README.md` (migraciones `0001`–`0005`, 16 archivos/209 tests, P9 pendiente y tracker vacío), `phase1/README.md` (estado desplegado, rama `master`, CI real, 85 tests de Fase 1 y suite de 209), `phase2/README.md` y `phase3/README.md` (fechas, conteos, P1–P8 desplegados, bloqueos P9–P13), `.specs/features/phase2-billing/tasks.md` (billing automático y admin de solo lectura, sin activación manual, handoff actualizado), `blueprint/TRD.md` (`EVIDENCE_REPORTS_ENABLED=true` desde Fase 2, migraciones aplicadas), `blueprint/ARCHITECTURE.md` (SSR con `escapeHtml`, rama `master`, CI con backups/deploy de ambos Workers/smoke y migraciones manuales), `blueprint/MODULES.md` y `blueprint/RULES.md` (módulos reales, funciones reales, sin `scheduler` separado ni alias `@/`), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md`, `blueprint/PHASES.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md`, `AGENTS.md`, `README.md`, `blueprint/MEMORY.md` y `.specs/STATE.md`.
-- **Conteos y flags:** **16 archivos, 209 tests en verde** (account-settings 10, admin 6, api 13, auth 18, billing 22, checker 19, evidence 16, feedback 6, hardening 18, landing 13, monitors 17, noise-guard 26, paygate-worker 2, performance 2, playbooks 3, webhook-dx 18); `PAYMENTS_ENABLED=false`, `EVIDENCE_REPORTS_ENABLED=true`, `VERIFICATION_ENABLED=true`.
+- **Documentación actualizada:** `phase0/README.md` (migraciones `0001`–`0005`, 16 archivos/209 tests, P9 pendiente en esa fecha y tracker vacío), `phase1/README.md` (estado desplegado, rama `master`, CI real, 85 tests de Fase 1 y suite de 209), `phase2/README.md` y `phase3/README.md` (fechas, conteos, P1–P8 desplegados, bloqueos P9–P13), `.specs/features/phase2-billing/tasks.md` (billing automático y admin de solo lectura, sin activación manual, handoff actualizado), `blueprint/TRD.md` (`EVIDENCE_REPORTS_ENABLED=true` desde Fase 2, migraciones aplicadas), `blueprint/ARCHITECTURE.md` (SSR con `escapeHtml`, rama `master`, CI con backups/deploy de ambos Workers/smoke y migraciones manuales), `blueprint/MODULES.md` y `blueprint/RULES.md` (módulos reales, funciones reales, sin `scheduler` separado ni alias `@/`), `blueprint/SCHEMA.md`, `blueprint/SECURITY.md`, `blueprint/PHASES.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md`, `AGENTS.md`, `README.md`, `blueprint/MEMORY.md` y `.specs/STATE.md`.
+- **Conteos y flags:** **16 archivos, 209 tests en verde** (account-settings 10, admin 6, api 13, auth 18, billing 22, checker 19, evidence 16, feedback 6, hardening 18, landing 13, monitors 17, noise-guard 26, paygate-worker 2, performance 2, playbooks 3, webhook-dx 18); `PAYMENTS_ENABLED=false` en esa fecha (activado a `true` el 2026-12-25 por decisión explícita del fundador, con P10/P11 y pago real de prueba pendientes), `EVIDENCE_REPORTS_ENABLED=true`, `VERIFICATION_ENABLED=true`.
 - **Verificación:** `npm run format:check`, `npm run typecheck`, `npm run lint`, `npm test` y dry-runs de `alertlark` y `alertlark-paygate` en verde; búsquedas de control sin referencias obsoletas a `main`, Hono JSX, alias `@/`, `assertPublicUrl`, módulo `scheduler` o “deploy pendiente” en la documentación operativa.
 - **Commit, push y deploy:** realizados en `master` el 2026-12-25; sin migraciones nuevas y sin activar pagos.
 
@@ -342,7 +343,7 @@ flowchart TB
 
 **User story:** Como fundador, quiero validar con agencias y developers reales que el dolor, la oferta y el precio se sostienen antes de lanzar.
 
-**Estado de implementación (2026-12-25): bloqueado / no ejecutado.** La validación humana de Fase 0 no puede cerrarse con evidencia real desde el repositorio: `phase0/outreach-tracker.csv` contiene 50 filas (`A01`–`A30`, `D01`–`D10`, `R01`–`R10`) sin estado, fechas, seguimiento ni opt-out; `phase0/interviews.md` no registra entrevistas; no hay constancia de samples solicitados/entregados, compromisos de piloto/pre-venta por escrito, agencia que comparta un sample, pago real de prueba ni decisión escrita de avanzar/ajustar/abandonar. No se inventan datos ni se marca P9 como completada; el pago real depende además de P10/P11/`#1` y `PAYMENTS_ENABLED` sigue en `false`. Para desbloquearlo, el fundador debe ejecutar y documentar el outreach, los samples, las entrevistas, los compromisos y el pago de prueba, y registrar la decisión final en `blueprint/MEMORY.md`.
+**Estado de implementación (actualizado 2026-12-28): diferido por decisión del fundador (2026-12-27); se reanuda cuando el prototipo de agente/conectores y C6–C18 estén mínimamente listos, y siempre antes del registro público o de escalar planes (coordinada con P11); no ejecutado.** La validación humana de Fase 0 no puede cerrarse con evidencia real desde el repositorio: `phase0/outreach-tracker.csv` contiene 50 filas (`A01`–`A30`, `D01`–`D10`, `R01`–`R10`) sin estado, fechas, seguimiento ni opt-out; `phase0/interviews.md` no registra entrevistas; no hay constancia de samples solicitados/entregados, compromisos de piloto/pre-venta por escrito, agencia que comparta un sample, pago real de prueba ni decisión escrita de avanzar/ajustar/abandonar. No se inventan datos ni se marca P9 como completada; el pago real depende además de P10/P11/`#1` (`PAYMENTS_ENABLED=true` desde el 2026-12-25 por decisión explícita del fundador). Cuando se retome, el fundador debe ejecutar y documentar el outreach, los samples, las entrevistas, los compromisos y el pago de prueba, y registrar la decisión final en `blueprint/MEMORY.md`.
 
 **Criterios de aceptación:**
 
@@ -497,7 +498,7 @@ gantt
 - **API keys:** eliminar `al_test_` es la opción recomendada; si se quieren keys de prueba reales, hay que definirlas antes y actualizar el alcance de P5.
 - **Tareas humanas:** P9, P10, P11 y parte de P12 dependen del fundador; el calendario puede alargarse y no deben simularse como completadas.
 - **Producción:** deploy, cambio de variable `SUPPORT_EMAIL`, migraciones, pago de prueba, rollback y restore requieren aprobación y evidencia; no se restauran backups sobre producción sin autorización.
-- **Alcance:** los conectores y las features de `#2` y `#4`–`#12` no se implementan aquí; `PAYMENTS_ENABLED` sigue en `false` durante toda la remediación.
+- **Alcance:** los conectores y las features de `#2` y `#4`–`#12` no se implementan aquí; `PAYMENTS_ENABLED` seguía en `false` durante toda la remediación (estado histórico al 2026-12-25; fue activado a `true` ese mismo día por decisión explícita del fundador, con P10/P11 y pago real de prueba pendientes).
 - **Estimaciones:** los puntos son orientativos; las fechas asumen dedicación completa y capacidad para ejecutar tareas independientes en paralelo.
 
 ## Definition of Done global

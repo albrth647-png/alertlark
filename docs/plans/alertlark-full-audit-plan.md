@@ -5,6 +5,8 @@ Rama de trabajo: `feat/connectors`
 Alcance: Fases 1–3 implementadas + conectores C4–C6.
 Restricciones: no desplegar, no aplicar `migrations/0008_connectors.sql`, mantener `CONNECTORS_ENABLED=false`.
 
+> **Nota histórica (2026-12-28):** plan fechado el 2026-12-26. Desde el 2026-12-27, P9 (validación humana de Fase 0) está **diferida** por decisión del fundador, con trigger aprobado el 2026-12-28 (agente/conectores + C6–C18 mínimamente listos y siempre antes del registro público/escalado); P10–P13 siguen abiertos. Las 12 decisiones de diseño se aprobaron el 2026-12-28 (`blueprint/MEMORY.md`). Estado vigente de ramas, migraciones y C1–C5 en `blueprint/MEMORY.md`; este documento conserva su alcance y sus instrucciones como registro histórico.
+
 ## 0. Preparación
 
 - Confirmar rama y commit base: `git status`, `git log -1`.
@@ -16,7 +18,7 @@ Restricciones: no desplegar, no aplicar `migrations/0008_connectors.sql`, manten
 
 - Revisar `AGENTS.md`, `README.md`, `blueprint/` y `docs/plans/`.
 - Listar rutas, módulos, migraciones, workflows y scripts.
-- Confirmar que P9–P13 siguen abiertos.
+- Confirmar el estado vigente de P9–P13 (al 2026-12-28: P9 diferida con trigger aprobado; P10–P13 abiertos).
 
 ## 2. Calidad estática
 
@@ -92,7 +94,7 @@ node scripts/lightpanda-click-nav.mjs
 
 - Cruzar `AGENTS.md` con herramientas y versiones reales.
 - Revisar `blueprint/MEMORY.md`, `blueprint/SCHEMA.md` y `MODULES.md`.
-- Verificar que `0008` sigue pendiente y `CONNECTORS_ENABLED=false` está documentado.
+- Verificar que `0008` sigue pendiente (y que se corrige antes de aplicar según la decisión 2026-12-28) y que `CONNECTORS_ENABLED=false` está documentado.
 - Clasificar hallazgos: Crítico, Alto, Medio, Bajo.
 - Entregar informe con evidencia, archivo/línea, impacto, remediación y reintento.
 

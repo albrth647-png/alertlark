@@ -29,14 +29,14 @@ npx wrangler d1 migrations apply alertlark-db --remote
 
 ## Verificación (2026-12-25)
 
-| Comando                                              | Resultado                                                           |
-| ---------------------------------------------------- | ------------------------------------------------------------------- |
-| `npm run typecheck`                                  | Pasa (exit 0)                                                       |
-| `npm run lint`                                       | Pasa (exit 0)                                                       |
-| `npm run format:check`                               | Pasa (exit 0)                                                       |
-| `npm test`                                           | Pasa: 21 archivos, 242 tests, 0 fallos (19/232 Workers + 2/10 Node) |
-| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                                       |
-| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                                       |
+| Comando                                              | Resultado                                                                                                                   |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `npm run typecheck`                                  | Pasa (exit 0)                                                                                                               |
+| `npm run lint`                                       | Pasa (exit 0)                                                                                                               |
+| `npm run format:check`                               | Pasa (exit 0)                                                                                                               |
+| `npm test`                                           | Pasa: 21 archivos, 242 tests al cierre de Fase 3 (19/232 Workers + 2/10 Node); suite actual 31 archivos/301 tests, 0 fallos |
+| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                                                                                               |
+| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                                                                                               |
 
 ## Revisión contra `blueprint/SECURITY.md`
 
@@ -54,7 +54,7 @@ npx wrangler d1 migrations apply alertlark-db --remote
 - Revisión legal/fiscal final de `/terms`, `/privacy` y `/refund-policy` (P10) y checklist operativo.
 - Completar un pago real de prueba y confirmar la activación automática por callback firmado (P11/`#1`). `PAYMENTS_ENABLED=true` ya fue activado por decisión explícita del fundador el 2026-12-25; el pago real de prueba y la revisión legal/fiscal siguen pendientes de evidencia.
 - Confirmar en la OAuth App de GitHub la callback URL `https://alertlark.relvidra.workers.dev/auth/github/callback` (el Worker ya emite esa `redirect_uri`) y ejecutar el QA de navegador real, contraste, OAuth y onboarding beta (P12). La parte automática de axe y el smoke E2E HTTP ya están cubiertos por `test/a11y/pages.test.ts` y `test/e2e-flows.test.ts` (Fase 1 del plan de corrección de código, 2026-12-25).
-- Validación humana de Fase 0: outreach, samples, entrevistas, compromisos y decisión (P9); el tracker y el registro de entrevistas siguen vacíos.
+- Validación humana de Fase 0 (P9): **diferida** por decisión del fundador (2026-12-27) con trigger aprobado el 2026-12-28 (agente/conectores + C6–C18 mínimamente listos y siempre antes del registro público/escalado); el tracker y el registro de entrevistas siguen vacíos y no se marca como completada.
 - Secretos de GitHub Actions y de Worker verificados el 2026-12-25; P3–P7 (`fa0d6ee`) desplegados el 2026-12-25.
 - Fase 3 del plan de corrección de código completada el 2026-12-25: contrato ruta↔docs (`ROUTE-01`), `scripts/d1-restore-drill.sh` (PR-3E, drill local OK), `scripts/worker-rollback.sh`, CI con `npm audit --omit=dev --audit-level=high` y verificación de navegación con Lightpanda 1.0.8 (`scripts/lightpanda-nav-check.sh` y `scripts/lightpanda-click-nav.mjs`). La revisión visual de contraste/teclado en navegador real sigue en P12.
 - `test/route-contract.test.ts` (`ROUTE-01`) mantiene sincronizadas las rutas de `src/app.ts` y la tabla “Contrato de rutas HTTP” de `blueprint/MODULES.md` (77 rutas).

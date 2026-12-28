@@ -19,18 +19,20 @@
 
 | Plan | Precio mensual | Monitores máximos | Intervalo mínimo | Retención de snapshots/eventos/stats | Evidence Reports creados/mes |
 | --- | ---: | ---: | --- | --- | ---: |
-| Free | $0 | 2 | 6 h | 7 días | 0 |
+| Free | $0 | 1 | 6 h | 7 días | 0 |
 | Starter | $19 | 15 | 1 h | 90 días | 10 |
 | Pro | $49 | 60 | 15 min | 365 días | 50 |
 
 **Conectores (WIP en rama `feat/connectors`, no desplegado):** Starter permite 8 monitores conectados, 5 conexiones y 48 checks conectados/día; Pro permite 30 monitores conectados, 15 conexiones y 48 checks conectados/día. `CONNECTORS_ENABLED=false` hasta cierre de C6.
 | Agency (Fase 5) | $99 tentativo | 250 | 5 min | A revisar en Fase 5 | A revisar en Fase 5 |
 
+- **Free con 1 monitor activo total:** el plan gratuito permite 1 monitor activo en total, ya sea web o del agente lector; no se suman un monitor web y uno de agente. Los límites de intervalo son los mismos por plan (Free 6 h, Starter 1 h, Pro 15 min).
 - **Agency** ($99/mes tentativo, 250 monitores, 5 min, equipos, roles y reportes white-label) queda para Fase 5 (FR-14). No se anuncia como disponible hasta implementarlo y revisar precio/capacidad frente a competidores (DiffHook Business $79 con 500 monitores/1 min; ChangeTower Business $78).
 - **Sin créditos:** los planes se limitan por monitores e intervalo mínimo, no por packs de checks ni créditos de IA. Los re-chequeos de verificación forman parte de Verified Change y no consumen créditos extra; existen topes razonables anti-abuso (20 reglas por monitor, 3 intentos de verificación por candidato).
 - **Incluido en todos los planes:** Verified Change (configurable por monitor), Monitor Health, API REST v1, webhooks firmados con reintentos y log de entregas, test/replay de webhook y Noise Guard (hasta 20 reglas activas por monitor).
 - **Evidencia:** los links compartibles de Evidence Report están incluidos desde **Starter**. En Free no se pueden crear links compartibles. Un reporte congelado se conserva hasta que el link expira o se revoca; al bajar a Free se revocan los links activos.
-- **Retención:** la retención aplica a snapshots históricos, eventos, entregas, feedback y estadísticas diarias. El **snapshot baseline vigente** de cada monitor activo no se purga mientras el monitor exista. Los reportes de evidencia congelados son independientes de la purga de eventos hasta su expiración/revocación.
+- **Retención:** la retención aplica a snapshots históricos, eventos, entregas, feedback y estadísticas diarias. El **snapshot baseline vigente** de cada monitor activo no se purga mientras el monitor exista. Los snapshots estructurados del agente lector (`structured_json`/`structured_ref`) siguen la misma retención por plan: 7 días Free, 90 días Starter y 365 días Pro. Los reportes de evidencia congelados son independientes de la purga de eventos hasta su expiración/revocación.
+- **Agente lector:** la cuota diaria de jobs del agente se confirmará como calibración operativa antes de la beta (no es una pregunta de producto abierta); el límite de 1 monitor activo total en Free aplica también al agente.
 
 ## Requisitos funcionales
 
@@ -70,7 +72,7 @@ Los requisitos no funcionales están en [TRD](TRD.md#requisitos-no-funcionales).
 - White-label, equipos, roles, dominios personalizados y portal de clientes en el MVP.
 - Reventa de datos crudos, API para terceros sin cuenta, venta de contenido monitoreado o uso de contenido de clientes para entrenar modelos.
 - Afirmar que AlertLark reemplaza herramientas de uptime, monitoreo de infraestructura o compliance enterprise.
-- **Nota (Fase 4+):** el agente lector (solo lectura, sin IA) documentado en `docs/research/` es una feature futura, no del MVP. Reutiliza el pipeline de verificación para páginas con login del propio cliente, requiere una app de escritorio/móvil y revisión legal (P10) para plataformas con ToS restrictivos (p. ej. Amazon con sesión). No altera los límites de “Fuera de alcance” del MVP.
+- **Nota (Fase 4+):** el agente lector (solo lectura, sin IA) documentado en `docs/research/` es una feature futura, no del MVP. Reutiliza el pipeline de verificación para páginas con login del propio cliente y requiere una app de escritorio/móvil; la app de escritorio se implementa con **Tauri 2** (decisión 2026-12-28, segunda ronda; CSP explícito y updater firmado), Android queda **experimental** con el riesgo de límites de servicio en primer plano y verificación de desarrollador aceptado explícitamente y sin prometer vigilancia continua, y la aprobación de logins usa **number matching/transferencia de secreto adaptativa según dónde esté el usuario** (sin botón simple Aprobar). Web Bot Auth se implementa con la **Opción A**: clave privada Ed25519 en el Worker/servidor del operador, nunca en dispositivos de clientes, con directorio en dominio propio (`workers.dev` no sirve). **Restricción 2026-12-28:** el fundador no tiene dominio propio ni presupuesto para comprarlo; Web Bot Auth/C13-E12 queda diferido hasta que exista un dominio propio financiado y no bloquea el resto del agente ni el MVP en `workers.dev`. Amazon con sesión queda fuera de la beta pública hasta el go/no-go escrito de la revisión legal P10 y el opt-in explícito de plataforma; si P10 lo rechaza, se retira del alcance del agente. Screenshots y monitoreo con login son Fase 4+; sin screenshots en los primeros slices y, si se habilitan, solo opt-in por monitor con redacción y almacenamiento local/solo hash. No altera los límites de “Fuera de alcance” del MVP.
 
 ## Métricas de éxito
 

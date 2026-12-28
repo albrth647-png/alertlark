@@ -1,6 +1,6 @@
 # Fase 1 — Estado, verificación y pendientes
 
-> **Actualizado el 2026-12-25.** Fase 1 está implementada, probada, commiteada y desplegada en `master`. La rama de trabajo y de CI es `master`; las migraciones `0001`–`0007` están aplicadas en D1 remota y los Workers `alertlark` y `alertlark-paygate` están desplegados (Fase 2 del plan de corrección de código completada y desplegada el 2026-12-25). La Fase 0 sigue activa en paralelo (validación humana pendiente).
+> **Actualizado el 2026-12-25** (nota de estado 2026-12-28: C1–C5 desplegados en producción el 2026-12-28 con migraciones `0008`–`0013` aplicadas, 12 decisiones de diseño aprobadas y P9 diferida con trigger; ver `blueprint/MEMORY.md`). Fase 1 está implementada, probada, commiteada y desplegada en `master`. La rama de trabajo y de CI es `master`; las migraciones `0001`–`0013` están aplicadas en D1 remota y los Workers `alertlark` y `alertlark-paygate` están desplegados (Fase 2 del plan de corrección de código completada y desplegada el 2026-12-25). La Fase 0 sigue activa en paralelo; la validación humana (P9) está **diferida** por decisión del fundador (2026-12-27), con trigger aprobado el 2026-12-28 (se reanuda cuando el prototipo de agente/conectores y C6–C18 estén mínimamente listos, y siempre antes del registro público o de escalar planes; coordinada con P11); no bloquea la implementación hasta ese trigger.
 
 ## Resumen
 
@@ -14,11 +14,11 @@ Fase 1 tiene cinco features implementadas, probadas, commiteadas y desplegadas:
 | `phase1-checker`    | 19 verdes (`test/checker.test.ts`, CHECK-01..CHECK-16 + regresiones)   | Cron `runScheduled`, baseline inicial, chequeo sin cambios, candidatos con verificación (confirmado, transitorio, superseded, expirado), salud `healthy`/`degraded`, eventos `monitor.degraded`/`monitor.recovered`, stats diarias, snapshot `verified_change`, webhook HMAC-SHA256, reintentos con backoff hasta 3 intentos y log `webhook_deliveries`.                                                                                                                                                       |
 | `phase1-webhook-dx` | 18 verdes (`test/webhook-dx.test.ts`, FR-4/FR-5/FR-6/FR-16 + P6-01/02) | Webhook DX completo (`webhook.test`, replay con mismo `event_id`, rotación con gracia 24 h y doble firma solo mientras la gracia sigue vigente, limpieza del secreto anterior vencido en cada tick, log visible en dashboard y API, payload `WebhookEvent` del contrato), rebaseline manual, diff legible, extracción sin `script`/`style`/`noscript`/`template`, dashboard con candidatos/overdue/eventos/entregas y botones, y endpoints API nuevos. Commiteado; la última corrección P6 quedó en `fa0d6ee`. |
 
-Total de Fase 1: **85 tests**. Suite completa actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers, incluidos smoke E2E HTTP E2E-01..08, rate limit y reintentos configurables, más 2 archivos/10 en Node: 9 de accesibilidad axe y 1 de contrato ruta↔docs; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3 y proxy de checkout). Cada feature tiene `spec.md`, `proofs.md` y `verification.md` en `.specs/features/`; `phase1-webhook-dx` está documentada en `.specs/features/phase1-webhook-dx/spec.md`.
+Total de Fase 1: **85 tests**. Suite completa al cierre de Fase 2/3 (2026-12-25): **21 archivos, 242 tests en verde** (19 archivos/232 en Workers, incluidos smoke E2E HTTP E2E-01..08, rate limit y reintentos configurables, más 2 archivos/10 en Node: 9 de accesibilidad axe y 1 de contrato ruta↔docs; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3 y proxy de checkout). Suite actual (2026-12-28): **31 archivos, 301 tests** (29/291 Workers + 2/10 Node). Cada feature tiene `spec.md`, `proofs.md` y `verification.md` en `.specs/features/`; `phase1-webhook-dx` está documentada en `.specs/features/phase1-webhook-dx/spec.md`.
 
 ## Migraciones
 
-Todas están aplicadas en D1 remota `alertlark-db`:
+Estas migraciones están aplicadas en D1 remota `alertlark-db` (estado al 2026-12-28: `0001`–`0013` aplicadas, incluida `0008` corregida y `0009`–`0013` de C1–C5 tras backup; la siguiente libre es `0014+`; ver [blueprint/SCHEMA.md](../blueprint/SCHEMA.md)):
 
 - `migrations/0001_init.sql`: esquema base y tabla `waitlist` calificada.
 - `migrations/0002_oauth_states.sql`: tabla `oauth_states`.
@@ -42,14 +42,14 @@ Las migraciones son manuales y requieren backup D1 previo; el workflow de CI no 
 
 ## Verificación ejecutada (2026-12-25)
 
-| Comando                                              | Resultado                              |
-| ---------------------------------------------------- | -------------------------------------- |
-| `npm run typecheck`                                  | Pasa (exit 0)                          |
-| `npm run lint`                                       | Pasa (exit 0)                          |
-| `npm run format:check`                               | Pasa (exit 0)                          |
-| `npm test`                                           | Pasa: 21 archivos, 242 tests, 0 fallos |
-| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                          |
-| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                          |
+| Comando                                              | Resultado                                                                                          |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm run typecheck`                                  | Pasa (exit 0)                                                                                      |
+| `npm run lint`                                       | Pasa (exit 0)                                                                                      |
+| `npm run format:check`                               | Pasa (exit 0)                                                                                      |
+| `npm test`                                           | Pasa: 21 archivos, 242 tests al cierre de Fase 1/2/3; suite actual 31 archivos/301 tests, 0 fallos |
+| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                                                                      |
+| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                                                                      |
 
 Revisión de código contra `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprint/MODULES.md`, `blueprint/SECURITY.md` y `blueprint/PHASES.md`: lo implementado cumple los criterios `AUTH-01..14`, `MON-01..11`, `API-01..12` y `CHECK-01..16`.
 
@@ -87,7 +87,7 @@ Revisión de código contra `blueprint/PRD.md`, `blueprint/SCHEMA.md`, `blueprin
 
 ## Próximo paso
 
-Fase 1 y Fase 2 están cerradas y desplegadas. Pendientes operativos fuera de Fase 1: validación humana de Fase 0 (P9), checklist legal/fiscal (P10), runbook y pago real de prueba (P11/`#1`), QA en navegador/beta (P12) y prueba de rollback/restore (P13). Detalle en [docs/plans/alertlark-remediation-plan.md](../docs/plans/alertlark-remediation-plan.md).
+Fase 1 y Fase 2 están cerradas y desplegadas. Pendientes operativos fuera de Fase 1: validación humana de Fase 0 (P9, **diferida** por decisión del fundador 2026-12-27 con trigger aprobado el 2026-12-28: agente/conectores + C6–C18 mínimamente listos y siempre antes del registro público/escalado), checklist legal/fiscal (P10), runbook y pago real de prueba (P11/`#1`), QA en navegador/beta (P12) y prueba de rollback/restore (P13). Detalle en [docs/plans/alertlark-remediation-plan.md](../docs/plans/alertlark-remediation-plan.md).
 
 ## Comandos
 

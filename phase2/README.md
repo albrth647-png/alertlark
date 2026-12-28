@@ -1,6 +1,6 @@
 # Fase 2 — Estado, verificación y pendientes
 
-> Actualizado el 2026-12-25. Fase 2 está implementada, probada y desplegada; `PAYMENTS_ENABLED=true` fue activado por decisión explícita del fundador el 2026-12-25 (antes `false`); las migraciones `0001`–`0007` están aplicadas en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La remediación P1–P8 está completada, la corrección P3–P7 de `fa0d6ee` fue desplegada el 2026-12-25 y la Fase 2 del plan de corrección de código (rate limiting D1, keyring PayGate y reintentos de webhook configurables) está completada y desplegada el 2026-12-25. La Fase 0 sigue activa en paralelo (validación humana pendiente: outreach, entrevistas, samples, pago real y decisión).
+> Actualizado el 2026-12-25. Fase 2 está implementada, probada y desplegada; `PAYMENTS_ENABLED=true` fue activado por decisión explícita del fundador el 2026-12-25 (antes `false`); las migraciones `0001`–`0007` están aplicadas en D1 remota y ambos Workers (`alertlark` y `alertlark-paygate`) están desplegados. La remediación P1–P8 está completada, la corrección P3–P7 de `fa0d6ee` fue desplegada el 2026-12-25 y la Fase 2 del plan de corrección de código (rate limiting D1, keyring PayGate y reintentos de webhook configurables) está completada y desplegada el 2026-12-25. La Fase 0 sigue activa en paralelo; la validación humana (P9) está **diferida** por decisión del fundador (2026-12-27), con trigger aprobado el 2026-12-28 (agente/conectores + C6–C18 mínimamente listos y siempre antes del registro público/escalado, coordinada con P11).
 
 ## Resumen
 
@@ -16,7 +16,7 @@
 | Landing y muestra    | `test/landing.test.ts`                                           | Landing actualizada con lenguaje de beta privada, CTAs de GitHub, features/precios honestos, footer legal y email de soporte; sample de Evidence Report actualizado.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Checkout proxy       | `test/paygate-worker.test.ts`                                    | Worker `alertlark-paygate` que expone el checkout hospedado en `alertlark-paygate.relvidra.workers.dev`, reenvía al endpoint dedicado de PayGate preservando query cruda, fuerza `domain` del checkout, reenvía `PGTO-IPCountry` y oculta errores upstream.                                                                                                                                                                                                                                                                                                                                        |
 
-Total actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 2 archivos/10 en Node: axe y contrato ruta↔docs; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3, proxy de checkout, smoke E2E HTTP `E2E-01..08`, accesibilidad axe automática, rate limiting `RL-01..07`, keyring PayGate `PGKEY-01..03`, reintentos de webhook `RT-01..05` y contrato de rutas `ROUTE-01`).
+Total al cierre de Fase 2/3 (2026-12-25): **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 2 archivos/10 en Node: axe y contrato ruta↔docs; incluye landing de Fase 0, Fase 1, Fase 2, endurecimiento de Fase 3, proxy de checkout, smoke E2E HTTP `E2E-01..08`, accesibilidad axe automática, rate limiting `RL-01..07`, keyring PayGate `PGKEY-01..03`, reintentos de webhook `RT-01..05` y contrato de rutas `ROUTE-01`). Suite actual (2026-12-28): **31 archivos, 301 tests** (29/291 Workers + 2/10 Node), con C1–C5 desplegados en producción el 2026-12-28 (migraciones `0008`–`0013` aplicadas).
 
 ## Rutas disponibles
 
@@ -42,14 +42,14 @@ Total actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 
 
 ## Verificación ejecutada (2026-12-25)
 
-| Comando                                              | Resultado                                             |
-| ---------------------------------------------------- | ----------------------------------------------------- |
-| `npm run typecheck`                                  | Pasa (exit 0)                                         |
-| `npm run lint`                                       | Pasa (exit 0)                                         |
-| `npm run format:check`                               | Pasa (exit 0)                                         |
-| `npm test`                                           | Pasa: 21 archivos, 242 tests (actualizado 2026-12-25) |
-| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                         |
-| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                         |
+| Comando                                              | Resultado                                                                                                       |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `npm run typecheck`                                  | Pasa (exit 0)                                                                                                   |
+| `npm run lint`                                       | Pasa (exit 0)                                                                                                   |
+| `npm run format:check`                               | Pasa (exit 0)                                                                                                   |
+| `npm test`                                           | Pasa: 21 archivos, 242 tests al cierre de Fase 2/3 (actualizado 2026-12-25); suite actual 31 archivos/301 tests |
+| `npx wrangler deploy --dry-run`                      | Pasa (exit 0)                                                                                                   |
+| `cd paygate-worker && npx wrangler deploy --dry-run` | Pasa (exit 0)                                                                                                   |
 
 ## Remediación P1/P2 (2026-12-25, desplegada)
 
@@ -81,15 +81,15 @@ Total actual: **21 archivos, 242 tests en verde** (19 archivos/232 en Workers + 
 ## Remediación P8 (2026-12-25, completada)
 
 - **Barrido documental:** actualizados `phase0/README.md`, `phase1/README.md`, `phase2/README.md`, `phase3/README.md`, `.specs/features/phase2-billing/tasks.md`, `blueprint/TRD.md`, `blueprint/ARCHITECTURE.md`, `blueprint/MODULES.md`, `blueprint/RULES.md`, `blueprint/MEMORY.md`, `AGENTS.md`, `README.md`, `docs/plans/alertlark-completeness-plan.md`, `docs/plans/alertlark-priority-roadmap.md` y este plan de remediación; documentación de conectores mantenida como discovery/draft sin aprobar.
-- **Verificación:** suite actual **21 archivos, 242 tests en verde** (19/232 Workers + 2/10 en Node: axe y contrato ruta↔docs); typecheck, lint, format check y dry-runs de ambos Workers en verde. Fases 1–3 del plan de corrección de código completadas el 2026-12-25: axe automático (`test/a11y/pages.test.ts`), smoke E2E HTTP (`E2E-01..08`), rate limiting D1 (`RL-01..07`), keyring PayGate (`PGKEY-01..03`), reintentos de webhook configurables (`RT-01..05`), contrato ruta↔docs (`ROUTE-01`), scripts de restore/rollback y navegación verificada con Lightpanda 1.0.8.
-- **Pendiente (P9–P13):** validación humana de Fase 0, checklist legal/fiscal, runbook y pago real de prueba, QA de lanzamiento con OAuth/navegador real/contraste/onboarding beta y prueba de rollback/restore.
+- **Verificación (2026-12-25):** suite **21 archivos, 242 tests en verde** (19/232 Workers + 2/10 en Node: axe y contrato ruta↔docs); typecheck, lint, format check y dry-runs de ambos Workers en verde. Suite actual (2026-12-28): **31 archivos, 301 tests**. Fases 1–3 del plan de corrección de código completadas el 2026-12-25: axe automático (`test/a11y/pages.test.ts`), smoke E2E HTTP (`E2E-01..08`), rate limiting D1 (`RL-01..07`), keyring PayGate (`PGKEY-01..03`), reintentos de webhook configurables (`RT-01..05`), contrato ruta↔docs (`ROUTE-01`), scripts de restore/rollback y navegación verificada con Lightpanda 1.0.8.
+- **Pendiente:** P9 (validación humana de Fase 0) está **diferida** por decisión del fundador (2026-12-27) con trigger aprobado el 2026-12-28; P10 checklist legal/fiscal y matriz ToS, P11 runbook y pago real de prueba, P12 QA de lanzamiento con OAuth/navegador real/contraste/onboarding beta y P13 prueba de rollback/restore siguen pendientes.
 
 ## Fase 2 del plan de corrección de código (2026-12-25, completada)
 
 - **Rate limiting distribuido (PR-3C):** `migrations/0006_rate_limits.sql` y `src/modules/shared/rate-limit.ts` con ventana fija y contador atómico en D1; clave `scope:` + SHA-256 (nunca IP ni user id en claro); límites waitlist 10/10 min por IP, login 20/10 min por IP, órdenes 8/10 min por usuario y API v1 60/min por usuario; respuestas 429 con `Retry-After` y headers `RateLimit-*` (JSON o HTML según la ruta); limpieza de buckets vencidos en cada tick con `cleanupRateLimits`; tests `RL-01..07` en `test/rate-limit.test.ts`. El limitador del login admin sigue en memoria.
 - **Keyring de PayGate (PR-3D):** verificación de firma con clave vigente (`PAYGATE_PUBLIC_KEY`, `PAYGATE_PUBLIC_KEY_ID`) y clave anterior opcional (`PAYGATE_PUBLIC_KEY_PREVIOUS`, `PAYGATE_PUBLIC_KEY_ID_PREVIOUS`); configuración incompleta, duplicada o malformada falla cerrado (503) y `kid` desconocido devuelve 403; tests `PGKEY-01..03` en `test/billing.test.ts`.
 - **Reintentos de webhook configurables (PR-3A):** `migrations/0007_webhook_retry_settings.sql` con `webhook_max_attempts` 1–3 (default 3) y `webhook_retry_base_seconds` 10–3600 s (default 60); espera `base × 2^(intento-1) × factor` con jitter determinista [0.5, 1.0] derivado del `event_id` y tope de 6 h; formulario web, API y validación actualizados; tests `RT-01..05` en `test/webhook-retry.test.ts`.
-- **Verificación:** suite **21 archivos, 242 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde. Migraciones `0006`/`0007` aplicadas en D1 remota tras backup; commits `9d3a60a` (rate limit), `8d697a4` (keyring) y `5206616` (reintentos). Fase 3 completada en la sección siguiente.
+- **Verificación (2026-12-25):** suite **21 archivos, 242 tests en verde**; typecheck, lint, format check y dry-runs de ambos Workers en verde. Suite actual (2026-12-28): **31 archivos, 301 tests**. Migraciones `0006`/`0007` aplicadas en D1 remota tras backup; commits `9d3a60a` (rate limit), `8d697a4` (keyring) y `5206616` (reintentos). Fase 3 completada en la sección siguiente.
 
 ## Fase 3 del plan de corrección de código (2026-12-25, completada)
 

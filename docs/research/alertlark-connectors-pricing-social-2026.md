@@ -50,7 +50,7 @@
 ### 1.4 Frecuencia, cuotas y costo
 
 - Un monitor conectado hace al menos un fetch por intervalo; cuando detecta cambio candidato, hace **re-chequeos** adicionales (hasta 3). Eso multiplica llamadas a la API del proveedor.
-- Los límites del plan actual (Free 2 monitores/360 min; Starter 15/60 min; Pro 60/15 min) se aplican también a monitores conectados; si un proveedor exige un mínimo mayor, se usa `max(plan, proveedor)`.
+- Los límites del plan actual (Free 1 monitor activo total/360 min — actualizado el 2026-12-28, antes 2 monitores; Starter 15/60 min; Pro 60/15 min) se aplican también a monitores conectados; si un proveedor exige un mínimo mayor, se usa `max(plan, proveedor)`.
 - Webhooks del proveedor (Shopify, Stripe, WooCommerce) pueden avisar de cambios para reducir polling, pero no sustituyen la verificación; su planificación es posterior.
 - Para mantener $0: cachear respuestas por recurso dentro de un ciclo, evitar listar catálogos completos por monitor (leer producto/variante específico), acotar tamaño y usar `ETag`/`updated_at` del proveedor cuando exista.
 - Shopify/WooCommerce pueden tener tiendas con muchos productos; el selector debe guardar `product_id`/`variant_id` o rango de hoja, no “todo el catálogo” en el primer release.
