@@ -6,7 +6,7 @@ CREATE TABLE connections (
   id TEXT PRIMARY KEY CHECK (id GLOB 'conn_*'),
   user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   provider TEXT NOT NULL CHECK (length(provider) BETWEEN 1 AND 100),
-  auth_type TEXT NOT NULL CHECK (auth_type IN ('oauth', 'api_key', 'custom_oauth', 'custom_api', 'mcp')),
+  auth_type TEXT NOT NULL CHECK (auth_type IN ('oauth', 'api_key', 'custom_oauth', 'custom_api', 'mcp', 'webmcp', 'session_agent')),
   external_account_id TEXT CHECK (
     external_account_id IS NULL OR length(external_account_id) BETWEEN 1 AND 200
   ),
@@ -82,7 +82,7 @@ CREATE INDEX idx_connections_provider ON connections (provider);
 
 -- Monitor source columns (default keeps existing web_html monitors working).
 ALTER TABLE monitors ADD COLUMN source_type TEXT NOT NULL DEFAULT 'web_html'
-  CHECK (source_type IN ('web_html', 'connected_app'));
+  CHECK (source_type IN ('web_html', 'connected_app', 'mcp', 'webmcp', 'session_agent'));
 ALTER TABLE monitors ADD COLUMN connection_id TEXT REFERENCES connections (id) ON DELETE RESTRICT;
 ALTER TABLE monitors ADD COLUMN source_config TEXT;
 ALTER TABLE monitors ADD COLUMN source_label TEXT;
@@ -185,7 +185,7 @@ CREATE TABLE oauth_connection_states (
   state_hash TEXT PRIMARY KEY CHECK (length(state_hash) = 64),
   user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   provider TEXT NOT NULL CHECK (length(provider) BETWEEN 1 AND 100),
-  auth_type TEXT NOT NULL CHECK (auth_type IN ('oauth', 'custom_oauth')),
+  auth_type TEXT NOT NULL CHECK (auth_type IN ('oauth', 'custom_oauth', 'mcp', 'webmcp', 'session_agent')),
   connection_id TEXT CHECK (
     connection_id IS NULL OR (length(connection_id) <= 64 AND connection_id GLOB 'conn_*')
   ),
