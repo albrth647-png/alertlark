@@ -92,6 +92,7 @@ import {
 } from './modules/web/reports';
 import { handleBillingPage, handleCreateOrder, handlePayGateCallback } from './modules/web/billing';
 import { handlePlaybooksPage } from './modules/web/playbooks';
+import { handleRecipesPage } from './modules/web/recipes';
 import {
   handlePrivacyPage,
   handleRefundPolicyPage,
@@ -202,6 +203,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/app/billing', handleBillingPage);
   app.post('/app/billing', (c) => handleCreateOrder(c, paygateFetcher));
   app.get('/app/playbooks', handlePlaybooksPage);
+  app.get('/app/recipes', handleRecipesPage);
   app.get('/app/settings', handleSettingsPage);
   app.post('/app/settings/api-keys', handleCreateApiKeyWeb);
   app.post('/app/settings/api-keys/:id/revoke', handleRevokeApiKeyWeb);
