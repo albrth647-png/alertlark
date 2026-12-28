@@ -189,6 +189,26 @@ describe('auth sign-in', () => {
     expect(row!.expires_at - row!.created_at).toBe(600_000);
   });
 
+  it('S1-01 never creates a direct session for local-* client IDs or ?as=pro', async () => {
+    const app = createApp({ github: makeGithub().client });
+    const response = await app.request(
+      'https://alertlark.test/auth/github?as=pro',
+      {},
+      makeEnv({ GITHUB_CLIENT_ID: 'local-dev', GITHUB_CLIENT_SECRET: 'local-secret' }),
+    );
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get('location')!);
+    expect(location.origin).toBe('https://github.com');
+    expect(location.pathname).toBe('/login/oauth/authorize');
+    expect(location.searchParams.get('client_id')).toBe('local-dev');
+    expect(cookieValue(response, SESSION_COOKIE)).toBeUndefined();
+    expect(await counts()).toEqual({ users: 0, sessions: 0 });
+    const states = await env.DB.prepare('SELECT COUNT(*) AS n FROM oauth_states').first<{
+      n: number;
+    }>();
+    expect(states?.n).toBe(1);
+  });
+
   it('AUTH-03 exchanges the code, upserts the user and stores a hashed 14-day session', async () => {
     const { client } = makeGithub();
     const app = createApp({ github: client });
