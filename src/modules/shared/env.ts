@@ -43,6 +43,11 @@ export interface Env {
   CONNECTOR_ATLASSIAN_CLIENT_SECRET?: string;
   CONNECTOR_STRIPE_CLIENT_ID?: string;
   CONNECTOR_STRIPE_CLIENT_SECRET?: string;
+  RECEIPT_PRIVATE_KEY?: string;
+  RECEIPT_PRIVATE_KEY_PREVIOUS?: string;
+  RECEIPT_KEY_ID?: string;
+  RECEIPT_KEY_ID_PREVIOUS?: string;
+  TSA_URL?: string;
 }
 
 export function flagEnabled(value: string | undefined, defaultValue = true): boolean {

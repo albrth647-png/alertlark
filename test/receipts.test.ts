@@ -28,11 +28,10 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
 }
 
 beforeAll(async () => {
-  const keyPair = await crypto.subtle.generateKey(
-    { name: 'ECDSA', namedCurve: 'P-256' },
-    true,
-    ['sign', 'verify'],
-  );
+  const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+    'verify',
+  ]);
   const pkcs8 = await crypto.subtle.exportKey('pkcs8', keyPair.privateKey);
   privateKeyBase64 = base64(pkcs8);
   env.RECEIPT_PRIVATE_KEY = privateKeyBase64;
@@ -40,14 +39,20 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await env.DB.prepare('DELETE FROM receipt_anchors').run().catch(() => undefined);
+  await env.DB.prepare('DELETE FROM receipt_anchors')
+    .run()
+    .catch(() => undefined);
   await env.DB.prepare('DELETE FROM merkle_log_entries').run();
   await env.DB.prepare('DELETE FROM events').run();
 });
 
 describe('C9 verifiable change receipts', () => {
   it('C9-03 returns JWKS when a key is configured', async () => {
-    const response = await app.request('https://alertlark.test/keys/receipts.json', undefined, makeEnv());
+    const response = await app.request(
+      'https://alertlark.test/keys/receipts.json',
+      undefined,
+      makeEnv(),
+    );
     expect(response.status).toBe(200);
     const body = (await response.json()) as { keys: unknown[] };
     expect(Array.isArray(body.keys)).toBe(true);
@@ -78,9 +83,9 @@ describe('C9 verifiable change receipts', () => {
     expect(receipt!.merkle_index).toBe(0);
     expect(typeof receipt!.merkle_root).toBe('string');
 
-    const row = await env.DB.prepare(
-      'SELECT COUNT(*) AS total FROM merkle_log_entries',
-    ).first<{ total: number }>();
+    const row = await env.DB.prepare('SELECT COUNT(*) AS total FROM merkle_log_entries').first<{
+      total: number;
+    }>();
     expect(row?.total).toBe(1);
   });
 
