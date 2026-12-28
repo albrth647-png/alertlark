@@ -171,7 +171,7 @@ INV-1 (Contrato de Cambio) → solo feature/experimento tras P9. INV-2 (Certific
 
 Cada slice sigue el flujo tlc-spec-driven: specify → (design) → (tasks) → execute, con un commit por slice y gate verde.
 
-**Estado al 2026-12-28:** C1–C5 **desplegados en producción** (commits `dacc351` y `1cc77fa`; migraciones `0008`–`0013` aplicadas en D1 remota con backup `backups/d1-backup-pre-c1c5-20261228-063959.sql`; Worker versión `86714f67`; `/health` OK). C6–C18 pendientes.
+**Estado al 2026-12-28:** C1–C5 **desplegados en producción** (commits `dacc351` y `1cc77fa`; migraciones `0008`–`0013` aplicadas en D1 remota con backup `backups/d1-backup-pre-c1c5-20261228-063959.sql`; Worker versión `86714f67`; `/health` OK). C6 **implementado en local** (migración `0014`, `src/modules/feed/*`, `/app/feeds` y `/feeds/:token`, tests `C6-01..C6-15` en verde; pendiente backup, aplicar `0014` en D1 remota y desplegar). C7–C18 pendientes.
 
 | Slice | Feature                                                                             | Requisitos        | Esfuerzo | Dependencias       | Notas                                                                                 |
 | ----- | ----------------------------------------------------------------------------------- | ----------------- | -------- | ------------------ | ------------------------------------------------------------------------------------- |
@@ -196,16 +196,16 @@ Cada slice sigue el flujo tlc-spec-driven: specify → (design) → (tasks) → 
 
 ### 4.2 Migraciones de Fase 4
 
-| Migración                                         | Tabla/Columna                                                                                      | Coordinación                                                                                                  |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `0009_phase4_review_queue.sql`                    | `review_queue`, `monitors.review_required` (C1)                                                    | Aplicada en D1 remota el 2026-12-28                                                                           |
-| `0010_phase4_noise_ledger.sql`                    | `change_candidates.resolution_reason/detail`, `noise_lines_removed` (C2)                           | Aplicada en D1 remota el 2026-12-28                                                                           |
-| `0011_phase4_clustering.sql`                      | `change_candidates.minhash_signature/cluster_id`, `cluster_suppressions`, `events.suppressed` (C3) | Aplicada en D1 remota el 2026-12-28                                                                           |
-| `0012_phase4_noise_packs.sql`                     | `monitor_rules.platform_pack/platform_pack_version` (C4)                                           | Aplicada en D1 remota el 2026-12-28                                                                           |
-| `0013_phase4_maintenance_windows.sql`             | `maintenance_windows`, `events.expected`, `change_candidates.expected` (C5)                        | Aplicada en D1 remota el 2026-12-28                                                                           |
-| `0014+_phase4_coverage.sql` (número pendiente)    | `coverage_reports` o generación on-demand desde agregados (C8)                                     | Pendiente de asignar                                                                                          |
-| `0014+_phase4_change_feed.sql` (número pendiente) | `change_feed_tokens` (C6)                                                                          | Pendiente de asignar                                                                                          |
-| `0014+` (Web Bot Auth)                            | `agent_keys` (esquema mínimo antes de C13/C14), `agent_identities` si aplica                       | Aditiva; en la secuencia `0008` corregida → `0009`–`0013` → `0014+` con backup y sin reutilizar `0009`–`0013` |
+| Migración                                      | Tabla/Columna                                                                                      | Coordinación                                                                                 |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `0009_phase4_review_queue.sql`                 | `review_queue`, `monitors.review_required` (C1)                                                    | Aplicada en D1 remota el 2026-12-28                                                          |
+| `0010_phase4_noise_ledger.sql`                 | `change_candidates.resolution_reason/detail`, `noise_lines_removed` (C2)                           | Aplicada en D1 remota el 2026-12-28                                                          |
+| `0011_phase4_clustering.sql`                   | `change_candidates.minhash_signature/cluster_id`, `cluster_suppressions`, `events.suppressed` (C3) | Aplicada en D1 remota el 2026-12-28                                                          |
+| `0012_phase4_noise_packs.sql`                  | `monitor_rules.platform_pack/platform_pack_version` (C4)                                           | Aplicada en D1 remota el 2026-12-28                                                          |
+| `0013_phase4_maintenance_windows.sql`          | `maintenance_windows`, `events.expected`, `change_candidates.expected` (C5)                        | Aplicada en D1 remota el 2026-12-28                                                          |
+| `0014_phase4_change_feed.sql`                  | `change_feed_tokens` (C6)                                                                          | Creada en local el 2026-12-28; pendiente de aplicar en D1 remota con backup previo           |
+| `0015+_phase4_coverage.sql` (número pendiente) | `coverage_reports` o generación on-demand desde agregados (C8)                                     | Pendiente de asignar                                                                         |
+| `0015+` (Web Bot Auth)                         | `agent_keys` (esquema mínimo antes de C13/C14), `agent_identities` si aplica                       | Aditiva; en la secuencia `0008` corregida → `0009`–`0013` → `0014` (C6) → `0015+` con backup |
 
 **Regla:** toda migración nueva requiere backup D1 previo (`scripts/d1-restore-drill.sh` local + export remoto manual) y aplicación manual. CI no migra.
 

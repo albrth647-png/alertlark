@@ -16,8 +16,9 @@ const CONTENT_SECURITY_POLICY = [
 ].join('; ');
 
 function safeLogPath(path: string): string {
-  // Evidence Report tokens are credentials and must never be written to logs.
+  // Evidence Report and Change Feed tokens are credentials and must never be written to logs.
   if (path.startsWith('/r/')) return '/r/[redacted]';
+  if (path.startsWith('/feeds/')) return '/feeds/[redacted]';
   return path.slice(0, 300);
 }
 
@@ -40,7 +41,7 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
-  if (!c.req.path.startsWith('/r/')) {
+  if (!c.req.path.startsWith('/r/') && !c.req.path.startsWith('/feeds/')) {
     c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   }
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');

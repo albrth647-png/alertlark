@@ -78,6 +78,12 @@ import { renderLanding } from './modules/web/landing';
 import { renderSampleReport } from './modules/web/sample-report';
 import { handleWaitlist } from './modules/web/waitlist';
 import {
+  handleFeedsPage,
+  handleCreateFeedTokenWeb,
+  handleRevokeFeedTokenWeb,
+  handlePublicFeed,
+} from './modules/web/feeds';
+import {
   handleReportsPage,
   handleCreateReport,
   handleRevokeReport,
@@ -186,6 +192,9 @@ export function createApp(dependencies: AppDependencies = {}) {
   );
   app.post('/app/monitors/:id/events/:eventId/feedback', handleSetEventFeedback);
   app.post('/app/monitors/:id/delete', handleDeleteMonitor);
+  app.get('/app/feeds', handleFeedsPage);
+  app.post('/app/feeds', handleCreateFeedTokenWeb);
+  app.post('/app/feeds/:id/revoke', handleRevokeFeedTokenWeb);
   app.get('/app/reports', handleReportsPage);
   app.post('/app/reports', handleCreateReport);
   app.post('/app/reports/:id/revoke', handleRevokeReport);
@@ -198,6 +207,7 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/settings/api-keys/:id/revoke', handleRevokeApiKeyWeb);
   app.post('/app/settings/account/delete', handleDeleteAccountWeb);
   app.get('/r/:token', handlePublicReport);
+  app.get('/feeds/:token', handlePublicFeed);
   app.get('/billing/paygate/callback', handlePayGateCallback);
 
   app.get('/admin', handleAdminPage);

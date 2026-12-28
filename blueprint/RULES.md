@@ -47,9 +47,9 @@
 - **Manejo de secretos:** secretos solo en Cloudflare Worker Secrets y GitHub Actions Secrets; prohibido commitear `.dev.vars`, tokens, wallets o exports de D1; `.gitignore` cubre `.dev.vars`, `.wrangler/`, `node_modules/` y `*.sql` de exports locales.
 - **Datos personales en logs:** no registrar cookies, tokens, API keys, emails completos, URLs con tokens de evidencia ni contenido de páginas; usar IDs internos y logs estructurados.
 - **Validación de entrada:** Zod en todos los endpoints; límites de longitud; validación de URL pública antes de guardar o hacer fetch; validación de reglas de ruido contra ReDoS; consultas D1 siempre parametrizadas.
-- **Aislamiento:** toda consulta de usuario filtra por `user_id`; la única lectura pública de datos es `GET /r/:token` con token hasheado, vigente y no revocado; el payload público no incluye email, `github_login` ni IDs internos.
+- **Aislamiento:** toda consulta de usuario filtra por `user_id`; las únicas lecturas públicas de datos son `GET /r/:token` y `GET /feeds/:token` con token hasheado, vigente, no revocado y de plan aplicable; el payload público no incluye email, `github_login` ni IDs internos.
 - **Auditoría de dependencias:** `npm audit --omit=dev` en CI; no usar dependencias sin mantenimiento para auth, criptografía o HTTP.
-- **Cabeceras y cookies:** aplicar cabeceras de [SECURITY.md](SECURITY.md); cookies de sesión `HttpOnly`, `Secure`, `SameSite=Lax`; `/r/:token` con `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` y `Cache-Control: no-store`.
+- **Cabeceras y cookies:** aplicar cabeceras de [SECURITY.md](SECURITY.md); cookies de sesión `HttpOnly`, `Secure`, `SameSite=Lax`; `/r/:token` y `/feeds/:token` con `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` y `Cache-Control: no-store`; los tokens de `/feeds/:token` se redactan en logs.
 
 ## Cambios
 

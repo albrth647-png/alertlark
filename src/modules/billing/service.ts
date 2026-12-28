@@ -656,7 +656,12 @@ export async function applyPayGateStatusPayment(
 export async function expirePlans(
   db: D1Database,
   now = Date.now(),
-): Promise<{ expiredUsers: number; pausedMonitors: number; revokedReports: number }> {
+): Promise<{
+  expiredUsers: number;
+  pausedMonitors: number;
+  revokedReports: number;
+  revokedFeedTokens: number;
+}> {
   const rows = await db
     .prepare(
       "SELECT id, plan FROM users WHERE deleted_at IS NULL AND plan IN ('starter','pro') AND plan_expires_at IS NOT NULL AND plan_expires_at < ?",
@@ -666,6 +671,7 @@ export async function expirePlans(
 
   let pausedMonitors = 0;
   let revokedReports = 0;
+  let revokedFeedTokens = 0;
   for (const user of rows.results) {
     await db
       .prepare('UPDATE users SET plan = ?, plan_expires_at = NULL, updated_at = ? WHERE id = ?')
@@ -694,6 +700,14 @@ export async function expirePlans(
       .run();
     revokedReports += revoked.meta?.changes ?? 0;
 
+    const revokedFeeds = await db
+      .prepare(
+        'UPDATE change_feed_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
+      )
+      .bind(now, user.id, now)
+      .run();
+    revokedFeedTokens += revokedFeeds.meta?.changes ?? 0;
+
     await writeAuditLog(db, {
       actorType: 'system',
       actorUserId: null,
@@ -705,12 +719,13 @@ export async function expirePlans(
         plan: 'free',
         paused_monitors: toPause.length,
         revoked_reports: revoked.meta?.changes ?? 0,
+        revoked_feed_tokens: revokedFeeds.meta?.changes ?? 0,
       },
       now,
     });
   }
 
-  return { expiredUsers: rows.results.length, pausedMonitors, revokedReports };
+  return { expiredUsers: rows.results.length, pausedMonitors, revokedReports, revokedFeedTokens };
 }
 
 export async function purgeExpiredData(

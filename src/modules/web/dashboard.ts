@@ -256,6 +256,7 @@ export function renderDashboardPage(
         </a>
         <nav class="site-nav" aria-label="Dashboard sections">
           <a href="/app/reports">Reports</a>
+          <a href="/app/feeds">Feeds</a>
           <a href="/app/billing">Billing</a>
           <a href="/app/playbooks">Playbooks</a>
           <a href="/app/settings">Settings</a>
