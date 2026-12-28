@@ -64,6 +64,34 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+async function sha256BytesHex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function warcTimestamp(ms: number): { iso: string; cdx: string } {
+  const iso = new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return { iso, cdx: iso.replace(/[-:TZ]/g, '') };
+}
+
+function surtKey(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    const host = url.hostname.toLowerCase().split('.').reverse().join(',');
+    const port = url.port ? `:${url.port}` : '';
+    const path = `${url.pathname || '/'}${url.search}`;
+    return `${host}${port})${path}`.toLowerCase();
+  } catch {
+    return rawUrl.toLowerCase();
+  }
+}
+
+function warcRecord(headerLines: string[], block: Uint8Array): Uint8Array {
+  const encoder = new TextEncoder();
+  const header = encoder.encode(`${headerLines.join('\r\n')}\r\n\r\n`);
+  return concatBytes([header, block, encoder.encode('\r\n\r\n')]);
+}
+
 function concatBytes(chunks: Uint8Array[]): Uint8Array {
   const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const result = new Uint8Array(total);
@@ -75,8 +103,20 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array {
   return result;
 }
 
-function createZip(files: { name: string; data: Uint8Array }[]): Uint8Array {
+function createZip(
+  files: { name: string; data: Uint8Array }[],
+  timestampMs = Date.now(),
+): Uint8Array {
   const encoder = new TextEncoder();
+  const stamp = new Date(timestampMs);
+  const dosTime =
+    ((stamp.getUTCHours() & 0x1f) << 11) |
+    ((stamp.getUTCMinutes() & 0x3f) << 5) |
+    ((stamp.getUTCSeconds() >> 1) & 0x1f);
+  const dosDate =
+    (((stamp.getUTCFullYear() - 1980) & 0x7f) << 9) |
+    (((stamp.getUTCMonth() + 1) & 0x0f) << 5) |
+    (stamp.getUTCDate() & 0x1f);
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
   let offset = 0;
@@ -92,8 +132,8 @@ function createZip(files: { name: string; data: Uint8Array }[]): Uint8Array {
     view.setUint16(4, 20, true);
     view.setUint16(6, 0, true);
     view.setUint16(8, 0, true);
-    view.setUint16(10, 0, true);
-    view.setUint16(12, 0, true);
+    view.setUint16(10, dosTime, true);
+    view.setUint16(12, dosDate, true);
     view.setUint32(14, crc, true);
     view.setUint32(18, size, true);
     view.setUint32(22, size, true);
@@ -115,8 +155,8 @@ function createZip(files: { name: string; data: Uint8Array }[]): Uint8Array {
     view.setUint16(6, 20, true);
     view.setUint16(8, 0, true);
     view.setUint16(10, 0, true);
-    view.setUint16(12, 0, true);
-    view.setUint16(14, 0, true);
+    view.setUint16(12, dosTime, true);
+    view.setUint16(14, dosDate, true);
     view.setUint32(16, entry.crc, true);
     view.setUint32(20, entry.size, true);
     view.setUint32(24, entry.size, true);
@@ -312,7 +352,6 @@ export async function resolveExportToken(
   };
 }
 
-
 export async function buildWacz(
   db: D1Database,
   monitorId: string,
@@ -322,7 +361,6 @@ export async function buildWacz(
 ): Promise<Uint8Array> {
   const resolvedPlan = (plan === 'starter' || plan === 'pro' ? plan : 'free') as PlanId;
   const limits = getPlanLimits(resolvedPlan);
-  void resolvedPlan;
   const cutoff = now - limits.retentionDays * DAY_MS;
 
   const monitor = await db
@@ -338,7 +376,7 @@ export async function buildWacz(
       `SELECT id, content, content_hash, http_status, captured_at
          FROM snapshots
         WHERE monitor_id = ? AND captured_at >= ?
-        ORDER BY captured_at ASC
+        ORDER BY captured_at ASC, rowid ASC
         LIMIT 500`,
     )
     .bind(monitorId, cutoff)
@@ -351,41 +389,199 @@ export async function buildWacz(
     }>();
 
   const encoder = new TextEncoder();
-  const records: Uint8Array[] = [];
-  let totalBytes = 0;
+  const createdAt = new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const warcinfoId = `<urn:uuid:${crypto.randomUUID()}>`;
+  const warcinfoBlock = encoder.encode(
+    [
+      'software: AlertLark',
+      'format: WARC File Format 1.0',
+      `created: ${createdAt}`,
+      `monitor: ${monitor.url}`,
+      '',
+    ].join('\r\n'),
+  );
+  const warcinfoDigest = await sha256BytesHex(warcinfoBlock);
+  const warcinfoRecord = warcRecord(
+    [
+      'WARC/1.0',
+      'WARC-Type: warcinfo',
+      `WARC-Date: ${createdAt}`,
+      'WARC-Filename: data.warc',
+      `WARC-Record-ID: ${warcinfoId}`,
+      'Content-Type: application/warc-fields',
+      `WARC-Block-Digest: sha256:${warcinfoDigest}`,
+      `WARC-Payload-Digest: sha256:${warcinfoDigest}`,
+      `Content-Length: ${warcinfoBlock.length}`,
+    ],
+    warcinfoBlock,
+  );
+
+  const warcChunks: Uint8Array[] = [warcinfoRecord];
+  let warcLength = warcinfoRecord.length;
+  let totalContentBytes = 0;
+  const indexEntries: {
+    url: string;
+    searchKey: string;
+    cdxStamp: string;
+    isoStamp: string;
+    mime: string;
+    status: number;
+    digest: string;
+    offset: number;
+    length: number;
+    snapshotId: string;
+    size: number;
+  }[] = [];
+  const pageEntries: string[] = [];
+
   for (const snap of result.results) {
-    const contentBytes = encoder.encode(snap.content ?? '');
-    totalBytes += contentBytes.length;
-    if (totalBytes > MAX_EXPORT_BYTES) {
+    const content = snap.content ?? '';
+    const contentBytes = encoder.encode(content);
+    totalContentBytes += contentBytes.length;
+    if (totalContentBytes > MAX_EXPORT_BYTES) {
       throw new DomainError(413, 'export_too_large', 'Export exceeds the maximum size.');
     }
-    const header = [
-      'WARC/1.0',
-      'WARC-Type: resource',
-      `WARC-Target-URI: ${monitor.url}#snapshot-${snap.id}`,
-      `WARC-Date: ${new Date(snap.captured_at).toISOString()}`,
-      `WARC-Record-ID: <urn:uuid:${crypto.randomUUID()}>`,
-      'Content-Type: text/plain; charset=utf-8',
-      `Content-Length: ${contentBytes.length}`,
-      '',
-      '',
-    ].join('\r\n');
-    records.push(concatBytes([encoder.encode(header), contentBytes, encoder.encode('\r\n\r\n')]));
+    const digest = await sha256BytesHex(contentBytes);
+    const stamp = warcTimestamp(snap.captured_at);
+    const recordId = `<urn:uuid:${crypto.randomUUID()}>`;
+    const record = warcRecord(
+      [
+        'WARC/1.0',
+        'WARC-Type: resource',
+        `WARC-Target-URI: ${monitor.url}`,
+        `WARC-Date: ${stamp.iso}`,
+        `WARC-Record-ID: ${recordId}`,
+        `WARC-Warcinfo-ID: ${warcinfoId}`,
+        'Content-Type: text/plain; charset=utf-8',
+        `WARC-Block-Digest: sha256:${digest}`,
+        `WARC-Payload-Digest: sha256:${digest}`,
+        `Content-Length: ${contentBytes.length}`,
+      ],
+      contentBytes,
+    );
+    const offset = warcLength;
+    warcChunks.push(record);
+    warcLength += record.length;
+    indexEntries.push({
+      url: monitor.url,
+      searchKey: surtKey(monitor.url),
+      cdxStamp: stamp.cdx,
+      isoStamp: stamp.iso,
+      mime: 'text/plain',
+      status: snap.http_status ?? 200,
+      digest,
+      offset,
+      length: record.length,
+      snapshotId: snap.id,
+      size: contentBytes.length,
+    });
+    pageEntries.push(
+      JSON.stringify({
+        id: snap.id,
+        url: monitor.url,
+        ts: stamp.iso,
+        title: monitor.name,
+        size: contentBytes.length,
+      }),
+    );
   }
 
-  const warcBytes = concatBytes(records);
-  const indexJson = JSON.stringify({
-    wacz_version: '1.1.1',
-    software: 'AlertLark',
-    created: new Date(now).toISOString(),
-    monitor_id: monitor.id,
-    monitor_name: monitor.name,
-    monitor_url: monitor.url,
-    snapshot_count: result.results.length,
+  const warcBytes = concatBytes(warcChunks);
+  const indexLines = indexEntries
+    .map(
+      (entry) =>
+        `${entry.searchKey} ${entry.cdxStamp} ${JSON.stringify({
+          url: entry.url,
+          mime: entry.mime,
+          status: entry.status,
+          digest: `sha256:${entry.digest}`,
+          offset: entry.offset,
+          length: entry.length,
+          filename: 'data.warc',
+        })}`,
+    )
+    .sort();
+  const indexBytes = encoder.encode(indexLines.join('\n') + (indexLines.length > 0 ? '\n' : ''));
+  const pagesBytes = encoder.encode(
+    [
+      JSON.stringify({ format: 'json-pages-1.0', id: 'pages', title: 'All Pages' }),
+      ...pageEntries,
+    ].join('\n') + '\n',
+  );
+  const legacyIndexBytes = encoder.encode(
+    JSON.stringify({
+      wacz_version: '1.1.1',
+      software: 'AlertLark',
+      created: createdAt,
+      monitor_id: monitor.id,
+      monitor_name: monitor.name,
+      monitor_url: monitor.url,
+      snapshot_count: result.results.length,
+    }),
+  );
+
+  const resourceEntry = async (
+    name: string,
+    path: string,
+    data: Uint8Array,
+  ): Promise<{ name: string; path: string; hash: string; bytes: number }> => ({
+    name,
+    path,
+    hash: `sha256:${await sha256BytesHex(data)}`,
+    bytes: data.length,
   });
 
-  return createZip([
-    { name: 'index.json', data: encoder.encode(indexJson) },
-    { name: 'archive/data.warc', data: warcBytes },
-  ]);
+  const resources = [
+    await resourceEntry('pages.jsonl', 'pages/pages.jsonl', pagesBytes),
+    await resourceEntry('index.cdx', 'indexes/index.cdx', indexBytes),
+    await resourceEntry('data.warc', 'archive/data.warc', warcBytes),
+    await resourceEntry('index.json', 'index.json', legacyIndexBytes),
+  ];
+  const firstStamp = indexEntries[0]?.isoStamp ?? createdAt;
+  const datapackageBytes = encoder.encode(
+    JSON.stringify(
+      {
+        profile: 'data-package',
+        wacz_version: '1.1.1',
+        title: monitor.name,
+        description: `AlertLark snapshots for ${monitor.url}`,
+        created: createdAt,
+        software: 'AlertLark',
+        mainPageUrl: monitor.url,
+        mainPageDate: firstStamp,
+        monitor_id: monitor.id,
+        monitor_url: monitor.url,
+        snapshot_count: result.results.length,
+        resources,
+      },
+      null,
+      2,
+    ),
+  );
+  const datapackageDigestBytes = encoder.encode(
+    JSON.stringify(
+      {
+        path: 'datapackage.json',
+        hash: `sha256:${await sha256BytesHex(datapackageBytes)}`,
+      },
+      null,
+      2,
+    ),
+  );
+
+  const wacz = createZip(
+    [
+      { name: 'datapackage.json', data: datapackageBytes },
+      { name: 'datapackage-digest.json', data: datapackageDigestBytes },
+      { name: 'archive/data.warc', data: warcBytes },
+      { name: 'indexes/index.cdx', data: indexBytes },
+      { name: 'pages/pages.jsonl', data: pagesBytes },
+      { name: 'index.json', data: legacyIndexBytes },
+    ],
+    now,
+  );
+  if (wacz.length > MAX_EXPORT_BYTES) {
+    throw new DomainError(413, 'export_too_large', 'Export exceeds the maximum size.');
+  }
+  return wacz;
 }

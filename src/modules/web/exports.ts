@@ -216,6 +216,7 @@ export async function handlePublicExport(c: Context<AppEnv>): Promise<Response> 
     });
     const headers = new Headers();
     headers.set('Content-Type', 'application/wacz+zip');
+    headers.set('Content-Length', String(bytes.length));
     headers.set('Content-Disposition', `attachment; filename="monitor-${token.monitor_id}.wacz"`);
     headers.set('Cache-Control', 'no-store');
     headers.set('X-Robots-Tag', 'noindex, nofollow');
