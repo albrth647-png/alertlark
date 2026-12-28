@@ -84,6 +84,8 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | POST | `/app/settings/account/delete` | web / account |
 | GET | `/r/:token` | web / evidence |
 | GET | `/feeds/:token` | web / feed |
+| GET | `/keys/receipts.json` | web / receipts |
+| POST | `/api/verify-receipt` | web / receipts |
 | GET | `/billing/paygate/callback` | web / billing |
 | GET | `/admin` | admin |
 | GET | `/admin/login` | admin |

@@ -90,6 +90,7 @@ import {
   handleRegenerateReport,
   handlePublicReport,
 } from './modules/web/reports';
+import { handleReceiptJwks, handleVerifyReceipt } from './modules/web/receipts';
 import { handleBillingPage, handleCreateOrder, handlePayGateCallback } from './modules/web/billing';
 import { handlePlaybooksPage } from './modules/web/playbooks';
 import { handleRecipesPage } from './modules/web/recipes';
@@ -212,6 +213,10 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/settings/api-keys/:id/revoke', handleRevokeApiKeyWeb);
   app.post('/app/settings/account/delete', handleDeleteAccountWeb);
   app.get('/r/:token', handlePublicReport);
+  app.get('/keys/receipts.json', handleReceiptJwks);
+  app.post('/api/verify-receipt', handleVerifyReceipt);
+  app.get('/keys/receipts.json', handleReceiptJwks);
+  app.post('/api/verify-receipt', handleVerifyReceipt);
   app.get('/feeds/:token', handlePublicFeed);
   app.get('/billing/paygate/callback', handlePayGateCallback);
 

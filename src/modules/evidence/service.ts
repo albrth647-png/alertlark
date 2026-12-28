@@ -161,7 +161,8 @@ async function buildPayload(
   // Verified changes.
   const changesResult = await db
     .prepare(
-      `SELECT e.id, e.monitor_id, m.name AS monitor_name, e.created_at, e.previous_hash, e.current_hash, e.diff
+      `SELECT e.id, e.monitor_id, m.name AS monitor_name, e.created_at, e.previous_hash, e.current_hash, e.diff,
+              e.receipt_hash, e.receipt_signature, e.receipt_key_id, e.receipt_payload
          FROM events e
          JOIN monitors m ON m.id = e.monitor_id
         WHERE e.type = 'change.detected'
@@ -178,6 +179,10 @@ async function buildPayload(
       previous_hash: string | null;
       current_hash: string | null;
       diff: string | null;
+      receipt_hash: string | null;
+      receipt_signature: string | null;
+      receipt_key_id: string | null;
+      receipt_payload: string | null;
     }>();
 
   const verifiedChanges = changesResult.results.map((row) => ({
@@ -188,6 +193,14 @@ async function buildPayload(
     previous_hash: row.previous_hash,
     current_hash: row.current_hash,
     diff: row.diff,
+    receipt: row.receipt_hash
+      ? {
+          hash: row.receipt_hash,
+          signature: row.receipt_signature,
+          key_id: row.receipt_key_id,
+          payload: row.receipt_payload,
+        }
+      : null,
   }));
 
   // Health incidents.

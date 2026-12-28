@@ -20,6 +20,8 @@ import { expirePlans, purgeExpiredData, paymentsEnabled } from '../billing/servi
 import { getPayGateConfig, type PayGateConfig } from '../billing/paygate';
 import { reconcilePendingOrders } from '../billing/reconcile';
 import { cleanupRateLimits } from '../shared/rate-limit';
+import { signChangeReceipt } from '../receipts/service';
+import type { ReceiptEnv } from '../receipts/service';
 
 interface CandidateRow {
   id: string;
@@ -236,6 +238,7 @@ async function confirmChange(
   candidateId: string | null,
   fetcher: Fetcher,
   appUrl: string,
+  env?: Env,
 ): Promise<void> {
   const currentHash = await sha256Hex(fetched.content);
   const rawHash = await sha256Hex(fetched.rawContent);
@@ -289,11 +292,29 @@ async function confirmChange(
     snapshot_id: snapshotId,
     expected: expected === 1,
   };
+  const receipt = env
+    ? await signChangeReceipt(
+        env as ReceiptEnv,
+        {
+          event_id: eventId,
+          monitor_id: monitor.id,
+          created_at: now,
+          detected_at: detectedAt,
+          verified_at: now,
+          previous_hash: monitor.last_hash,
+          current_hash: currentHash,
+          diff,
+          snapshot_id: snapshotId,
+        },
+        now,
+      )
+    : null;
   await db
     .prepare(
       `INSERT INTO events (
-         id, monitor_id, type, diff, details, previous_hash, current_hash, status, attempts, created_at, expected
-       ) VALUES (?, ?, 'change.detected', ?, ?, ?, ?, 'pending', 0, ?, ?)`,
+         id, monitor_id, type, diff, details, previous_hash, current_hash, status, attempts, created_at, expected,
+         receipt_hash, receipt_signature, receipt_key_id, receipt_payload
+       ) VALUES (?, ?, 'change.detected', ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       eventId,
@@ -304,6 +325,10 @@ async function confirmChange(
       currentHash,
       now,
       expected,
+      receipt?.hash ?? null,
+      receipt?.signature ?? null,
+      receipt?.key_id ?? null,
+      receipt?.payload ?? null,
     )
     .run();
 
@@ -434,12 +459,13 @@ async function resolveCandidate(
   now: number,
   fetcher: Fetcher,
   appUrl: string,
+  env?: Env,
 ): Promise<void> {
   const currentHash = await sha256Hex(fetched.content);
   const interval = monitor.interval_minutes;
 
   if (currentHash === candidate.candidate_hash) {
-    await confirmChange(db, monitor, fetched, now, candidate.id, fetcher, appUrl);
+    await confirmChange(db, monitor, fetched, now, candidate.id, fetcher, appUrl, env);
     return;
   }
 
@@ -772,7 +798,7 @@ async function processMonitor(
   }
 
   if (pending) {
-    await resolveCandidate(db, monitor, pending, page, now, fetcher, appUrl);
+    await resolveCandidate(db, monitor, pending, page, now, fetcher, appUrl, env);
     await db
       .prepare('UPDATE monitors SET next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?')
       .bind(addMinutes(now, interval), now, monitor.id, monitor.user_id)
@@ -845,7 +871,7 @@ async function processMonitor(
 
   const verifyEnabled = verificationEnabled && monitor.verify_enabled === 1;
   if (!verifyEnabled) {
-    await confirmChange(db, monitor, page, now, null, fetcher, appUrl);
+    await confirmChange(db, monitor, page, now, null, fetcher, appUrl, env);
     await db
       .prepare('UPDATE monitors SET next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?')
       .bind(addMinutes(now, interval), now, monitor.id, monitor.user_id)
