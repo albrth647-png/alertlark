@@ -1,6 +1,5 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { sha256Hex } from '../src/modules/auth/tokens';
 
 async function seedMonitor(plan: string = 'free'): Promise<{ userId: string; monitorId: string }> {
   const userId = `usr_${crypto.randomUUID()}`;

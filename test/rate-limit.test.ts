@@ -266,6 +266,9 @@ describe('RL-03 order creation rate limit', () => {
 
 describe('RL-04 API rate limit', () => {
   it('RL-04 returns a 429 JSON envelope after 60 API requests per user per minute', async () => {
+    // Avoid a fixed-window rollover between the 60 requests and the 61st check.
+    const remaining = 60000 - (Date.now() % 60000);
+    if (remaining < 10000) await new Promise((resolve) => setTimeout(resolve, remaining + 100));
     const user = await seedUser('starter');
     for (let index = 0; index < 60; index += 1) {
       const response = await app.request(

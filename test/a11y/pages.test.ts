@@ -92,6 +92,7 @@ const monitor: MonitorRow = {
   verify_delay_seconds: 60,
   webhook_max_attempts: 3,
   webhook_retry_base_seconds: 60,
+  review_required: 0,
   webhook_url: 'https://hooks.example/alertlark',
   active: 1,
   health_status: 'healthy',
