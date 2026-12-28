@@ -76,6 +76,8 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | POST | `/app/billing` | web |
 | GET | `/app/playbooks` | web |
 | GET | `/app/recipes` | web |
+| GET | `/app/certificates` | web |
+| POST | `/app/certificates` | web |
 | GET | `/app/settings` | web / account |
 | POST | `/app/settings/api-keys` | web / account |
 | POST | `/app/settings/api-keys/:id/revoke` | web / account |

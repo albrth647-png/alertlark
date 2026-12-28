@@ -260,6 +260,7 @@ export function renderDashboardPage(
           <a href="/app/billing">Billing</a>
           <a href="/app/playbooks">Playbooks</a>
           <a href="/app/recipes">Recipes</a>
+          <a href="/app/certificates">Certificates</a>
           <a href="/app/settings">Settings</a>
         </nav>
         <form class="inline-form" method="post" action="/auth/logout">

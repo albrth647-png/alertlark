@@ -371,7 +371,16 @@ export function renderPublicReport(payload: Record<string, unknown>): string {
           <tr><th>Max latency (ms)</th><td>${escapeHtml(String(webhooks.max_duration_ms ?? 0))}</td></tr>
         </tbody></table>
       </section>
-      <p class="report-meta">Print this page to save as PDF.</p>
+      ${
+        payload.integrity_hash
+          ? `<section class="report-window" aria-labelledby="integrity-title">
+              <h2 id="integrity-title">Integrity</h2>
+              <p class="report-meta">SHA-256 hash of the frozen report payload. Recompute it from the JSON payload to verify that the report has not changed.</p>
+              <pre class="diff-snippet">${escapeHtml(String(payload.integrity_hash))}</pre>
+            </section>`
+          : ''
+      }
+      <p class="report-meta"><button type="button" data-print>Print this page to save as PDF.</button></p>
     </main>
   </body>
 </html>`;

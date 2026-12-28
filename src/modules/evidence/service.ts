@@ -337,6 +337,9 @@ async function buildPayload(
       'Monitoring maintained baseline stability: no verified changes were detected in this period.';
   }
 
+  // Freeze an integrity hash over the canonical JSON payload (without the hash itself).
+  payload.integrity_hash = await sha256Hex(JSON.stringify(payload));
+
   return payload;
 }
 
