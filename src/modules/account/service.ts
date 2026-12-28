@@ -6,6 +6,7 @@ export interface AccountDeletionResult {
   sessionsRevoked: number;
   apiKeysRevoked: number;
   reportsDeleted: number;
+  exportTokensDeleted: number;
   waitlistDeleted: number;
 }
 
@@ -25,6 +26,7 @@ export async function deleteAccount(
       sessionsRevoked: 0,
       apiKeysRevoked: 0,
       reportsDeleted: 0,
+      exportTokensDeleted: 0,
       waitlistDeleted: 0,
     };
   }
@@ -45,6 +47,7 @@ export async function deleteAccount(
       .prepare('UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
       .bind(now, userId),
     db.prepare('DELETE FROM evidence_reports WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM export_tokens WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM monitors WHERE user_id = ?').bind(userId),
   ];
   if (user.email) {
@@ -59,8 +62,9 @@ export async function deleteAccount(
     sessionsRevoked: results[1]?.meta?.changes ?? 0,
     apiKeysRevoked: results[2]?.meta?.changes ?? 0,
     reportsDeleted: results[3]?.meta?.changes ?? 0,
-    monitorsDeleted: results[4]?.meta?.changes ?? 0,
-    waitlistDeleted: user.email ? (results[5]?.meta?.changes ?? 0) : 0,
+    exportTokensDeleted: results[4]?.meta?.changes ?? 0,
+    monitorsDeleted: results[5]?.meta?.changes ?? 0,
+    waitlistDeleted: user.email ? (results[6]?.meta?.changes ?? 0) : 0,
   };
 
   if (result.deleted) {
@@ -75,6 +79,7 @@ export async function deleteAccount(
         sessions_revoked: result.sessionsRevoked,
         api_keys_revoked: result.apiKeysRevoked,
         reports_deleted: result.reportsDeleted,
+        export_tokens_deleted: result.exportTokensDeleted,
         waitlist_deleted: result.waitlistDeleted,
       },
       now,

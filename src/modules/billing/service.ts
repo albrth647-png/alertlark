@@ -739,6 +739,7 @@ export async function purgeExpiredData(
   let deletedDeliveries = 0;
   let deletedSnapshots = 0;
   let deletedConnectorUsage = 0;
+  let deletedExportTokens = 0;
 
   for (const plan of plans) {
     const limits = getPlanLimits(plan);
@@ -816,6 +817,15 @@ export async function purgeExpiredData(
     }
   }
 
+  // Export tokens: expired or revoked tokens are no longer usable.
+  const exportTokens = await db
+    .prepare(
+      'DELETE FROM export_tokens WHERE revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= ?)',
+    )
+    .bind(now)
+    .run();
+  deletedExportTokens = exportTokens.meta?.changes ?? 0;
+
   // Evidence reports: revoke+90 or expired+90.
   const reportCutoff = now - 90 * DAY_MS;
   const reports = await db
@@ -888,7 +898,8 @@ export async function purgeExpiredData(
     deletedApiKeys +
     deletedWaitlist +
     deletedUsers +
-    deletedConnectorUsage;
+    deletedConnectorUsage +
+    deletedExportTokens;
   if (purgedTotal > 0) {
     await writeAuditLog(db, {
       actorUserId: null,
@@ -908,6 +919,7 @@ export async function purgeExpiredData(
         waitlist: deletedWaitlist,
         deleted_users: deletedUsers,
         connector_usage: deletedConnectorUsage,
+        export_tokens: deletedExportTokens,
       },
       now,
     });

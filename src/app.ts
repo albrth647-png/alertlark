@@ -95,6 +95,12 @@ import { handleBillingPage, handleCreateOrder, handlePayGateCallback } from './m
 import { handlePlaybooksPage } from './modules/web/playbooks';
 import { handleRecipesPage } from './modules/web/recipes';
 import { handleCertificatesPage, handleCreateCertificate } from './modules/web/certificates';
+import {
+  handleExportsPage,
+  handleCreateExportTokenWeb,
+  handleRevokeExportTokenWeb,
+  handlePublicExport,
+} from './modules/web/exports';
 import { handleClientsPage, handleSaveClientBrand } from './modules/web/clients';
 import {
   handlePrivacyPage,
@@ -211,11 +217,15 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/certificates', handleCreateCertificate);
   app.get('/app/clients', handleClientsPage);
   app.post('/app/clients', handleSaveClientBrand);
+  app.get('/app/exports', handleExportsPage);
+  app.post('/app/exports', handleCreateExportTokenWeb);
+  app.post('/app/exports/:id/revoke', handleRevokeExportTokenWeb);
   app.get('/app/settings', handleSettingsPage);
   app.post('/app/settings/api-keys', handleCreateApiKeyWeb);
   app.post('/app/settings/api-keys/:id/revoke', handleRevokeApiKeyWeb);
   app.post('/app/settings/account/delete', handleDeleteAccountWeb);
   app.get('/r/:token', handlePublicReport);
+  app.get('/exports/:token', handlePublicExport);
   app.get('/keys/receipts.json', handleReceiptJwks);
   app.post('/api/verify-receipt', handleVerifyReceipt);
   app.get('/keys/receipts.json', handleReceiptJwks);
