@@ -164,7 +164,7 @@ describe('MON-01 create monitor', () => {
     const html = await dashboard.text();
     expect(html).toContain('Pricing page');
     expect(html).toContain('Acme');
-    expect(html).toContain('1 / 2');
+    expect(html).toContain('1 / 1');
   });
 
   it('allows an empty optional selector and client label', async () => {
@@ -276,7 +276,7 @@ describe('MON-03 field validation and plan minimums', () => {
 });
 
 describe('MON-04 plan limits', () => {
-  it('blocks a third active monitor on the free plan and keeps the first two', async () => {
+  it('blocks a second active monitor on the free plan and keeps the first', async () => {
     const user = await seedUser('free');
     const first = await postForm(app, '/app/monitors', user.cookie, baseForm);
     expect(first.status).toBe(303);
@@ -284,46 +284,38 @@ describe('MON-04 plan limits', () => {
       ...baseForm,
       name: 'Second monitor',
     });
-    expect(second.status).toBe(303);
-    const third = await postForm(app, '/app/monitors', user.cookie, {
-      ...baseForm,
-      name: 'Third monitor',
-    });
-    expect(third.status).toBe(403);
-    expect(await countMonitors()).toBe(2);
-    const html = await third.text();
-    expect(html).toContain('2 active monitors');
+    expect(second.status).toBe(403);
+    expect(await countMonitors()).toBe(1);
+    const html = await second.text();
+    expect(html).toContain('1 active monitor');
   });
 });
 
 describe('MON-05 pause and resume', () => {
   it('paused monitors do not count toward the plan limit and resume respects it', async () => {
     const user = await seedUser('free');
-    await postForm(app, '/app/monitors', user.cookie, baseForm);
-    await postForm(app, '/app/monitors', user.cookie, { ...baseForm, name: 'Second monitor' });
-
-    const ids = (
-      await env.DB.prepare('SELECT id FROM monitors WHERE user_id = ? ORDER BY created_at ASC')
-        .bind(user.userId)
-        .all<{ id: string }>()
-    ).results;
-    const firstId = ids[0]!.id;
-    const secondId = ids[1]!.id;
+    const first = await postForm(app, '/app/monitors', user.cookie, baseForm);
+    expect(first.status).toBe(303);
+    const firstId = (await env.DB.prepare('SELECT id FROM monitors WHERE user_id = ?')
+      .bind(user.userId)
+      .first<{ id: string }>())!.id;
 
     const pause = await postForm(app, `/app/monitors/${firstId}/pause`, user.cookie, {});
     expect(pause.status).toBe(303);
     expect(pause.headers.get('location')).toBe(`/app/monitors/${firstId}`);
-
     const pausedRow = await env.DB.prepare('SELECT active FROM monitors WHERE id = ?')
       .bind(firstId)
       .first<{ active: number }>();
     expect(pausedRow?.active).toBe(0);
 
-    const third = await postForm(app, '/app/monitors', user.cookie, {
+    const second = await postForm(app, '/app/monitors', user.cookie, {
       ...baseForm,
-      name: 'Third monitor',
+      name: 'Second monitor',
     });
-    expect(third.status).toBe(303);
+    expect(second.status).toBe(303);
+    const secondId = (await env.DB.prepare('SELECT id FROM monitors WHERE user_id = ? AND id != ?')
+      .bind(user.userId, firstId)
+      .first<{ id: string }>())!.id;
 
     const resumeBlocked = await postForm(app, `/app/monitors/${firstId}/resume`, user.cookie, {});
     expect(resumeBlocked.status).toBe(403);
@@ -332,7 +324,8 @@ describe('MON-05 pause and resume', () => {
       .first<{ active: number }>();
     expect(stillPaused?.active).toBe(0);
 
-    await postForm(app, `/app/monitors/${secondId}/pause`, user.cookie, {});
+    const pauseSecond = await postForm(app, `/app/monitors/${secondId}/pause`, user.cookie, {});
+    expect(pauseSecond.status).toBe(303);
     const resumed = await postForm(app, `/app/monitors/${firstId}/resume`, user.cookie, {});
     expect(resumed.status).toBe(303);
     const activeAgain = await env.DB.prepare('SELECT active FROM monitors WHERE id = ?')

@@ -202,7 +202,7 @@ export async function createMonitor(
     throw new DomainError(
       403,
       'plan_limit',
-      `Your plan allows ${limits.maxMonitors} active monitors. Pause or delete one first.`,
+      `Your plan allows ${limits.maxMonitors} active monitor${limits.maxMonitors === 1 ? '' : 's'}. Pause or delete one first.`,
     );
   }
 
@@ -422,7 +422,7 @@ export async function resumeMonitor(
     throw new DomainError(
       403,
       'plan_limit',
-      `Your plan allows ${limits.maxMonitors} active monitors. Pause or delete one first.`,
+      `Your plan allows ${limits.maxMonitors} active monitor${limits.maxMonitors === 1 ? '' : 's'}. Pause or delete one first.`,
     );
   }
   await writeAuditLog(db, {

@@ -18,7 +18,7 @@ export const PLANS: Readonly<Record<PlanId, PlanLimits>> = {
     id: 'free',
     name: 'Free',
     priceUsd: 0,
-    maxMonitors: 2,
+    maxMonitors: 1,
     minIntervalMinutes: 360,
     retentionDays: 7,
     evidenceReportsPerMonth: 0,

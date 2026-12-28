@@ -812,7 +812,13 @@ describe('BILL-06 expiry', () => {
     )
       .bind(user.userId)
       .first<{ c: number }>();
-    expect(active?.c).toBe(2);
+    expect(active?.c).toBe(1);
+    const paused = await env.DB.prepare(
+      'SELECT COUNT(*) AS c FROM monitors WHERE user_id = ? AND active = 0',
+    )
+      .bind(user.userId)
+      .first<{ c: number }>();
+    expect(paused?.c).toBe(2);
   });
 });
 
