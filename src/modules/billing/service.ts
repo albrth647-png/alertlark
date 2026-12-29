@@ -739,7 +739,6 @@ export async function purgeExpiredData(
   let deletedDeliveries = 0;
   let deletedSnapshots = 0;
   let deletedConnectorUsage = 0;
-  let deletedExportTokens = 0;
 
   for (const plan of plans) {
     const limits = getPlanLimits(plan);
@@ -824,7 +823,7 @@ export async function purgeExpiredData(
     )
     .bind(now)
     .run();
-  deletedExportTokens = exportTokens.meta?.changes ?? 0;
+  const deletedExportTokens = exportTokens.meta?.changes ?? 0;
 
   // Evidence reports: revoke+90 or expired+90.
   const reportCutoff = now - 90 * DAY_MS;
