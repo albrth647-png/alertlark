@@ -48,6 +48,10 @@ export interface Env {
   CONNECTOR_MCP_CLIENT_SECRET?: string;
   AGENT_READER_ENABLED?: string;
   AGENT_READER_BETA_USER_IDS?: string;
+  WEB_BOT_AUTH_ENABLED?: string;
+  WEB_BOT_AUTH_PRIVATE_KEY?: string;
+  WEB_BOT_AUTH_KEY_ID?: string;
+  WEB_BOT_AUTH_KEY_ID_PREVIOUS?: string;
   AGENT_VAPID_PUBLIC_KEY?: string;
   AGENT_VAPID_PRIVATE_KEY?: string;
   AGENT_VAPID_SUBJECT?: string;
