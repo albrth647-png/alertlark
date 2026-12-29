@@ -135,6 +135,16 @@ function renderSettingsPage(
         </dl>
         <p class="report-meta">Sign-in uses GitHub OAuth. AlertLark never receives your GitHub password.</p>
       </section>
+      <section class="report-window" aria-labelledby="export-title">
+        <h2 id="export-title">Export your data</h2>
+        <p>Download a portable copy of your account data. The JSON export includes your profile, monitors, rules, events within your plan's retention window, reports, and token metadata without secrets. CSV downloads cover monitors and events.</p>
+        <ul>
+          <li><a href="/app/settings/export">Download all data (JSON)</a></li>
+          <li><a href="/app/settings/export/monitors.csv">Download monitors (CSV)</a></li>
+          <li><a href="/app/settings/export/events.csv">Download events (CSV)</a></li>
+        </ul>
+        <p class="report-meta">Exports are rate-limited and recorded in your audit log. Webhook secrets, API keys, session tokens, and encrypted connection tokens are never included.</p>
+      </section>
       <section class="report-window" aria-labelledby="api-keys-title">
         <h2 id="api-keys-title">API keys</h2>
         <p class="report-meta">Use a key with <code>Authorization: Bearer al_live_…</code>. Keys are shown once and stored as hashes.</p>

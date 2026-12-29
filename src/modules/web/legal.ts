@@ -3,7 +3,7 @@ import type { AppEnv } from '../shared/env';
 import { escapeHtml } from '../shared/html';
 
 export const DEFAULT_SUPPORT_EMAIL = 'sopothlark@gmail.com';
-const LEGAL_UPDATED = 'December 24, 2026';
+const LEGAL_UPDATED = 'December 29, 2026';
 
 const BRAND_MARK =
   '<svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="8" fill="#0e1223" stroke="#334155" stroke-width="1.5"/><path d="M8 11h16" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round"/><path d="M8 16h16" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/><path d="M16 21h8" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/><path d="M11 19v4M9 21h4" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/></svg>';
@@ -229,7 +229,8 @@ function privacyBody(support: string): string {
 
       <section class="report-window" aria-labelledby="privacy-rights">
         <h2 id="privacy-rights">6. Your choices and rights</h2>
-        <p>You can access and update your monitor settings, API keys, reports, and account deletion from the dashboard, or contact <a href="mailto:${email}">${email}</a> to request access, correction, export, deletion, or restriction of your personal data. Depending on where you live, you may have additional rights under applicable privacy law; we will not discriminate against you for exercising them. If you believe we handled your data improperly, you may also contact your local data protection authority.</p>
+        <p>You can access and update your monitor settings, API keys, reports, and account deletion from the dashboard. From <a href="/app/settings">Settings</a> you can also download your data directly: a JSON export with your non-secret profile, monitors, rules, events within your plan's retention window, Evidence Reports, and token/connection metadata, plus CSV files of your monitors and events (also available through the authenticated API v1). Exports include only data for your account, exclude webhook secrets, API keys, session tokens, encrypted connection tokens, and password/token hashes, are rate-limited, and are recorded in your audit log.</p>
+        <p>You may also contact <a href="mailto:${email}">${email}</a> to request access, correction, export, deletion, or restriction of your personal data. Depending on where you live, you may have additional rights under applicable privacy law; we will not discriminate against you for exercising them. If you believe we handled your data improperly, you may also contact your local data protection authority.</p>
       </section>
 
       <section class="report-window" aria-labelledby="privacy-changes">

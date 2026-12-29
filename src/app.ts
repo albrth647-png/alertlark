@@ -116,6 +116,11 @@ import {
   handleSettingsPage,
 } from './modules/web/settings';
 import {
+  handleExportDataJson,
+  handleExportEventsCsv,
+  handleExportMonitorsCsv,
+} from './modules/web/data-export';
+import {
   handleAdminLogin,
   handleAdminLoginPage,
   handleAdminLogout,
@@ -222,6 +227,9 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/app/exports', handleCreateExportTokenWeb);
   app.post('/app/exports/:id/revoke', handleRevokeExportTokenWeb);
   app.get('/app/settings', handleSettingsPage);
+  app.get('/app/settings/export', handleExportDataJson);
+  app.get('/app/settings/export/monitors.csv', handleExportMonitorsCsv);
+  app.get('/app/settings/export/events.csv', handleExportEventsCsv);
   app.post('/app/settings/api-keys', handleCreateApiKeyWeb);
   app.post('/app/settings/api-keys/:id/revoke', handleRevokeApiKeyWeb);
   app.post('/app/settings/account/delete', handleDeleteAccountWeb);
@@ -278,6 +286,9 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/api/v1/connections/:id/usage', requireApiKey, handleGetConnectionUsageApi);
   app.get('/api/v1/events', requireApiKey, handleListEventsApi);
   app.get('/api/v1/orders', requireApiKey, handleListOrdersApi);
+  app.get('/api/v1/export', requireApiKey, handleExportDataJson);
+  app.get('/api/v1/export/monitors.csv', requireApiKey, handleExportMonitorsCsv);
+  app.get('/api/v1/export/events.csv', requireApiKey, handleExportEventsCsv);
   app.get('/api/v1/reports', requireApiKey, handleListReportsApi);
   app.post('/api/v1/reports', requireApiKey, handleCreateReportApi);
   app.post('/api/v1/reports/:id/revoke', requireApiKey, handleRevokeReportApi);
