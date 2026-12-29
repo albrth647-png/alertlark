@@ -147,6 +147,8 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | POST | `/api/v1/reports` | api |
 | POST | `/api/v1/reports/:id/revoke` | api |
 | POST | `/api/v1/reports/:id/regenerate` | api |
+| GET | `/.well-known/http-message-signatures-directory` | worker / webbotauth |
+| POST | `/api/v1/web-bot-auth/sign` | api / webbotauth |
 | GET | `/health` | worker |
 | GET | `/assets/app.css` | worker |
 | GET | `/assets/app.js` | worker |
