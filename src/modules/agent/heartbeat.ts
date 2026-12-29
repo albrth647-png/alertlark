@@ -9,6 +9,7 @@ export const AGENT_LAST_SEEN_THROTTLE_MS = 5 * 60_000;
 export const AGENT_OFFLINE_THRESHOLD_MS = 10 * 60_000;
 export const AGENT_POLL_IDLE_MS = 60_000;
 export const AGENT_POLL_ACTIVE_MS = 10_000;
+export const AGENT_LEASE_TTL_MS = 60_000;
 
 export type AgentDeviceStatus = 'online' | 'offline' | 'never_seen';
 

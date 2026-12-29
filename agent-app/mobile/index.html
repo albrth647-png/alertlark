@@ -62,6 +62,21 @@
         </dl>
         <form id="approval-form" novalidate>
           <div class="field">
+            <label for="approval-api-key">API key</label>
+            <p id="api-key-hint" class="hint">
+              Create an API key in AlertLark settings. It is kept only for this session and sent as
+              a Bearer token.
+            </p>
+            <input
+              id="approval-api-key"
+              name="api_key"
+              type="password"
+              autocomplete="off"
+              aria-describedby="api-key-hint"
+              required
+            />
+          </div>
+          <div class="field">
             <label for="approval-code">Verification code (6 digits)</label>
             <p id="code-hint" class="hint">
               Read the code on your desktop app and type it here. The code works once and expires

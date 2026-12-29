@@ -16,8 +16,13 @@ Todo el código de criptografía vive en `vault-core/` (Rust) y se compila con
 
 - `DEK` aleatorio de 256 bits; los datos se cifran con AES-256-GCM y nonce de 12 bytes.
 - `KEK_keychain`: clave aleatoria de 256 bits guardada en el keychain del SO
-  (OS keychain vía `keyring` en `src-tauri`). Si no hay Secret Service/D-Bus,
-  la bóveda se crea en modo recovery-only.
+  (`src-tauri/src/keychain.rs` implementa `Keychain` con `keyring` y `lib.rs`
+  expone los comandos `create_local_vault`, `unlock_local_vault_with_keychain`
+  y `seal_local_vault_keychain`). Si no hay Secret Service/D-Bus, la bóveda se
+  crea en modo recovery-only.
+- Backup cifrado de bóveda: el escritorio puede subir el sobre ya cifrado a B2
+  con `POST /api/v1/agent/vault/backup` (límite 512 KB); la clave nunca sale
+  del dispositivo.
 - `KEK_recovery`: Argon2id sobre `recovery_code` (160 bits, 40 hex mostrados una
   sola vez) + passphrase (mínimo 12 caracteres).
 - El recovery code nunca se guarda en la bóveda, en D1 ni en el repositorio.

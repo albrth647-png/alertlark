@@ -137,12 +137,16 @@ import {
 } from './modules/api/connections';
 import {
   handleAgentCaptchaApi,
+  handleAgentCompleteJobApi,
   handleAgentCreateApprovalApi,
   handleAgentHeartbeatApi,
   handleAgentJobsApi,
+  handleAgentLeaseJobApi,
   handleAgentNtfySettingsApi,
   handleAgentPushSubscribeApi,
   handleAgentRegisterDeviceApi,
+  handleAgentReleaseJobApi,
+  handleAgentVaultBackupApi,
   handleAgentVaultMetadataApi,
   handleAgentVerifyApprovalApi,
   requireAgentReader,
@@ -307,12 +311,36 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.post('/api/v1/agent/heartbeat', requireApiKey, requireAgentReader, handleAgentHeartbeatApi);
   app.get('/api/v1/agent/jobs', requireApiKey, requireAgentReader, handleAgentJobsApi);
   app.post(
+    '/api/v1/agent/jobs/:id/lease',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentLeaseJobApi,
+  );
+  app.post(
+    '/api/v1/agent/jobs/:id/release',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentReleaseJobApi,
+  );
+  app.post(
+    '/api/v1/agent/jobs/:id/complete',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentCompleteJobApi,
+  );
+  app.post(
     '/api/v1/agent/devices',
     requireApiKey,
     requireAgentReader,
     handleAgentRegisterDeviceApi,
   );
   app.put('/api/v1/agent/vault', requireApiKey, requireAgentReader, handleAgentVaultMetadataApi);
+  app.post(
+    '/api/v1/agent/vault/backup',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentVaultBackupApi,
+  );
   app.post(
     '/api/v1/agent/approvals',
     requireApiKey,

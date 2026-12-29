@@ -11,6 +11,7 @@
 - Etiquetas programáticas para el campo de código, `inputmode="numeric"`, `autocomplete="one-time-code"`, `pattern="[0-9]{6,8}"`.
 - Errores con `role="alert"` y estado con `role="status"` + `aria-live="polite"`.
 - Sin botón simple "Approve"; botón "Verify and approve".
+- Campo "API key" con etiqueta programática, `type="password"`, `autocomplete="off"` y pista asociada; la clave se guarda solo en `sessionStorage` y se envía como Bearer.
 - CSS con foco visible (`:focus-visible`, outline 3px, offset 2px), objetivos táctiles `min-height: 44px`, `prefers-reduced-motion`, `prefers-color-scheme`, `scroll-margin` para foco no oculto (2.4.11), contraste alto de texto sobre fondo.
 
 ## Auditoría manual (pendiente de ejecución en la app Tauri real)

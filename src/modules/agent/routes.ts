@@ -3,7 +3,9 @@ import type { AppEnv } from '../shared/env';
 import { jsonError, type ErrorStatus } from '../shared/http';
 import { DomainError } from '../shared/errors';
 import { agentReaderBetaAllowed, agentReaderEnabled } from './registry';
-import { recordAgentHeartbeat } from './heartbeat';
+import { agentPollIntervalMs, recordAgentHeartbeat } from './heartbeat';
+import { completeAgentJob, leaseAgentJob, releaseAgentJobLease } from './jobs';
+import { uploadAgentVaultBackup } from './vault-backup';
 import { createAgentApproval, resolveApprovalDirection, verifyAgentApproval } from './approvals';
 import { saveAgentPushSubscription } from './push';
 import { saveNtfySettings } from './ntfy';
@@ -96,7 +98,154 @@ export async function handleAgentJobsApi(c: Context<AppEnv>): Promise<Response> 
       scheduled_for: number;
       attempts: number;
     }>();
-  return c.json({ jobs: rows.results });
+  const now = Date.now();
+  const deviceId = c.req.query('device_id') ?? '';
+  let hasActiveLease = false;
+  if (deviceId) {
+    const lease = await c.env.DB.prepare(
+      `SELECT l.id
+         FROM agent_leases l
+         JOIN agent_devices d ON d.id = l.device_id
+        WHERE l.device_id = ? AND d.user_id = ?
+          AND l.released_at IS NULL AND l.expires_at > ?
+        LIMIT 1`,
+    )
+      .bind(deviceId, userId, now)
+      .first<{ id: string }>();
+    hasActiveLease = Boolean(lease);
+  }
+  return c.json({
+    jobs: rows.results,
+    poll_interval_ms: agentPollIntervalMs(hasActiveLease),
+    server_time: now,
+  });
+}
+
+export async function handleAgentLeaseJobApi(c: Context<AppEnv>): Promise<Response> {
+  const userId = c.get('apiUserId');
+  if (!userId) return jsonError(c, 401, 'unauthorized', 'Authentication is required.');
+  const jobId = c.req.param('id') ?? '';
+  const body = await readObject(c);
+  if (body instanceof Response) return body;
+  const deviceId = typeof body.device_id === 'string' ? body.device_id : '';
+  if (!deviceId) return jsonError(c, 400, 'invalid_device', 'device_id is required.');
+  if (!(await deviceBelongsToUser(c.env.DB, userId, deviceId))) {
+    return jsonError(c, 404, 'not_found', 'Device not found.');
+  }
+  try {
+    const lease = await leaseAgentJob(c.env.DB, userId, jobId, deviceId);
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      {
+        data: {
+          lease_id: lease.leaseId,
+          job_id: jobId,
+          expires_at: lease.expiresAt,
+          reused: lease.reused,
+          poll_interval_ms: 10_000,
+        },
+      },
+      201,
+    );
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handleAgentReleaseJobApi(c: Context<AppEnv>): Promise<Response> {
+  const userId = c.get('apiUserId');
+  if (!userId) return jsonError(c, 401, 'unauthorized', 'Authentication is required.');
+  const jobId = c.req.param('id') ?? '';
+  const body = await readObject(c);
+  if (body instanceof Response) return body;
+  const deviceId = typeof body.device_id === 'string' ? body.device_id : '';
+  if (!deviceId) return jsonError(c, 400, 'invalid_device', 'device_id is required.');
+  if (!(await deviceBelongsToUser(c.env.DB, userId, deviceId))) {
+    return jsonError(c, 404, 'not_found', 'Device not found.');
+  }
+  const leaseId = typeof body.lease_id === 'string' ? body.lease_id : null;
+  try {
+    const released = await releaseAgentJobLease(c.env.DB, userId, jobId, deviceId, leaseId);
+    if (!released) return jsonError(c, 404, 'lease_not_found', 'No active lease found.');
+    c.header('Cache-Control', 'no-store');
+    return c.json({ data: { job_id: jobId, released: true } });
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handleAgentCompleteJobApi(c: Context<AppEnv>): Promise<Response> {
+  const userId = c.get('apiUserId');
+  if (!userId) return jsonError(c, 401, 'unauthorized', 'Authentication is required.');
+  const jobId = c.req.param('id') ?? '';
+  const body = await readObject(c);
+  if (body instanceof Response) return body;
+  const deviceId = typeof body.device_id === 'string' ? body.device_id : '';
+  if (!deviceId) return jsonError(c, 400, 'invalid_device', 'device_id is required.');
+  if (!(await deviceBelongsToUser(c.env.DB, userId, deviceId))) {
+    return jsonError(c, 404, 'not_found', 'Device not found.');
+  }
+  const status = body.status === 'failed' ? 'failed' : body.status === 'done' ? 'done' : null;
+  if (!status) {
+    return jsonError(c, 400, 'invalid_status', 'status must be done or failed.');
+  }
+  try {
+    const result = await completeAgentJob(c.env.DB, c.env, userId, jobId, {
+      deviceId,
+      leaseId: typeof body.lease_id === 'string' ? body.lease_id : null,
+      status,
+      error: typeof body.error === 'string' ? body.error : null,
+      structured: body.structured,
+      contentHash: typeof body.content_hash === 'string' ? body.content_hash : null,
+      isBaseline: body.is_baseline === true,
+      capturedAt: typeof body.captured_at === 'number' ? body.captured_at : undefined,
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      data: {
+        job_id: result.jobId,
+        status: result.status,
+        snapshot_id: result.snapshotId,
+        stored_in: result.storedIn,
+      },
+    });
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
+export async function handleAgentVaultBackupApi(c: Context<AppEnv>): Promise<Response> {
+  const userId = c.get('apiUserId');
+  if (!userId) return jsonError(c, 401, 'unauthorized', 'Authentication is required.');
+  const body = await readObject(c);
+  if (body instanceof Response) return body;
+  const deviceId = typeof body.device_id === 'string' ? body.device_id : '';
+  if (!deviceId) return jsonError(c, 400, 'invalid_device', 'device_id is required.');
+  if (!(await deviceBelongsToUser(c.env.DB, userId, deviceId))) {
+    return jsonError(c, 404, 'not_found', 'Device not found.');
+  }
+  const backupId = typeof body.backup_id === 'string' ? body.backup_id : '';
+  const encryptedVault = typeof body.encrypted_vault === 'string' ? body.encrypted_vault : '';
+  try {
+    const result = await uploadAgentVaultBackup(c.env, {
+      userId,
+      deviceId,
+      backupId,
+      encryptedVault,
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json({ data: { backup_ref: result.ref, bytes: result.bytes } }, 201);
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
 }
 
 export async function handleAgentRegisterDeviceApi(c: Context<AppEnv>): Promise<Response> {
