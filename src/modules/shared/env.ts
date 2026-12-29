@@ -48,6 +48,9 @@ export interface Env {
   CONNECTOR_MCP_CLIENT_SECRET?: string;
   AGENT_READER_ENABLED?: string;
   AGENT_READER_BETA_USER_IDS?: string;
+  AGENT_VAPID_PUBLIC_KEY?: string;
+  AGENT_VAPID_PRIVATE_KEY?: string;
+  AGENT_VAPID_SUBJECT?: string;
   B2_ENDPOINT?: string;
   B2_REGION?: string;
   B2_BUCKET?: string;

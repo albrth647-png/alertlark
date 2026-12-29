@@ -25,6 +25,8 @@ export const RATE_LIMITS = {
   api: { limit: 60, windowMs: 60 * 1000 },
   feed: { limit: 60, windowMs: 60 * 1000 },
   export: { limit: 30, windowMs: 60 * 1000 },
+  agent_approval_send: { limit: 5, windowMs: 10 * 60 * 1000 },
+  agent_approval_verify: { limit: 10, windowMs: 10 * 60 * 1000 },
 } satisfies Record<string, RateLimitRule>;
 
 export type RateLimitScope = keyof typeof RATE_LIMITS;

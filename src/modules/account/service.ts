@@ -70,12 +70,16 @@ export async function deleteAccount(
     db.prepare('DELETE FROM export_tokens WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM monitors WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_push_subscriptions WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_ntfy_settings WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_approvals WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_vault_metadata WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_snapshots WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_jobs WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_devices WHERE user_id = ?').bind(userId),
   ];
+  let waitlistIndex = -1;
   if (user.email) {
+    waitlistIndex = statements.length;
     statements.push(
       db.prepare('DELETE FROM waitlist WHERE email = ?').bind(user.email.trim().toLowerCase()),
     );
@@ -91,7 +95,7 @@ export async function deleteAccount(
     monitorsDeleted: results[5]?.meta?.changes ?? 0,
     agentSnapshotsDeleted: agentSnapshotsCount?.count ?? 0,
     agentObjectsDeleted: 0,
-    waitlistDeleted: user.email ? (results[11]?.meta?.changes ?? 0) : 0,
+    waitlistDeleted: waitlistIndex >= 0 ? (results[waitlistIndex]?.meta?.changes ?? 0) : 0,
   };
 
   if (options.env && agentRefs.length > 0) {

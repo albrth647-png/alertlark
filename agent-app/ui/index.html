@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AlertLark Agent</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="app-header">
+      <p class="brand">AlertLark Agent</p>
+      <p class="badge">Read-only agent</p>
+    </header>
+    <main id="main" tabindex="-1">
+      <h1>Review changes on this device</h1>
+      <p class="lede">
+        This device checks the sites you chose and asks for a number-matching code before any change
+        is approved. It never edits, submits or buys anything on your behalf.
+      </p>
+
+      <section aria-labelledby="device-heading">
+        <h2 id="device-heading">Device status</h2>
+        <dl class="facts">
+          <div>
+            <dt>Connection</dt>
+            <dd id="device-status">Offline</dd>
+          </div>
+          <div>
+            <dt>Last heartbeat</dt>
+            <dd id="last-heartbeat">Not yet</dd>
+          </div>
+          <div>
+            <dt>Vault</dt>
+            <dd id="vault-status">Locked</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="approval-heading">
+        <h2 id="approval-heading">Pending approval</h2>
+        <p id="pending-empty">
+          There is no pending approval. When a monitor needs your review, the origin, page section
+          and changed fields appear here.
+        </p>
+        <dl class="facts" id="approval-facts">
+          <div>
+            <dt>Origin</dt>
+            <dd id="approval-origin">Not loaded yet</dd>
+          </div>
+          <div>
+            <dt>Site</dt>
+            <dd id="approval-site">Not loaded yet</dd>
+          </div>
+          <div>
+            <dt>Changed fields</dt>
+            <dd id="approval-fields">Not loaded yet</dd>
+          </div>
+        </dl>
+        <form id="approval-form" novalidate>
+          <div class="field">
+            <label for="approval-code">Verification code (6 digits)</label>
+            <p id="code-hint" class="hint">
+              Read the code on the device that showed the alert and type it here. The code works
+              once and expires after 5 minutes.
+            </p>
+            <input
+              id="approval-code"
+              name="code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6,8}"
+              maxlength="8"
+              aria-describedby="code-hint"
+              required
+            />
+          </div>
+          <button type="submit">Verify and approve</button>
+          <p id="approval-error" class="error" role="alert"></p>
+          <p id="approval-status" class="status" role="status" aria-live="polite"></p>
+        </form>
+        <p class="note">There is no single-click approve action. A code is always required.</p>
+      </section>
+
+      <section aria-labelledby="vault-heading">
+        <h2 id="vault-heading">Local vault</h2>
+        <p>
+          Site credentials stay encrypted on this device with AES-256-GCM. The recovery code is
+          shown once when you create the vault; store it offline. AlertLark never stores it.
+        </p>
+      </section>
+
+      <section aria-labelledby="notify-heading">
+        <h2 id="notify-heading">Notifications</h2>
+        <p>
+          Push messages contain no site data, no code and no account details. They only wake the app
+          so you can open AlertLark and check the alert. ntfy is optional, off by default and not
+          end-to-end encrypted.
+        </p>
+      </section>
+    </main>
+    <footer class="app-footer">
+      <p>AlertLark Agent — Know. Verify. Prove.</p>
+    </footer>
+  </body>
+</html>

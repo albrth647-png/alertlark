@@ -1,6 +1,6 @@
 # Plan Fase 4 — Agente lector (E1–E16)
 
-**Estado del plan:** borrador operativo al 2026-12-29. Deriva de `blueprint/MEMORY.md` (decisiones 2026-12-27/28), `docs/plans/alertlark-implementation-plan-2026-12-27.md` §6 y `blueprint/PHASES.md` (Fase 4). No requiere decisiones de producto nuevas; quedan calibraciones operativas y evidencias listadas en §7.
+**Estado del plan:** Olas 0–4 implementadas en local al 2026-12-29 con `AGENT_READER_ENABLED=false` (E1–E11, E15–E16; E12/E13/E14 diferidos con bloqueo documentado). Migraciones `0021`–`0022` locales pendientes de aplicar en D1 remota con backup y aprobación explícita; sin deploy. Detalle: `agent-app/` (Tauri 2 + `vault-core`), `src/modules/agent/` (approvals, push, ntfy, captcha, routes), `migrations/0021`–`0022`, `docs/specs/alertlark-number-matching-spec.md`, `docs/qa/agent-app-wcag-2-2-aa.md`, tests Workers/Node/Rust. Borrador operativo original: Deriva de `blueprint/MEMORY.md` (decisiones 2026-12-27/28), `docs/plans/alertlark-implementation-plan-2026-12-27.md` §6 y `blueprint/PHASES.md` (Fase 4). No requiere decisiones de producto nuevas; quedan calibraciones operativas y evidencias listadas en §7.
 
 **Alcance:** agente lector de solo lectura, sin IA/LLM en decisiones del core, sin screenshots por defecto, con login asistido del propio cliente, recetas en dispositivo y reutilización del pipeline de verificación existente.
 

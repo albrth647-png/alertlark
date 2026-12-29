@@ -12,3 +12,5 @@ skills-lock.json
 AGENTS.md
 
 .specs/
+
+agent-app/vault-core/target/

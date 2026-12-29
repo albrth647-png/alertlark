@@ -53,6 +53,8 @@ export async function deleteAgentDataForUser(
     .first<{ count: number }>();
   await db.batch([
     db.prepare('DELETE FROM agent_push_subscriptions WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_ntfy_settings WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_approvals WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_vault_metadata WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_snapshots WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_jobs WHERE user_id = ?').bind(userId),

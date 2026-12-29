@@ -40,6 +40,15 @@ export default tseslint.config(
     },
   },
   {
+    files: ['agent-app/**/*.js'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        self: 'readonly',
+      },
+    },
+  },
+  {
     files: ['src/**/*.ts', 'test/**/*.ts', 'paygate-worker/**/*.ts', 'vitest.config.ts'],
     languageOptions: {
       globals: {

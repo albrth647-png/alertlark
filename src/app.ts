@@ -135,8 +135,15 @@ import {
   handleListConnectionsApi,
 } from './modules/api/connections';
 import {
+  handleAgentCaptchaApi,
+  handleAgentCreateApprovalApi,
   handleAgentHeartbeatApi,
   handleAgentJobsApi,
+  handleAgentNtfySettingsApi,
+  handleAgentPushSubscribeApi,
+  handleAgentRegisterDeviceApi,
+  handleAgentVaultMetadataApi,
+  handleAgentVerifyApprovalApi,
   requireAgentReader,
 } from './modules/agent/routes';
 
@@ -296,6 +303,38 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/api/v1/export/events.csv', requireApiKey, handleExportEventsCsv);
   app.post('/api/v1/agent/heartbeat', requireApiKey, requireAgentReader, handleAgentHeartbeatApi);
   app.get('/api/v1/agent/jobs', requireApiKey, requireAgentReader, handleAgentJobsApi);
+  app.post(
+    '/api/v1/agent/devices',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentRegisterDeviceApi,
+  );
+  app.put('/api/v1/agent/vault', requireApiKey, requireAgentReader, handleAgentVaultMetadataApi);
+  app.post(
+    '/api/v1/agent/approvals',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentCreateApprovalApi,
+  );
+  app.post(
+    '/api/v1/agent/approvals/:id/verify',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentVerifyApprovalApi,
+  );
+  app.post(
+    '/api/v1/agent/push-subscriptions',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentPushSubscribeApi,
+  );
+  app.put('/api/v1/agent/ntfy', requireApiKey, requireAgentReader, handleAgentNtfySettingsApi);
+  app.post(
+    '/api/v1/agent/jobs/:id/captcha',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentCaptchaApi,
+  );
   app.get('/api/v1/reports', requireApiKey, handleListReportsApi);
   app.post('/api/v1/reports', requireApiKey, handleCreateReportApi);
   app.post('/api/v1/reports/:id/revoke', requireApiKey, handleRevokeReportApi);

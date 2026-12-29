@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AlertLark Agent — Android (experimental)</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="mobile.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="app-header">
+      <p class="brand">AlertLark Agent</p>
+      <p class="badge badge-experimental">Experimental — Android</p>
+    </header>
+    <main id="main" tabindex="-1">
+      <h1>Approve AlertLark changes on Android</h1>
+      <p class="lede">
+        This experimental Android app shows pending changes and accepts a number-matching code. It
+        never edits sites and never approves without a code.
+      </p>
+
+      <section aria-labelledby="limits-heading">
+        <h2 id="limits-heading">Limits of this experimental app</h2>
+        <ul>
+          <li>
+            It does not promise continuous monitoring. Android 15 and newer limits foreground
+            service time to about 6 hours in any 24-hour window.
+          </li>
+          <li>Background checks may pause at any time. Open the app to refresh pending alerts.</li>
+          <li>
+            Installation is a sideload APK with no paid signing. Android may show a developer
+            verification warning; verify the public SHA-256 checksum before installing.
+          </li>
+          <li>
+            Notifications use a generic wake-up message with no site data and no approval code.
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="approval-heading">
+        <h2 id="approval-heading">Pending approval</h2>
+        <p id="pending-empty">
+          There is no pending approval. When a monitor needs your review, the origin, page section
+          and changed fields appear here.
+        </p>
+        <dl class="facts" id="approval-facts">
+          <div>
+            <dt>Origin</dt>
+            <dd id="approval-origin">Not loaded yet</dd>
+          </div>
+          <div>
+            <dt>Site</dt>
+            <dd id="approval-site">Not loaded yet</dd>
+          </div>
+          <div>
+            <dt>Changed fields</dt>
+            <dd id="approval-fields">Not loaded yet</dd>
+          </div>
+        </dl>
+        <form id="approval-form" novalidate>
+          <div class="field">
+            <label for="approval-code">Verification code (6 digits)</label>
+            <p id="code-hint" class="hint">
+              Read the code on your desktop app and type it here. The code works once and expires
+              after 5 minutes.
+            </p>
+            <input
+              id="approval-code"
+              name="code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6,8}"
+              maxlength="8"
+              aria-describedby="code-hint"
+              required
+            />
+          </div>
+          <button type="submit">Verify and approve</button>
+          <p id="approval-error" class="error" role="alert"></p>
+          <p id="approval-status" class="status" role="status" aria-live="polite"></p>
+        </form>
+        <p class="note">There is no single-click approve action. A code is always required.</p>
+      </section>
+
+      <section aria-labelledby="notify-heading">
+        <h2 id="notify-heading">Notifications</h2>
+        <p>
+          Push notifications only wake the app. ntfy is optional, off by default, not end-to-end
+          encrypted and never carries site content or secrets.
+        </p>
+      </section>
+    </main>
+    <footer class="app-footer">
+      <p>AlertLark Agent — Android experimental build</p>
+    </footer>
+  </body>
+</html>

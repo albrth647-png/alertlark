@@ -15,6 +15,8 @@ import {
   type B2Fetcher,
 } from '../src/modules/agent/b2';
 import {
+  AGENT_HEARTBEAT_INTERVAL_MS,
+  AGENT_HEARTBEAT_TOLERANCE_MS,
   AGENT_LAST_SEEN_THROTTLE_MS,
   AGENT_OFFLINE_THRESHOLD_MS,
   AGENT_POLL_ACTIVE_MS,
@@ -29,6 +31,31 @@ import { storeAgentSnapshot } from '../src/modules/agent/snapshots';
 import { purgeAgentSnapshots } from '../src/modules/agent/retention';
 import { deleteAgentDataForUser } from '../src/modules/agent/cascade';
 import { createMonitor } from '../src/modules/monitors/service';
+import {
+  AGENT_APPROVAL_TTL_MS,
+  chooseApprovalDirection,
+  createAgentApproval,
+  generateApprovalCode,
+  normalizeApprovalCode,
+  verifyAgentApproval,
+} from '../src/modules/agent/approvals';
+import {
+  createVapidAuthorization,
+  getVapidConfig,
+  saveAgentPushSubscription,
+  sendAgentPushWake,
+  signVapidJwt,
+  type VapidConfig,
+} from '../src/modules/agent/push';
+import {
+  NTFY_NOTICE,
+  canUseNtfyFallback,
+  deliverAgentNotification,
+  generateNtfyTopic,
+  getNtfySettings,
+  saveNtfySettings,
+} from '../src/modules/agent/ntfy';
+import { detectCaptcha, pauseAgentJobForCaptcha } from '../src/modules/agent/captcha';
 
 function makeEnv(overrides: Partial<Env> = {}): Env {
   return {
@@ -80,14 +107,60 @@ async function createApiKey(cookie: string): Promise<string> {
   return body.data.key;
 }
 
-async function seedDevice(userId: string, id = `dev_${crypto.randomUUID()}`) {
+async function seedDevice(
+  userId: string,
+  id = `dev_${crypto.randomUUID()}`,
+  platform = 'linux',
+  lastSeenAt: number | null = null,
+) {
   const now = Date.now();
   await env.DB.prepare(
-    'INSERT INTO agent_devices (id, user_id, platform, label, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO agent_devices (id, user_id, platform, label, created_at, updated_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(id, userId, 'linux', 'test device', now, now)
+    .bind(id, userId, platform, 'test device', now, now, lastSeenAt)
     .run();
   return id;
+}
+
+async function seedJob(
+  userId: string,
+  options: { monitorId?: string; deviceId?: string | null; status?: string } = {},
+): Promise<{ id: string; monitorId: string }> {
+  const monitorId = options.monitorId ?? (await seedMonitor(userId));
+  const now = Date.now();
+  const id = `job_${crypto.randomUUID()}`;
+  await env.DB.prepare(
+    `INSERT INTO agent_jobs (id, user_id, monitor_id, device_id, status, scheduled_for, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      userId,
+      monitorId,
+      options.deviceId ?? null,
+      options.status ?? 'pending',
+      now,
+      now,
+      now,
+    )
+    .run();
+  return { id, monitorId };
+}
+
+function agentEnabledEnv(overrides: Partial<Env> = {}): Env {
+  return makeEnv({ AGENT_READER_ENABLED: 'true', ...overrides });
+}
+
+async function agentKey(): Promise<{ userId: string; cookie: string; key: string }> {
+  const user = await seedUser();
+  const key = await createApiKey(user.cookie);
+  return { ...user, key };
+}
+
+function decodeBase64UrlText(value: string): string {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padding = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+  return atob(normalized + padding);
 }
 
 async function seedMonitor(userId: string, plan = 'free'): Promise<string> {
@@ -119,6 +192,8 @@ const b2Config: B2Config = {
 
 beforeEach(async () => {
   await env.DB.prepare('DELETE FROM agent_push_subscriptions').run();
+  await env.DB.prepare('DELETE FROM agent_ntfy_settings').run();
+  await env.DB.prepare('DELETE FROM agent_approvals').run();
   await env.DB.prepare('DELETE FROM agent_vault_metadata').run();
   await env.DB.prepare('DELETE FROM agent_snapshots').run();
   await env.DB.prepare('DELETE FROM agent_leases').run();
@@ -259,6 +334,8 @@ describe('E3 Backblaze B2 SigV4', () => {
 
 describe('E4 heartbeat and polling', () => {
   it('E4-01 offline, throttling and poll intervals', () => {
+    expect(AGENT_HEARTBEAT_INTERVAL_MS).toBe(60_000);
+    expect(AGENT_HEARTBEAT_TOLERANCE_MS).toBe(5_000);
     const now = 1_000_000;
     expect(isAgentOffline(now - AGENT_OFFLINE_THRESHOLD_MS, now)).toBe(false);
     expect(isAgentOffline(now - AGENT_OFFLINE_THRESHOLD_MS - 1, now)).toBe(true);
@@ -524,6 +601,8 @@ describe('E7 cascade deletion', () => {
     expect(deletedUrls.length).toBe(1);
     for (const table of [
       'agent_push_subscriptions',
+      'agent_ntfy_settings',
+      'agent_approvals',
       'agent_vault_metadata',
       'agent_snapshots',
       'agent_jobs',
@@ -534,5 +613,558 @@ describe('E7 cascade deletion', () => {
         .first<{ count: number }>();
       expect(row?.count).toBe(0);
     }
+  });
+});
+
+describe('E8-06 vault metadata API', () => {
+  it('E8-06 stores KDF metadata only and rejects secret fields', async () => {
+    const { userId, key } = await agentKey();
+    const deviceId = await seedDevice(userId);
+    const ok = await app.request(
+      'https://alertlark.test/api/v1/agent/vault',
+      {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          device_id: deviceId,
+          kdf: 'argon2id',
+          kdf_params: { memory_kib: 65536, iterations: 3, parallelism: 1 },
+          backup_ref: 'vault-backups/u/v.json',
+        }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(ok.status).toBe(201);
+    const row = await env.DB.prepare(
+      'SELECT kdf, kdf_params_json, backup_ref FROM agent_vault_metadata WHERE user_id = ?',
+    )
+      .bind(userId)
+      .first<{ kdf: string; kdf_params_json: string; backup_ref: string }>();
+    expect(row?.kdf).toBe('argon2id');
+    expect(row?.kdf_params_json).toContain('"memory_kib":65536');
+    expect(row?.backup_ref).toBe('vault-backups/u/v.json');
+
+    const withSecret = await app.request(
+      'https://alertlark.test/api/v1/agent/vault',
+      {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ kdf: 'argon2id', passphrase: 'not-allowed' }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(withSecret.status).toBe(400);
+    const badParams = await app.request(
+      'https://alertlark.test/api/v1/agent/vault',
+      {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ kdf: 'argon2id', kdf_params: { password: 'nope' } }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(badParams.status).toBe(400);
+
+    const disabled = await app.request(
+      'https://alertlark.test/api/v1/agent/vault',
+      {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ kdf: 'keychain' }),
+      },
+      makeEnv({ AGENT_READER_ENABLED: 'false' }),
+    );
+    expect(disabled.status).toBe(404);
+  });
+});
+
+describe('E10 number matching, push and ntfy', () => {
+  it('E10-01 approval codes have 6-8 digits, are single-use, expire and enforce limits', async () => {
+    expect(generateApprovalCode()).toMatch(/^\d{6}$/);
+    expect(generateApprovalCode(8)).toMatch(/^\d{8}$/);
+    expect(normalizeApprovalCode('123456')).toBe('123456');
+    expect(normalizeApprovalCode('12345')).toBeNull();
+    expect(normalizeApprovalCode('12ab56')).toBeNull();
+    expect(AGENT_APPROVAL_TTL_MS).toBe(5 * 60_000);
+
+    const user = await seedUser();
+    const deviceId = await seedDevice(user.userId);
+    const job = await seedJob(user.userId, { deviceId });
+    const now = 1_000_000_000;
+    const challenge = await createAgentApproval(env.DB, {
+      userId: user.userId,
+      jobId: job.id,
+      deviceId,
+      direction: 'desktop_to_mobile',
+      code: '123456',
+      now,
+    });
+    await expect(
+      verifyAgentApproval(env.DB, {
+        id: challenge.id,
+        userId: user.userId,
+        code: '000000',
+        now: now + 1000,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_code' });
+    const verified = await verifyAgentApproval(env.DB, {
+      id: challenge.id,
+      userId: user.userId,
+      code: '123456',
+      now: now + 2000,
+    });
+    expect(verified.jobId).toBe(job.id);
+    await expect(
+      verifyAgentApproval(env.DB, {
+        id: challenge.id,
+        userId: user.userId,
+        code: '123456',
+        now: now + 3000,
+      }),
+    ).rejects.toMatchObject({ code: 'approval_used' });
+
+    const otherUser = await seedUser();
+    const otherJob = await seedJob(otherUser.userId);
+    const expired = await createAgentApproval(env.DB, {
+      userId: otherUser.userId,
+      jobId: otherJob.id,
+      direction: 'mobile_to_desktop',
+      code: '654321',
+      now,
+      ttlMs: 1000,
+    });
+    await expect(
+      verifyAgentApproval(env.DB, {
+        id: expired.id,
+        userId: otherUser.userId,
+        code: '654321',
+        now: now + 5000,
+      }),
+    ).rejects.toMatchObject({ code: 'approval_expired' });
+
+    const attemptsUser = await seedUser();
+    const attemptsJob = await seedJob(attemptsUser.userId);
+    const attempts = await createAgentApproval(env.DB, {
+      userId: attemptsUser.userId,
+      jobId: attemptsJob.id,
+      direction: 'desktop_to_mobile',
+      code: '111111',
+      now,
+    });
+    for (let i = 0; i < 5; i++) {
+      await expect(
+        verifyAgentApproval(env.DB, {
+          id: attempts.id,
+          userId: attemptsUser.userId,
+          code: '222222',
+          now: now + i,
+        }),
+      ).rejects.toMatchObject({ code: 'invalid_code' });
+    }
+    await expect(
+      verifyAgentApproval(env.DB, {
+        id: attempts.id,
+        userId: attemptsUser.userId,
+        code: '111111',
+        now: now + 100,
+      }),
+    ).rejects.toMatchObject({ code: 'approval_attempts_exceeded' });
+
+    // Send limit: 5 challenges per user in a 10-minute window.
+    const limitUser = await seedUser();
+    const limitJob = await seedJob(limitUser.userId);
+    for (let i = 0; i < 5; i++) {
+      await createAgentApproval(env.DB, {
+        userId: limitUser.userId,
+        jobId: limitJob.id,
+        direction: 'desktop_to_mobile',
+        now: now + i,
+      });
+    }
+    await expect(
+      createAgentApproval(env.DB, {
+        userId: limitUser.userId,
+        jobId: limitJob.id,
+        direction: 'desktop_to_mobile',
+        now: now + 10,
+      }),
+    ).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
+  it('E10-02 adaptive approval direction and API challenge flow', async () => {
+    expect(chooseApprovalDirection({ desktopOnline: true, mobilePushActive: false })).toBe(
+      'desktop_to_mobile',
+    );
+    expect(chooseApprovalDirection({ desktopOnline: false, mobilePushActive: true })).toBe(
+      'mobile_to_desktop',
+    );
+    expect(chooseApprovalDirection({ desktopOnline: false, mobilePushActive: false })).toBe(
+      'mobile_to_desktop',
+    );
+
+    const { userId, key } = await agentKey();
+    const deviceId = await seedDevice(userId, `dev_${crypto.randomUUID()}`, 'linux', Date.now());
+    const job = await seedJob(userId, { deviceId });
+    const created = await app.request(
+      'https://alertlark.test/api/v1/agent/approvals',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ job_id: job.id, device_id: deviceId }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(created.status).toBe(201);
+    const createdBody = (await created.json()) as {
+      data: {
+        id: string;
+        direction: string;
+        code: string;
+        expires_at: number;
+        ttl_seconds: number;
+      };
+    };
+    expect(createdBody.data.direction).toBe('desktop_to_mobile');
+    expect(createdBody.data.code).toMatch(/^\d{6}$/);
+    expect(createdBody.data.ttl_seconds).toBe(300);
+    expect(createdBody.data.expires_at).toBeGreaterThan(Date.now());
+
+    const verified = await app.request(
+      `https://alertlark.test/api/v1/agent/approvals/${createdBody.data.id}/verify`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ code: createdBody.data.code }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(verified.status).toBe(200);
+    const verifiedBody = (await verified.json()) as {
+      data: { approved: boolean; job_id: string };
+    };
+    expect(verifiedBody.data.approved).toBe(true);
+    expect(verifiedBody.data.job_id).toBe(job.id);
+
+    const other = await seedUser();
+    const otherJob = await seedJob(other.userId);
+    const forbidden = await app.request(
+      'https://alertlark.test/api/v1/agent/approvals',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ job_id: otherJob.id }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(forbidden.status).toBe(404);
+  });
+
+  it('E10-03 VAPID ES256 push sends only a wake-up signal', async () => {
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair;
+    const privateKeyJwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
+    const publicKeyJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+    const config: VapidConfig = {
+      publicKey: 'test-vapid-public-key',
+      privateKeyJwk,
+      subject: 'mailto:test@example.com',
+    };
+    expect(getVapidConfig(makeEnv())).toBeNull();
+    expect(
+      getVapidConfig(
+        makeEnv({
+          AGENT_VAPID_PUBLIC_KEY: config.publicKey,
+          AGENT_VAPID_PRIVATE_KEY: JSON.stringify(config.privateKeyJwk),
+          AGENT_VAPID_SUBJECT: config.subject,
+        }),
+      )?.subject,
+    ).toBe(config.subject);
+    const now = 1_800_000_000_000;
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123';
+    const authorization = await createVapidAuthorization(config, endpoint, now);
+    expect(authorization.startsWith('vapid t=')).toBe(true);
+    expect(authorization).toContain('k=test-vapid-public-key');
+    const jwt = authorization.slice('vapid t='.length).split(', k=')[0]!;
+    const [headerPart, payloadPart, signaturePart] = jwt.split('.');
+    expect(headerPart).toBeTruthy();
+    expect(payloadPart).toBeTruthy();
+    expect(signaturePart).toBeTruthy();
+    const header = JSON.parse(decodeBase64UrlText(headerPart!)) as {
+      alg: string;
+    };
+    const payload = JSON.parse(decodeBase64UrlText(payloadPart!)) as {
+      aud: string;
+      exp: number;
+      sub: string;
+    };
+    expect(header.alg).toBe('ES256');
+    expect(payload.aud).toBe('https://fcm.googleapis.com');
+    expect(payload.exp).toBe(Math.floor(now / 1000) + 12 * 3600);
+    expect(payload.sub).toBe('mailto:test@example.com');
+    const verifyKey = await crypto.subtle.importKey(
+      'jwk',
+      publicKeyJwk,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    const signature = Uint8Array.from(decodeBase64UrlText(signaturePart!), (char) =>
+      char.charCodeAt(0),
+    );
+    const valid = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      verifyKey,
+      signature,
+      new TextEncoder().encode(`${headerPart}.${payloadPart}`),
+    );
+    expect(valid).toBe(true);
+    await expect(signVapidJwt(config, 'https://fcm.googleapis.com', now)).resolves.toContain('.');
+
+    let seenInit: RequestInit | undefined;
+    let seenUrl = '';
+    const status = await sendAgentPushWake(
+      { id: 'push_1', endpoint, p256dh: 'p'.repeat(32), auth_secret: 'a'.repeat(16) },
+      config,
+      async (url, init) => {
+        seenUrl = url;
+        seenInit = init;
+        return new Response('', { status: 201 });
+      },
+      now,
+    );
+    expect(status).toBe(201);
+    expect(seenUrl).toBe(endpoint);
+    expect(seenInit?.body).toBeUndefined();
+    expect((seenInit?.headers as Record<string, string>).TTL).toBe('60');
+    expect((seenInit?.headers as Record<string, string>).Authorization).toContain('vapid t=');
+
+    const { userId, key } = await agentKey();
+    const saved = await app.request(
+      'https://alertlark.test/api/v1/agent/push-subscriptions',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          endpoint,
+          p256dh: 'B'.repeat(40),
+          auth_secret: 'A'.repeat(16),
+        }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(saved.status).toBe(201);
+    const savedBody = (await saved.json()) as { data: { id: string; active: boolean } };
+    expect(savedBody.data.active).toBe(true);
+    const row = await env.DB.prepare(
+      'SELECT endpoint FROM agent_push_subscriptions WHERE user_id = ?',
+    )
+      .bind(userId)
+      .first<{ endpoint: string }>();
+    expect(row?.endpoint).toBe(endpoint);
+
+    const local = await app.request(
+      'https://alertlark.test/api/v1/agent/push-subscriptions',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          endpoint: 'https://127.0.0.1/push',
+          p256dh: 'B'.repeat(40),
+          auth_secret: 'A'.repeat(16),
+        }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(local.status).toBe(400);
+
+    // Direct store helper validates endpoint SSRF too.
+    await expect(
+      saveAgentPushSubscription(env.DB, userId, {
+        endpoint: 'http://example.com/push',
+        p256dh: 'B'.repeat(40),
+        authSecret: 'A'.repeat(16),
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_push_endpoint' });
+  });
+
+  it('E10-04 ntfy is opt-in, high entropy, secret-free and needs consent for fallback', async () => {
+    const user = await seedUser();
+    const defaults = await getNtfySettings(env.DB, user.userId);
+    expect(defaults).toEqual({
+      enabled: false,
+      topic: null,
+      consentAt: null,
+      fallbackToNtfy: false,
+    });
+    expect(canUseNtfyFallback(defaults)).toBe(false);
+    expect(generateNtfyTopic()).toMatch(/^alertlark-[A-Za-z0-9_-]{32}$/);
+
+    await expect(saveNtfySettings(env.DB, user.userId, { enabled: true })).rejects.toMatchObject({
+      code: 'ntfy_consent_required',
+    });
+    const enabled = await saveNtfySettings(env.DB, user.userId, {
+      enabled: true,
+      consent: true,
+      fallbackToNtfy: true,
+      now: 1_000_000,
+    });
+    expect(enabled.enabled).toBe(true);
+    expect(enabled.topic).toMatch(/^alertlark-/);
+    expect(enabled.consentAt).toBe(1_000_000);
+    expect(canUseNtfyFallback(enabled)).toBe(true);
+
+    // Disabled by default means no push and no ntfy request.
+    const calls: Array<{ url: string; body?: RequestInit['body'] }> = [];
+    const fetcher = async (url: string, init?: RequestInit): Promise<Response> => {
+      calls.push({ url, body: init?.body });
+      return new Response('', { status: 200 });
+    };
+    const noChannel = await deliverAgentNotification({
+      settings: defaults,
+      subscriptions: [],
+      fetcher,
+      now: 1_000_000,
+    });
+    expect(noChannel).toEqual({ channel: 'none', delivered: false });
+    expect(calls.length).toBe(0);
+
+    // Push failure falls back to ntfy only with explicit consent + fallback flag.
+    const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair;
+    const vapidConfig: VapidConfig = {
+      publicKey: 'test-vapid-public-key',
+      privateKeyJwk: await crypto.subtle.exportKey('jwk', pair.privateKey),
+      subject: 'mailto:test@example.com',
+    };
+    const fallbackCalls: Array<{ url: string; body?: RequestInit['body'] }> = [];
+    const fallbackFetcher = async (url: string, init?: RequestInit): Promise<Response> => {
+      fallbackCalls.push({ url, body: init?.body });
+      if (url.includes('fcm.googleapis.com')) return new Response('', { status: 500 });
+      return new Response('', { status: 200 });
+    };
+    const delivered = await deliverAgentNotification({
+      settings: enabled,
+      subscriptions: [
+        {
+          id: 'push_1',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+          p256dh: 'p'.repeat(32),
+          auth_secret: 'a'.repeat(16),
+        },
+      ],
+      vapidConfig,
+      fetcher: fallbackFetcher,
+      now: 1_000_000,
+    });
+    expect(delivered).toEqual({ channel: 'ntfy', delivered: true });
+    expect(fallbackCalls.length).toBe(2);
+    expect(String(fallbackCalls[1]?.url)).toContain(`https://ntfy.sh/${enabled.topic}`);
+    expect(fallbackCalls[1]?.body).toBe(NTFY_NOTICE.message);
+    expect(NTFY_NOTICE.message).toContain('not end-to-end encrypted');
+    expect(NTFY_NOTICE.message).not.toMatch(/secret|password|cookie|@|http/i);
+
+    const noFallback = await deliverAgentNotification({
+      settings: { ...enabled, fallbackToNtfy: false },
+      subscriptions: [],
+      fetcher: fallbackFetcher,
+      now: 1_000_000,
+    });
+    expect(noFallback).toEqual({ channel: 'none', delivered: false });
+
+    const { userId, key } = await agentKey();
+    const consentRequired = await app.request(
+      'https://alertlark.test/api/v1/agent/ntfy',
+      {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled: true }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(consentRequired.status).toBe(400);
+    const configured = await app.request(
+      'https://alertlark.test/api/v1/agent/ntfy',
+      {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled: true, consent: true, fallback_to_ntfy: true }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(configured.status).toBe(200);
+    const configuredBody = (await configured.json()) as {
+      data: { enabled: boolean; topic: string; consent_at: number; fallback_to_ntfy: boolean };
+    };
+    expect(configuredBody.data.enabled).toBe(true);
+    expect(configuredBody.data.topic).toMatch(/^alertlark-/);
+    expect(configuredBody.data.fallback_to_ntfy).toBe(true);
+    const stored = await getNtfySettings(env.DB, userId);
+    expect(stored.enabled).toBe(true);
+  });
+});
+
+describe('E15 CAPTCHA pause and notice', () => {
+  it('E15-01 pauses the job, releases leases and emits a notice without solving', async () => {
+    expect(detectCaptcha('<title>Just a moment</title><div class="cf-turnstile"></div>')).toBe(
+      true,
+    );
+    expect(detectCaptcha('<html><body><h1>Normal pricing page</h1></body></html>')).toBe(false);
+
+    const user = await seedUser();
+    const deviceId = await seedDevice(user.userId);
+    const job = await seedJob(user.userId, { deviceId });
+    const now = Date.now();
+    const leaseId = `lease_${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      'INSERT INTO agent_leases (id, device_id, job_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+    )
+      .bind(leaseId, deviceId, job.id, now + 60_000, now)
+      .run();
+    const paused = await pauseAgentJobForCaptcha(env.DB, user.userId, job.id, now + 1000);
+    expect(paused).toEqual({ paused: true, jobId: job.id, notice: 'captcha_required' });
+    const jobRow = await env.DB.prepare('SELECT status, last_error FROM agent_jobs WHERE id = ?')
+      .bind(job.id)
+      .first<{ status: string; last_error: string }>();
+    expect(jobRow?.status).toBe('paused');
+    expect(jobRow?.last_error).toBe('captcha_required');
+    const leaseRow = await env.DB.prepare('SELECT released_at FROM agent_leases WHERE id = ?')
+      .bind(leaseId)
+      .first<{ released_at: number | null }>();
+    expect(leaseRow?.released_at).toBe(now + 1000);
+
+    const other = await seedUser();
+    const otherJob = await seedJob(other.userId);
+    expect(await pauseAgentJobForCaptcha(env.DB, user.userId, otherJob.id, now)).toBeNull();
+
+    const { userId, key } = await agentKey();
+    const apiJob = await seedJob(userId, { deviceId: await seedDevice(userId) });
+    const fromHtml = await app.request(
+      `https://alertlark.test/api/v1/agent/jobs/${apiJob.id}/captcha`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ page_html: '<div class="g-recaptcha"></div>' }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(fromHtml.status).toBe(200);
+    const bodyText = await fromHtml.text();
+    expect(bodyText).toContain('captcha_required');
+    expect(bodyText).toContain('paused_and_notified');
+    expect(bodyText).not.toContain('solution');
+    const notCaptcha = await app.request(
+      `https://alertlark.test/api/v1/agent/jobs/${apiJob.id}/captcha`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ page_html: '<html><body>Hello</body></html>' }),
+      },
+      agentEnabledEnv(),
+    );
+    expect(notCaptcha.status).toBe(400);
   });
 });
