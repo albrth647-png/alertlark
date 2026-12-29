@@ -6,8 +6,26 @@ import type { Keyring } from './crypto';
 import { sealSecret, openSecret, buildTokenAad } from './crypto';
 import { findProvider, connectorsEnabled } from './registry';
 import { planLimitsForPlan } from '../monitors/service';
-import { getOAuthConfig } from './oauth-config';
+import { getOAuthConfig, getMcpOAuthConfig } from './oauth-config';
 import { refreshAccessToken } from './oauth';
+import { validatePublicUrl } from '../shared/url';
+
+function validateConnectionConfigUrl(provider: string, configJson?: string | null): void {
+  if (!configJson) return;
+  if (!['mcp', 'webmcp', 'custom_api', 'custom_oauth'].includes(provider)) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(configJson);
+  } catch {
+    throw new DomainError(400, 'invalid_input', 'config_json must be valid JSON.');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
+  const url = (parsed as Record<string, unknown>).url;
+  if (url === undefined) return;
+  if (typeof url !== 'string' || !validatePublicUrl(url).ok) {
+    throw new DomainError(400, 'invalid_input', 'config_json.url is invalid.');
+  }
+}
 
 export interface ConnectionRow {
   id: string;
@@ -111,6 +129,7 @@ export async function createConnection(
     throw new DomainError(403, 'connectors_disabled', 'Connectors are disabled.');
   }
   validateProvider(input.provider);
+  validateConnectionConfigUrl(input.provider, input.configJson);
   if (plan) {
     const limits = planLimitsForPlan(plan);
     const count = await db
@@ -377,13 +396,29 @@ export async function ensureFreshAccessToken(
         keyring,
         buildTokenAad(connection.id, connection.provider, 'refresh'),
       );
-      const config = getOAuthConfig(connection.provider, env);
+      let config = getOAuthConfig(connection.provider, env);
+      if (!config && connection.provider === 'mcp') {
+        let serverUrl: string | null = null;
+        try {
+          const parsed = JSON.parse(connection.config_json ?? '{}') as Record<string, unknown>;
+          if (typeof parsed.url === 'string' && validatePublicUrl(parsed.url).ok) {
+            serverUrl = parsed.url;
+          }
+        } catch {
+          // ignore malformed config
+        }
+        const clientId = env.CONNECTOR_MCP_CLIENT_ID;
+        if (serverUrl && clientId) {
+          config = await getMcpOAuthConfig(serverUrl, clientId, fetcher);
+        }
+      }
       if (!config) return connection;
       const tokenResponse = await refreshAccessToken({
         tokenUrl: config.tokenEndpoint,
         clientId: config.clientId,
         clientSecret: config.clientSecret,
         refreshToken,
+        resource: config.extraAuthorizeParams?.resource,
         fetcher,
       });
       const accessExpiresAt = tokenResponse.expires_in

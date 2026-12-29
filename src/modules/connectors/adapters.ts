@@ -82,19 +82,36 @@ export const fakeAdapter: ConnectorAdapter = {
   },
 };
 
+function negotiatedHeaders(
+  base: Record<string, string>,
+  init: { sessionId: string | null; protocolVersion?: string },
+): Record<string, string> {
+  const headers = { ...base };
+  if (init.protocolVersion) headers['MCP-Protocol-Version'] = init.protocolVersion;
+  if (init.sessionId) headers['Mcp-Session-Id'] = init.sessionId;
+  return headers;
+}
+
 export const mcpAdapter: ConnectorAdapter = {
   provider: 'mcp',
   async listResources(connection, keyring, fetcher) {
     const url = mcpServerUrl(connection);
     const headers = await mcpHeaders(connection, keyring);
     const init = await mcpInitialize(fetcher, url, headers);
-    return mcpListResources(fetcher, url, headers, undefined, init.sessionId ?? undefined);
+    return mcpListResources(
+      fetcher,
+      url,
+      negotiatedHeaders(headers, init),
+      undefined,
+      init.sessionId ?? undefined,
+    );
   },
   async getSnapshot(connection, config, keyring, fetcher) {
     const url = mcpServerUrl(connection);
     const headers = await mcpHeaders(connection, keyring);
     const init = await mcpInitialize(fetcher, url, headers);
     const sessionId = init.sessionId ?? undefined;
+    const sessionHeaders = negotiatedHeaders(headers, init);
 
     const resourceUri = typeof config.resourceUri === 'string' ? config.resourceUri : undefined;
     const toolName = typeof config.toolName === 'string' ? config.toolName : undefined;
@@ -105,26 +122,49 @@ export const mcpAdapter: ConnectorAdapter = {
 
     let content: string;
     if (resourceUri) {
-      content = await mcpReadResource(fetcher, url, resourceUri, headers, undefined, sessionId);
+      content = await mcpReadResource(
+        fetcher,
+        url,
+        resourceUri,
+        sessionHeaders,
+        undefined,
+        sessionId,
+      );
     } else if (toolName) {
-      content = await mcpCallTool(fetcher, url, toolName, toolArgs, headers, undefined, sessionId);
+      content = await mcpCallTool(
+        fetcher,
+        url,
+        toolName,
+        toolArgs,
+        sessionHeaders,
+        undefined,
+        sessionId,
+      );
     } else {
-      const resources = await mcpListResources(fetcher, url, headers, undefined, sessionId);
+      const resources = await mcpListResources(fetcher, url, sessionHeaders, undefined, sessionId);
       if (resources.length > 0 && resources[0]?.uri) {
         content = await mcpReadResource(
           fetcher,
           url,
           resources[0].uri,
-          headers,
+          sessionHeaders,
           undefined,
           sessionId,
         );
       } else {
-        const tools = await mcpListTools(fetcher, url, headers, undefined, sessionId);
+        const tools = await mcpListTools(fetcher, url, sessionHeaders, undefined, sessionId);
         if (tools.length === 0 || !tools[0]?.name) {
           throw new Error('mcp_no_resources_or_tools');
         }
-        content = await mcpCallTool(fetcher, url, tools[0].name, {}, headers, undefined, sessionId);
+        content = await mcpCallTool(
+          fetcher,
+          url,
+          tools[0].name,
+          {},
+          sessionHeaders,
+          undefined,
+          sessionId,
+        );
       }
     }
 

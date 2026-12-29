@@ -39,6 +39,14 @@ export * from './mcp-oauth';
 
 let nextId = 1;
 
+export const MCP_SUPPORTED_PROTOCOL_VERSIONS = [
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+] as const;
+export const MCP_LATEST_PROTOCOL_VERSION = MCP_SUPPORTED_PROTOCOL_VERSIONS[0];
+
 function combineSignals(a: AbortSignal, b: AbortSignal): AbortSignal {
   if (typeof AbortSignal !== 'undefined' && 'any' in AbortSignal) {
     return (AbortSignal as unknown as { any(signals: AbortSignal[]): AbortSignal }).any([a, b]);
@@ -87,14 +95,51 @@ async function readResponseText(response: Response): Promise<string> {
 }
 
 function parseSseJsonRpc(text: string): McpJsonRpcResponse {
-  let lastData = '';
+  const events: string[] = [];
+  let current: string[] = [];
   for (const line of text.split(/\r?\n/)) {
-    if (line.startsWith('data:')) {
-      lastData = line.slice(5).trim();
+    if (line.trim() === '') {
+      if (current.length > 0) {
+        events.push(current.join('\n'));
+        current = [];
+      }
+      continue;
+    }
+    if (line.startsWith('data:')) current.push(line.slice(5).trim());
+  }
+  if (current.length > 0) events.push(current.join('\n'));
+  for (let i = events.length - 1; i >= 0; i--) {
+    try {
+      const parsed: unknown = JSON.parse(events[i] ?? '');
+      if (parsed && typeof parsed === 'object') return parsed as McpJsonRpcResponse;
+    } catch {
+      // try previous event
     }
   }
-  if (!lastData) throw new Error('mcp_empty_sse');
-  return JSON.parse(lastData) as McpJsonRpcResponse;
+  throw new Error('mcp_empty_sse');
+}
+
+function assertJsonRpcResponse(value: unknown): McpJsonRpcResponse {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('mcp_invalid_response');
+  }
+  const obj = value as Record<string, unknown>;
+  if (obj.jsonrpc !== '2.0') throw new Error('mcp_invalid_response');
+  const hasResult = 'result' in obj;
+  const hasError = 'error' in obj;
+  if (!hasResult && !hasError) throw new Error('mcp_invalid_response');
+  if (hasError) {
+    const err = obj.error as Record<string, unknown> | null;
+    if (
+      !err ||
+      typeof err !== 'object' ||
+      typeof err.code !== 'number' ||
+      typeof err.message !== 'string'
+    ) {
+      throw new Error('mcp_invalid_response');
+    }
+  }
+  return obj as unknown as McpJsonRpcResponse;
 }
 
 export async function mcpRpc(
@@ -138,12 +183,13 @@ export async function mcpRpc(
   if (responseSessionId && onSessionId) onSessionId(responseSessionId);
   const contentType = response.headers.get('content-type') ?? '';
   const text = await readResponseText(response);
-  let json: McpJsonRpcResponse;
+  let raw: unknown;
   if (contentType.includes('text/event-stream')) {
-    json = parseSseJsonRpc(text);
+    raw = parseSseJsonRpc(text);
   } else {
-    json = JSON.parse(text) as McpJsonRpcResponse;
+    raw = JSON.parse(text);
   }
+  const json = assertJsonRpcResponse(raw);
   if (json.error) {
     throw new Error(`mcp_rpc_error:${json.error.code}:${json.error.message}`);
   }
@@ -158,12 +204,15 @@ export async function mcpNotify(
   headers: McpHeaders = {},
   signal?: AbortSignal,
 ): Promise<void> {
-  await fetcher(url, {
+  const response = await fetcher(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
     body: JSON.stringify({ jsonrpc: '2.0', method, params }),
     signal,
   });
+  if (!response.ok) {
+    throw new Error(`mcp_http_error:${response.status}`);
+  }
 }
 
 export async function mcpInitialize(
@@ -173,14 +222,18 @@ export async function mcpInitialize(
   signal?: AbortSignal,
   sessionId?: string,
   onSessionId?: (id: string) => void,
-): Promise<{ result: unknown; sessionId: string | null }> {
+  requestedProtocolVersion: string = MCP_LATEST_PROTOCOL_VERSION,
+): Promise<{ result: unknown; sessionId: string | null; protocolVersion: string }> {
+  if (!(MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requestedProtocolVersion)) {
+    throw new Error(`mcp_unsupported_protocol_version:${requestedProtocolVersion}`);
+  }
   let capturedSessionId: string | null = sessionId ?? null;
   const result = await mcpRpc(
     fetcher,
     url,
     'initialize',
     {
-      protocolVersion: '2025-03-26',
+      protocolVersion: requestedProtocolVersion,
       capabilities: {},
       clientInfo: { name: 'AlertLark', version: '0.1.0' },
     },
@@ -193,12 +246,22 @@ export async function mcpInitialize(
       if (onSessionId) onSessionId(id);
     },
   );
-  try {
-    await mcpNotify(fetcher, url, 'notifications/initialized', {}, headers, signal);
-  } catch {
-    // Notifications are best-effort; ignore transport errors.
+  const negotiatedRaw =
+    result && typeof result === 'object'
+      ? (result as Record<string, unknown>).protocolVersion
+      : undefined;
+  const negotiatedProtocolVersion =
+    typeof negotiatedRaw === 'string' ? negotiatedRaw : requestedProtocolVersion;
+  if (!(MCP_SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(negotiatedProtocolVersion)) {
+    throw new Error(`mcp_unsupported_protocol_version:${negotiatedProtocolVersion}`);
   }
-  return { result, sessionId: capturedSessionId };
+  const initializedHeaders: McpHeaders = {
+    ...headers,
+    'MCP-Protocol-Version': negotiatedProtocolVersion,
+  };
+  if (capturedSessionId) initializedHeaders['Mcp-Session-Id'] = capturedSessionId;
+  await mcpNotify(fetcher, url, 'notifications/initialized', {}, initializedHeaders, signal);
+  return { result, sessionId: capturedSessionId, protocolVersion: negotiatedProtocolVersion };
 }
 
 export async function mcpListResources(

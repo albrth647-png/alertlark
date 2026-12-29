@@ -101,7 +101,7 @@ export const PROVIDERS: readonly ProviderMetadata[] = [
     displayName: 'MCP server',
     authType: 'mcp',
     defaultScopes: 'read',
-    supportsRefresh: false,
+    supportsRefresh: true,
     pilot: false,
   },
   {

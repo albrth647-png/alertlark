@@ -31,6 +31,7 @@ import { getOAuthConfig, getMcpOAuthConfig } from '../connectors/oauth-config';
 import { exchangeAuthorizationCode, revokeToken as revokeOAuthToken } from '../connectors/oauth';
 import { readAccessToken } from '../connectors/service';
 import { openSecret, buildTokenAad } from '../connectors/crypto';
+import { validatePublicUrl } from '../shared/url';
 import type { Fetcher } from '../checker/fetch';
 
 const MAX_FORM_BYTES = 16 * 1024;
@@ -229,12 +230,17 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
   }
   const form = await parseFormBody(c);
   const shop = form?.shop?.trim();
-  const serverUrl = form?.server_url?.trim();
+  let serverUrl = form?.server_url?.trim();
   let config = getOAuthConfig(provider, c.env, shop);
   if (provider === 'mcp') {
     if (!serverUrl) {
       return c.redirect('/app/connections?error=missing_server_url', 303);
     }
+    const validation = validatePublicUrl(serverUrl);
+    if (!validation.ok) {
+      return c.redirect('/app/connections?error=invalid_server_url', 303);
+    }
+    serverUrl = validation.url.toString();
     const clientId = c.env.CONNECTOR_MCP_CLIENT_ID;
     if (!clientId) {
       return c.redirect('/app/connections?error=provider_not_configured', 303);
@@ -354,12 +360,17 @@ export async function handleOAuthCallback(
       await clearOAuthStateVerifier(c.env.DB, row.state_hash);
       return c.redirect('/app/connections?error=missing_server_url', 303);
     }
+    const validation = validatePublicUrl(row.server_url);
+    if (!validation.ok) {
+      await clearOAuthStateVerifier(c.env.DB, row.state_hash);
+      return c.redirect('/app/connections?error=invalid_server_url', 303);
+    }
     const clientId = c.env.CONNECTOR_MCP_CLIENT_ID;
     if (!clientId) {
       await clearOAuthStateVerifier(c.env.DB, row.state_hash);
       return c.redirect('/app/connections?error=provider_not_configured', 303);
     }
-    config = await getMcpOAuthConfig(row.server_url, clientId, fetcher);
+    config = await getMcpOAuthConfig(validation.url.toString(), clientId, fetcher);
   }
   if (!config) {
     await clearOAuthStateVerifier(c.env.DB, row.state_hash);
@@ -438,7 +449,18 @@ export async function handleRevokeConnectionWeb(c: Context<AppEnv>): Promise<Res
   const id = c.req.param('id') ?? '';
   const conn = await getConnection(c.env.DB, user.id, id, c.env);
   if (conn) {
-    const config = getOAuthConfig(conn.provider, c.env);
+    let config = getOAuthConfig(conn.provider, c.env);
+    if (!config && conn.provider === 'mcp') {
+      try {
+        const parsed = JSON.parse(conn.config_json ?? '{}') as Record<string, unknown>;
+        const clientId = c.env.CONNECTOR_MCP_CLIENT_ID;
+        if (typeof parsed.url === 'string' && clientId && validatePublicUrl(parsed.url).ok) {
+          config = await getMcpOAuthConfig(parsed.url, clientId, (u, i) => fetch(u, i));
+        }
+      } catch {
+        // best-effort discovery for revocation
+      }
+    }
     if (config?.revokeEndpoint) {
       const keyring = parseKeyringFromEnv(
         c.env.CONNECTOR_TOKEN_KEY,
