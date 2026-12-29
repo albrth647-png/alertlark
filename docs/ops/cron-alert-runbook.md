@@ -6,16 +6,16 @@ gratuito.
 
 ## Estado
 
-Configuración prevista (plantilla operativa; verificación externa pendiente):
+Endpoint verificado en producción el 2026-12-29: `GET https://alertlark.relvidra.workers.dev/health` devolvió HTTP `200` con `"ok": true`, `"db": "ok"`, `"stale": false`, `age_seconds` 17 s, `consecutive_failures` 0 y `last_error` null. La fila `cron_heartbeat` (id=1) existe y coincide con el tick reciente. Las tablas `export_tokens` (0017), `cron_heartbeat` (0018) y las columnas `monitor_kind`/`radar_mode` (0019) están aplicadas en D1 remota.
+
+Configuración prevista (plantilla operativa; creación de la cuenta del servicio pendiente de acción humana):
 
 - Servicio: UptimeRobot (plan gratuito).
 - Monitor HTTP(S): `https://alertlark.relvidra.workers.dev/health`, método GET,
   intervalo 5 minutos, timeout 10 segundos.
 - Contacto de alerta: `sopothlark@gmail.com`, aviso cuando el estado no es `2xx`.
 - No se guardan tokens ni credenciales del servicio en el repositorio.
-- Verificación externa: no ejecutada en esta sesión; requiere aprobación
-  explícita y acceso a red. Registrar fecha, resultado y evidencia cuando se
-  confirme el monitor activo.
+- Verificación externa: el endpoint está sano y listo para monitorizar (evidencia arriba, 2026-12-29). La cuenta y el monitor de UptimeRobot se configuran fuera del repo y requieren acción humana; no hay evidencia de monitor activo todavía.
 
 ## Qué configura el fundador (fuera del repo)
 
