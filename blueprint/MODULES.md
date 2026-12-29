@@ -80,12 +80,16 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | POST | `/app/certificates` | web |
 | GET | `/app/clients` | web |
 | POST | `/app/clients` | web |
+| GET | `/app/exports` | web / exports |
+| POST | `/app/exports` | web / exports |
+| POST | `/app/exports/:id/revoke` | web / exports |
 | GET | `/app/settings` | web / account |
 | POST | `/app/settings/api-keys` | web / account |
 | POST | `/app/settings/api-keys/:id/revoke` | web / account |
 | POST | `/app/settings/account/delete` | web / account |
 | GET | `/r/:token` | web / evidence |
 | GET | `/feeds/:token` | web / feed |
+| GET | `/exports/:token` | web / exports |
 | GET | `/keys/receipts.json` | web / receipts |
 | POST | `/api/verify-receipt` | web / receipts |
 | GET | `/billing/paygate/callback` | web / billing |
