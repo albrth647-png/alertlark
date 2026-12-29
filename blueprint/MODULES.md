@@ -134,6 +134,8 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | GET | `/api/v1/export` | api / account |
 | GET | `/api/v1/export/monitors.csv` | api / account |
 | GET | `/api/v1/export/events.csv` | api / account |
+| POST | `/api/v1/agent/heartbeat` | api / agent |
+| GET | `/api/v1/agent/jobs` | api / agent |
 | GET | `/api/v1/reports` | api |
 | POST | `/api/v1/reports` | api |
 | POST | `/api/v1/reports/:id/revoke` | api |

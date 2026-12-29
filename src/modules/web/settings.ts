@@ -235,7 +235,7 @@ export async function handleDeleteAccountWeb(c: Context<AppEnv>): Promise<Respon
       'Type DELETE in capital letters to confirm account deletion.',
     );
   }
-  await deleteAccount(c.env.DB, user.id, Date.now());
+  await deleteAccount(c.env.DB, user.id, Date.now(), { env: c.env });
   clearSessionCookie(c);
   c.header('Cache-Control', 'no-store');
   return c.redirect('/?account=deleted', 303);

@@ -46,6 +46,13 @@ export interface Env {
   CONNECTOR_STRIPE_CLIENT_SECRET?: string;
   CONNECTOR_MCP_CLIENT_ID?: string;
   CONNECTOR_MCP_CLIENT_SECRET?: string;
+  AGENT_READER_ENABLED?: string;
+  AGENT_READER_BETA_USER_IDS?: string;
+  B2_ENDPOINT?: string;
+  B2_REGION?: string;
+  B2_BUCKET?: string;
+  B2_APPLICATION_KEY_ID?: string;
+  B2_APPLICATION_KEY?: string;
   RECEIPT_PRIVATE_KEY?: string;
   RECEIPT_PRIVATE_KEY_PREVIOUS?: string;
   RECEIPT_KEY_ID?: string;

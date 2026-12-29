@@ -554,6 +554,8 @@ async function resolveCandidate(
 }
 
 import { flagEnabled } from '../shared/env';
+import { agentReaderEnabled } from '../agent/registry';
+import { purgeAgentSnapshots } from '../agent/retention';
 import { computeMinHash, signatureSimilarity, signaturesCandidatePair } from './clustering';
 import { connectorsEnabled as connectorsFlagEnabled } from '../connectors/registry';
 
@@ -1046,6 +1048,9 @@ async function runScheduledTickWork(
   }
   if (now % 86400000 < 60000) {
     await purgeExpiredData(db, now);
+    if (env && agentReaderEnabled(env)) {
+      await purgeAgentSnapshots(db, env, now).catch(() => {});
+    }
   }
   await cleanupExpiredWebhookSecrets(db, now);
   await cleanupRateLimits(db, now);

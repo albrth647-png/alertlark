@@ -1,4 +1,7 @@
 import { writeAuditLog } from '../shared/audit';
+import type { Env } from '../shared/env';
+import type { B2Fetcher } from '../agent/b2';
+import { collectAgentStructuredRefs, deleteAgentObjects } from '../agent/cascade';
 
 export interface AccountDeletionResult {
   deleted: boolean;
@@ -8,12 +11,20 @@ export interface AccountDeletionResult {
   reportsDeleted: number;
   exportTokensDeleted: number;
   waitlistDeleted: number;
+  agentSnapshotsDeleted: number;
+  agentObjectsDeleted: number;
+}
+
+export interface DeleteAccountOptions {
+  env?: Env;
+  fetcher?: B2Fetcher;
 }
 
 export async function deleteAccount(
   db: D1Database,
   userId: string,
   now = Date.now(),
+  options: DeleteAccountOptions = {},
 ): Promise<AccountDeletionResult> {
   const user = await db
     .prepare('SELECT id, email FROM users WHERE id = ? AND deleted_at IS NULL')
@@ -28,8 +39,17 @@ export async function deleteAccount(
       reportsDeleted: 0,
       exportTokensDeleted: 0,
       waitlistDeleted: 0,
+      agentSnapshotsDeleted: 0,
+      agentObjectsDeleted: 0,
     };
   }
+
+  // Collect agent B2 references before D1 rows are removed.
+  const agentRefs = await collectAgentStructuredRefs(db, userId);
+  const agentSnapshotsCount = await db
+    .prepare('SELECT COUNT(*) AS count FROM agent_snapshots WHERE user_id = ?')
+    .bind(userId)
+    .first<{ count: number }>();
 
   const statements = [
     db
@@ -49,6 +69,11 @@ export async function deleteAccount(
     db.prepare('DELETE FROM evidence_reports WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM export_tokens WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM monitors WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_push_subscriptions WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_vault_metadata WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_snapshots WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_jobs WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM agent_devices WHERE user_id = ?').bind(userId),
   ];
   if (user.email) {
     statements.push(
@@ -64,8 +89,18 @@ export async function deleteAccount(
     reportsDeleted: results[3]?.meta?.changes ?? 0,
     exportTokensDeleted: results[4]?.meta?.changes ?? 0,
     monitorsDeleted: results[5]?.meta?.changes ?? 0,
-    waitlistDeleted: user.email ? (results[6]?.meta?.changes ?? 0) : 0,
+    agentSnapshotsDeleted: agentSnapshotsCount?.count ?? 0,
+    agentObjectsDeleted: 0,
+    waitlistDeleted: user.email ? (results[11]?.meta?.changes ?? 0) : 0,
   };
+
+  if (options.env && agentRefs.length > 0) {
+    result.agentObjectsDeleted = await deleteAgentObjects(
+      options.env,
+      agentRefs,
+      options.fetcher ?? fetch,
+    );
+  }
 
   if (result.deleted) {
     await writeAuditLog(db, {
@@ -81,6 +116,8 @@ export async function deleteAccount(
         reports_deleted: result.reportsDeleted,
         export_tokens_deleted: result.exportTokensDeleted,
         waitlist_deleted: result.waitlistDeleted,
+        agent_snapshots_deleted: result.agentSnapshotsDeleted,
+        agent_objects_deleted: result.agentObjectsDeleted,
       },
       now,
     });

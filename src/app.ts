@@ -134,6 +134,11 @@ import {
   handleListConnectionResourcesApi,
   handleListConnectionsApi,
 } from './modules/api/connections';
+import {
+  handleAgentHeartbeatApi,
+  handleAgentJobsApi,
+  requireAgentReader,
+} from './modules/agent/routes';
 
 export interface AppDependencies {
   github?: GitHubClient;
@@ -289,6 +294,8 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/api/v1/export', requireApiKey, handleExportDataJson);
   app.get('/api/v1/export/monitors.csv', requireApiKey, handleExportMonitorsCsv);
   app.get('/api/v1/export/events.csv', requireApiKey, handleExportEventsCsv);
+  app.post('/api/v1/agent/heartbeat', requireApiKey, requireAgentReader, handleAgentHeartbeatApi);
+  app.get('/api/v1/agent/jobs', requireApiKey, requireAgentReader, handleAgentJobsApi);
   app.get('/api/v1/reports', requireApiKey, handleListReportsApi);
   app.post('/api/v1/reports', requireApiKey, handleCreateReportApi);
   app.post('/api/v1/reports/:id/revoke', requireApiKey, handleRevokeReportApi);
