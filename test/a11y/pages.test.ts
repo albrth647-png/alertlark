@@ -155,6 +155,21 @@ const pages: Array<[string, string]> = [
   ],
 ];
 
+describe('C16 skip link and main landmark contract', () => {
+  for (const [name, html] of pages) {
+    it(`C16 ${name} exposes a skip link targeting #main`, () => {
+      const dom = new JSDOM(html);
+      const lang = dom.window.document.documentElement.getAttribute('lang');
+      const skip = dom.window.document.querySelector('a.skip-link');
+      const main = dom.window.document.querySelector('main#main');
+      expect(lang).toBe('en');
+      expect(skip?.getAttribute('href')).toBe('#main');
+      expect(main).not.toBeNull();
+      dom.window.close();
+    });
+  }
+});
+
 describe('NFR-4 accessibility: axe audit', () => {
   for (const [name, html] of pages) {
     it(`NFR-4 has no critical or serious axe violations on the ${name} page`, async () => {

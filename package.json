@@ -21,7 +21,8 @@
     "audit:deps": "depcruise src --config .dependency-cruiser.cjs",
     "audit:unused": "knip --config knip.json",
     "audit:local": "bash scripts/audit-local.sh",
-    "test:mutation": "stryker run"
+    "test:mutation": "stryker run",
+    "a11y:browser": "node scripts/a11y-browser-audit.mjs"
   },
   "dependencies": {
     "hono": "^5.0.5",

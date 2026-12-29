@@ -22,7 +22,7 @@ export function renderSampleReport(support?: string): string {
     <script src="/assets/app.js" defer></script>
   </head>
   <body class="report-page">
-    <a class="skip-link" href="#report">Skip to report</a>
+    <a class="skip-link" href="#main">Skip to content</a>
 
     <header class="site-header no-print">
       <div class="container header-inner">
@@ -40,7 +40,7 @@ export function renderSampleReport(support?: string): string {
       </div>
     </header>
 
-    <main id="report" class="container report-container">
+    <main id="main" class="container report-container">
       <div class="sample-banner no-print">
         <strong>Illustrative sample.</strong> Fictional data prepared to show the Evidence Report
         format during the AlertLark private beta — not live monitoring output.

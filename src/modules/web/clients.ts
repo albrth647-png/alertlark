@@ -35,7 +35,7 @@ function errorPage(
 ): Response {
   c.header('Cache-Control', 'no-store');
   return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)} — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><main class="container section"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/app/clients">Back to client view</a></p></main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)} — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main">Skip to content</a><main id="main" class="container section"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/app/clients">Back to client view</a></p></main></body></html>`,
     status,
   );
 }

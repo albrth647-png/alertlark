@@ -108,7 +108,8 @@ export async function handleBillingPage(c: Context<AppEnv>): Promise<Response> {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Billing</h1>
       <p class="section-lead">Current plan: ${escapeHtml(limits.name)} (${escapeHtml(plan)}).</p>

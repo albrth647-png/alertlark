@@ -18,7 +18,7 @@ function errorPage(
 ): Response {
   c.header('Cache-Control', 'no-store');
   return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)} — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><main class="container section"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/app/certificates">Back to certificates</a></p></main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)} — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main">Skip to content</a><main id="main" class="container section"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/app/certificates">Back to certificates</a></p></main></body></html>`,
     status,
   );
 }
@@ -71,7 +71,8 @@ export async function handleCertificatesPage(c: Context<AppEnv>): Promise<Respon
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Coverage certificates</h1>
       <p class="section-lead">Generate a monthly coverage certificate from real monitoring data. The certificate is a frozen Evidence Report with an integrity hash and a shareable link.</p>

@@ -38,7 +38,8 @@ function layout(title: string, body: string): string {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       ${body}
     </main>
   </body>

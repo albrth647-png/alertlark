@@ -40,7 +40,8 @@ export function renderAuthPage(options: AuthPageOptions): string {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">AlertLark</p>
       <h1>${escapeHtml(options.title)}</h1>
       <p class="section-lead">${escapeHtml(options.message)}</p>

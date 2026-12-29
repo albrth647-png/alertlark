@@ -140,7 +140,8 @@ function renderFeedsPage(options: {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Change Feed</h1>
       <p class="section-lead">Follow verified changes as Atom, RSS or JSON Feed.</p>

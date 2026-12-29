@@ -104,7 +104,7 @@ export function rateLimitedHtml(
   applyRateLimitHeaders(c, result);
   c.header('Cache-Control', 'no-store');
   return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><main class="container section"><h1>${escapeHtml(title)}</h1><p>Try again in ${result.retryAfterSeconds} seconds.</p><p><a href="/">Back to AlertLark</a></p></main></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} — AlertLark</title><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main">Skip to content</a><main id="main" class="container section"><h1>${escapeHtml(title)}</h1><p>Try again in ${result.retryAfterSeconds} seconds.</p><p><a href="/">Back to AlertLark</a></p></main></body></html>`,
     429,
   );
 }

@@ -1,0 +1,27 @@
+
+> alertlark@0.1.0 a11y:browser
+> node scripts/a11y-browser-audit.mjs --authenticated --cookie al_session=<local-session-redacted>
+
+Chromium accessibility audit: /usr/bin/chromium
+Base: http://127.0.0.1:8787
+Routes: 19
+PASS / (axe=0, blocking=0, tab_stops=14, skip_link=true, missing_focus=0)
+PASS /sample-report (axe=0, blocking=0, tab_stops=8, skip_link=true, missing_focus=0)
+PASS /terms (axe=0, blocking=0, tab_stops=8, skip_link=true, missing_focus=0)
+PASS /privacy (axe=0, blocking=0, tab_stops=8, skip_link=true, missing_focus=0)
+PASS /refund-policy (axe=0, blocking=0, tab_stops=6, skip_link=true, missing_focus=0)
+PASS /admin (axe=0, blocking=0, tab_stops=3, skip_link=true, missing_focus=0)
+PASS /app (axe=0, blocking=0, tab_stops=16, skip_link=true, missing_focus=0)
+PASS /app/monitors/new (axe=0, blocking=0, tab_stops=21, skip_link=true, missing_focus=0)
+PASS /app/reports (axe=0, blocking=0, tab_stops=2, skip_link=true, missing_focus=0)
+PASS /app/billing (axe=0, blocking=0, tab_stops=9, skip_link=true, missing_focus=0)
+PASS /app/playbooks (axe=0, blocking=0, tab_stops=16, skip_link=true, missing_focus=0)
+PASS /app/settings (axe=0, blocking=0, tab_stops=10, skip_link=true, missing_focus=0)
+PASS /app/feeds (axe=0, blocking=0, tab_stops=2, skip_link=true, missing_focus=0)
+PASS /app/recipes (axe=0, blocking=0, tab_stops=9, skip_link=true, missing_focus=0)
+PASS /app/certificates (axe=0, blocking=0, tab_stops=2, skip_link=true, missing_focus=0)
+PASS /app/clients (axe=0, blocking=0, tab_stops=8, skip_link=true, missing_focus=0)
+PASS /app/exports (axe=0, blocking=0, tab_stops=5, skip_link=true, missing_focus=0)
+PASS /app/review (axe=0, blocking=0, tab_stops=2, skip_link=true, missing_focus=0)
+PASS /admin (axe=0, blocking=0, tab_stops=3, skip_link=true, missing_focus=0)
+RESULT: OK (0 route(s) with blocking issues)

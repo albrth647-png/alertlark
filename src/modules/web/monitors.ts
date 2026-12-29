@@ -305,7 +305,8 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>New monitor</h1>
       <p class="section-lead">Point AlertLark at a public page. Interval minimum for your plan: ${limits.minIntervalMinutes} minutes.</p>
@@ -496,7 +497,8 @@ function renderNoisePreviewPage(options: NoisePreviewOptions): string {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Noise Guard · ${escapeHtml(monitor.name)}</p>
       <h1>Preview filtered text</h1>
       <p class="section-lead">${lead}</p>
@@ -835,7 +837,8 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Monitor</p>
       <h1>${escapeHtml(monitor.name)}</h1>
       <p class="section-lead">${monitor.client_label ? escapeHtml(monitor.client_label) : 'No client label'}</p>
@@ -1023,7 +1026,8 @@ export async function handleRotateWebhook(c: Context<AppEnv>): Promise<Response>
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <h1>Webhook secret rotated</h1>
       <p class="section-lead">Copy the new secret now. It is shown once. The previous secret stays valid for signed deliveries until ${formatUtc(result.previous_expires_at)}.</p>
       <section class="report-window">
@@ -1459,7 +1463,8 @@ export async function handleReviewQueuePage(c: Context<AppEnv>): Promise<Respons
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Review queue</h1>
       <p class="section-lead">Verified changes waiting for human review. Acknowledge sends the webhook; dismiss advances the baseline without alerting.</p>
@@ -1710,7 +1715,8 @@ export async function handlePreviewPack(c: Context<AppEnv>): Promise<Response> {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Noise Packs · ${escapeHtml(monitor.name)}</p>
       <h1>Preview: ${escapeHtml(pack.name)} v${pack.version}</h1>
       <p class="section-lead">${preview.toAdd.length} new rule(s) will be added; ${preview.alreadyPresent} already present and skipped.</p>

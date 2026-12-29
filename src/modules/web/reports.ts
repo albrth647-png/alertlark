@@ -105,7 +105,8 @@ export async function handleReportsPage(c: Context<AppEnv>): Promise<Response> {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Evidence Reports</h1>
       <p class="section-lead">Quota used this month: ${used} / ${limits.evidenceReportsPerMonth} (${escapeHtml(limits.name)} plan).</p>
@@ -194,7 +195,8 @@ export async function handleCreateReport(c: Context<AppEnv>): Promise<Response> 
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Evidence Reports</h1>
       <p class="section-lead">Quota used this month: ${used} / ${limits.evidenceReportsPerMonth} (${escapeHtml(limits.name)} plan).</p>
@@ -251,7 +253,9 @@ export async function handleRegenerateReport(c: Context<AppEnv>): Promise<Respon
     return c.html(`<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Reports — AlertLark</title><link rel="icon" href="/favicon.svg" type="image/svg+xml" /><link rel="stylesheet" href="/assets/app.css" /></head>
-  <body><main class="container section">
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
     <h1>Evidence Reports</h1>
     <section class="report-window">
       <h2>New shareable link (shown once)</h2>
@@ -320,7 +324,8 @@ export function renderPublicReport(payload: Record<string, unknown>): string {
     <link rel="stylesheet" href="/assets/app.css" />
   </head>
   <body>
-    <main class="container section">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <main id="main" class="container section">
       <p class="eyebrow">Evidence Report</p>
       <h1>${escapeHtml(String(payload.title ?? 'Evidence Report'))}</h1>
       <p class="section-lead">${escapeHtml(String(payload.client_label ?? ''))}</p>
@@ -393,7 +398,7 @@ export async function handlePublicReport(c: Context<AppEnv>): Promise<Response> 
     c.header('X-Robots-Tag', 'noindex, nofollow, noarchive');
     c.header('Referrer-Policy', 'no-referrer');
     return c.html(
-      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not found — AlertLark</title></head><body><main class="container section"><h1>Report not found</h1></main></body></html>',
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found — AlertLark</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main">Skip to content</a><main id="main" class="container section"><h1>Report not found</h1><p><a href="/">Back to AlertLark</a></p></main></body></html>',
       404,
     );
   }
@@ -403,7 +408,7 @@ export async function handlePublicReport(c: Context<AppEnv>): Promise<Response> 
     c.header('X-Robots-Tag', 'noindex, nofollow, noarchive');
     c.header('Referrer-Policy', 'no-referrer');
     return c.html(
-      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not found — AlertLark</title></head><body><main class="container section"><h1>Report not found</h1></main></body></html>',
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not found — AlertLark</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main">Skip to content</a><main id="main" class="container section"><h1>Report not found</h1><p><a href="/">Back to AlertLark</a></p></main></body></html>',
       404,
     );
   }
