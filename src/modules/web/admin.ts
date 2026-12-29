@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import type { AppEnv } from '../shared/env';
 import { escapeHtml } from '../shared/html';
 import { writeAuditLog } from '../shared/audit';
+import { cronStaleAfterSeconds, loadCronHealth, type CronHealth } from '../shared/cron-heartbeat';
 import type { OrderRow } from '../billing/service';
 import {
   adminClientKey,
@@ -154,6 +155,7 @@ interface AdminDiagnostics {
     metadata: string | null;
     created_at: number;
   }>;
+  cron: CronHealth;
 }
 
 function formatAdminTime(ms: number | null): string {
@@ -163,7 +165,7 @@ function formatAdminTime(ms: number | null): string {
 
 async function loadDiagnostics(c: Context<AppEnv>): Promise<AdminDiagnostics> {
   const now = Date.now();
-  const [monitors, candidates, events, reports, maintenance] = await Promise.all([
+  const [monitors, candidates, events, reports, maintenance, cron] = await Promise.all([
     c.env.DB.prepare(
       `SELECT m.id, m.name, m.health_status, m.health_reason, m.next_check_at, m.last_checked_at,
               u.github_login
@@ -212,6 +214,7 @@ async function loadDiagnostics(c: Context<AppEnv>): Promise<AdminDiagnostics> {
         ORDER BY created_at DESC
         LIMIT 20`,
     ).all<AdminDiagnostics['maintenance'][number]>(),
+    loadCronHealth(c.env.DB, now, cronStaleAfterSeconds(c.env)),
   ]);
   return {
     attentionMonitors: monitors.results,
@@ -219,6 +222,7 @@ async function loadDiagnostics(c: Context<AppEnv>): Promise<AdminDiagnostics> {
     failedEvents: events.results,
     activeReports: reports.results,
     maintenance: maintenance.results,
+    cron,
   };
 }
 
@@ -277,8 +281,22 @@ function renderDiagnostics(diagnostics: AdminDiagnostics): string {
       </tr>`,
     )
     .join('');
+  const cron = diagnostics.cron;
   return `<section class="report-window" aria-labelledby="diagnostics-title">
       <h2 id="diagnostics-title">Diagnostics</h2>
+      <h3>Cron heartbeat (${cron.stale ? 'stale' : 'ok'})</h3>
+      <div class="table-wrap"><table class="report-table">
+        <thead><tr><th>Status</th><th>Last tick</th><th>Last success</th><th>Age</th><th>Failures</th><th>Last error</th><th>Stale after</th></tr></thead>
+        <tbody><tr>
+          <td><strong>${cron.stale ? 'stale' : 'ok'}</strong></td>
+          <td>${formatAdminTime(cron.last_tick_at)}</td>
+          <td>${formatAdminTime(cron.last_success_at)}</td>
+          <td>${cron.age_seconds === null ? '—' : `${cron.age_seconds}s`}</td>
+          <td>${cron.consecutive_failures}</td>
+          <td>${escapeHtml(cron.last_error ?? '—')}</td>
+          <td>${cron.stale_after_seconds}s</td>
+        </tr></tbody>
+      </table></div>
       <h3>Degraded or overdue monitors (${diagnostics.attentionMonitors.length})</h3>
       ${
         monitorRows

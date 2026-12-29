@@ -21,6 +21,7 @@ VERIFICATION_ENABLED = "true"
 EVIDENCE_REPORTS_ENABLED = "true"
 CONNECTORS_ENABLED = "false"
 SUPPORT_EMAIL = "sopothlark@gmail.com"
+SLO_CRON_STALE_SECONDS = "600"
 
 [triggers]
 crons = ["* * * * *"]

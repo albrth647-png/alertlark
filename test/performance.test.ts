@@ -84,6 +84,15 @@ beforeEach(async () => {
   await env.DB.prepare('DELETE FROM api_keys').run();
   await env.DB.prepare('DELETE FROM sessions').run();
   await env.DB.prepare('DELETE FROM users').run();
+  const now = Date.now();
+  await env.DB.prepare('DELETE FROM cron_heartbeat').run();
+  await env.DB.prepare(
+    `INSERT INTO cron_heartbeat (
+       id, last_tick_at, last_success_at, consecutive_failures, last_error, updated_at
+     ) VALUES (1, ?, ?, 0, NULL, ?)`,
+  )
+    .bind(now, now, now)
+    .run();
 });
 
 const app = createApp();

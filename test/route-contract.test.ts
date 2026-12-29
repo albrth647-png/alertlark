@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import prettier from 'prettier';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 
@@ -34,5 +35,25 @@ describe('ROUTE-01 route and documentation contract', () => {
     const extraInDocs = documented.filter((route) => !registered.includes(route));
     expect(registered.length).toBeGreaterThan(0);
     expect({ missingFromDocs, extraInDocs }).toEqual({ missingFromDocs: [], extraInDocs: [] });
+  });
+});
+
+describe('C17 SLO documentation contract', () => {
+  it('C17-DOC SLO and Cron runbook documents are Prettier-formatted and complete', async () => {
+    for (const name of ['slo.md', 'cron-alert-runbook.md']) {
+      const file = new URL(`../docs/ops/${name}`, import.meta.url);
+      const content = readFileSync(file, 'utf8');
+      expect(await prettier.check(content, { filepath: file.pathname }), name).toBe(true);
+      expect(content).toContain('/health');
+      expect(content).toContain('503');
+      expect(content).toContain('cron_heartbeat');
+    }
+    const slo = readFileSync(new URL('../docs/ops/slo.md', import.meta.url), 'utf8');
+    expect(slo).toContain('SLO_CRON_STALE_SECONDS');
+    const runbook = readFileSync(
+      new URL('../docs/ops/cron-alert-runbook.md', import.meta.url),
+      'utf8',
+    );
+    expect(runbook).toContain('primer tick');
   });
 });

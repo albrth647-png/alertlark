@@ -24,6 +24,12 @@ Options:
   --config <path>       Wrangler config (default wrangler.toml; use paygate-worker/wrangler.toml for the proxy).
   -h, --help            Show this help.
 
+Health check environment:
+  ALERTLARK_HEALTH_ATTEMPTS   Attempts before giving up (default 20).
+  ALERTLARK_HEALTH_INTERVAL   Seconds between attempts (default 5).
+  A 503 with db=ok and cron.stale=true (or no heartbeat yet) is treated as
+  an expected deployment transition and retried until the first Cron tick.
+
 A real rollback is an operational decision: this script never rolls back unless
 --rollback <id> is supplied, and never rolls back in the default inspection mode.
 
@@ -93,16 +99,45 @@ fi
 
 check_health() {
   local url="${WORKER_URL%/}/health"
-  echo "Health check: $url"
-  for _ in 1 2 3 4 5; do
-    if curl -fsS --max-time 10 "$url"; then
+  local attempts="${ALERTLARK_HEALTH_ATTEMPTS:-20}"
+  local interval="${ALERTLARK_HEALTH_INTERVAL:-5}"
+  if ! [[ "$attempts" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ALERTLARK_HEALTH_ATTEMPTS must be a positive integer." >&2
+    return 2
+  fi
+  if ! [[ "$interval" =~ ^[0-9]+$ ]]; then
+    echo "ALERTLARK_HEALTH_INTERVAL must be a non-negative integer." >&2
+    return 2
+  fi
+  echo "Health check: $url (up to $attempts attempts, ${interval}s apart)"
+  local attempt=1
+  local response status body
+  while [[ "$attempt" -le "$attempts" ]]; do
+    if response="$(curl -sS --max-time 10 -w '\n%{http_code}' "$url" 2>&1)"; then
+      status="${response##*$'\n'}"
+      body="${response%$'\n'*}"
+    else
+      status="000"
+      body="$response"
+    fi
+    if [[ "$status" == "200" ]]; then
+      echo "$body"
       echo
       return 0
     fi
-    sleep 3
+    if [[ "$status" == "503" ]] &&
+      grep -Eq '"db"[[:space:]]*:[[:space:]]*"ok"' <<<"$body" &&
+      grep -Eq '"stale"[[:space:]]*:[[:space:]]*true' <<<"$body"; then
+      echo "Attempt $attempt/$attempts: HTTP 503 with stale or missing Cron heartbeat (expected during the first-tick transition); waiting ${interval}s..." >&2
+    else
+      echo "Attempt $attempt/$attempts: HTTP $status: $body" >&2
+    fi
+    if [[ "$attempt" -lt "$attempts" ]]; then
+      sleep "$interval"
+    fi
+    attempt=$((attempt + 1))
   done
-  echo
-  echo "Health check failed after 5 attempts." >&2
+  echo "Health check failed after $attempts attempt(s)." >&2
   return 1
 }
 

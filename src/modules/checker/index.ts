@@ -21,6 +21,12 @@ import { expirePlans, purgeExpiredData, paymentsEnabled } from '../billing/servi
 import { getPayGateConfig, type PayGateConfig } from '../billing/paygate';
 import { reconcilePendingOrders } from '../billing/reconcile';
 import { cleanupRateLimits } from '../shared/rate-limit';
+import {
+  cronErrorLabel,
+  recordCronTickFailure,
+  recordCronTickStart,
+  recordCronTickSuccess,
+} from '../shared/cron-heartbeat';
 import { signChangeReceipt } from '../receipts/service';
 import type { ReceiptEnv } from '../receipts/service';
 
@@ -939,7 +945,7 @@ async function processMonitor(
   });
 }
 
-export async function runScheduledTick(
+async function runScheduledTickWork(
   db: D1Database,
   now = Date.now(),
   fetcher: Fetcher = fetch,
@@ -1023,6 +1029,54 @@ export async function runScheduledTick(
   await cleanupExpiredWebhookSecrets(db, now);
   await cleanupRateLimits(db, now);
   await deliverDueEventRetries(db, now, fetcher, appUrl);
+}
+
+export async function runScheduledTick(
+  db: D1Database,
+  now = Date.now(),
+  fetcher: Fetcher = fetch,
+  appUrl: string = DEFAULT_APP_URL,
+  verificationEnabled = true,
+  paygateConfig: PayGateConfig | null = null,
+  keyring: Keyring = {},
+  connectorsEnabledFlag = true,
+  env?: Env,
+): Promise<void> {
+  try {
+    await recordCronTickStart(db, now);
+  } catch (error) {
+    log('error', 'cron.heartbeat_start_failed', { error: cronErrorLabel(error) });
+  }
+
+  try {
+    await runScheduledTickWork(
+      db,
+      now,
+      fetcher,
+      appUrl,
+      verificationEnabled,
+      paygateConfig,
+      keyring,
+      connectorsEnabledFlag,
+      env,
+    );
+  } catch (error) {
+    try {
+      await recordCronTickFailure(db, now, error);
+    } catch (heartbeatError) {
+      log('error', 'cron.heartbeat_failure_failed', {
+        error: cronErrorLabel(heartbeatError),
+      });
+    }
+    log('error', 'cron.tick_failed', { error: cronErrorLabel(error) });
+    throw error;
+  }
+
+  try {
+    await recordCronTickSuccess(db, now);
+  } catch (error) {
+    log('error', 'cron.heartbeat_success_failed', { error: cronErrorLabel(error) });
+  }
 }
 
 export type RebaselineResult =

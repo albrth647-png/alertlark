@@ -22,6 +22,7 @@ export interface Env {
   VERIFICATION_ENABLED?: string;
   EVIDENCE_REPORTS_ENABLED?: string;
   SUPPORT_EMAIL?: string;
+  SLO_CRON_STALE_SECONDS?: string;
   CONNECTORS_ENABLED?: string;
   CONNECTORS_PROVIDERS?: string;
   CONNECTORS_BETA_USER_IDS?: string;

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppEnv } from './modules/shared/env';
 import { jsonError, csrfProtection, securityHeaders } from './modules/shared/http';
 import { log } from './modules/shared/log';
+import { cronStaleAfterSeconds, loadCronHealth } from './modules/shared/cron-heartbeat';
 import { realGitHubClient, type GitHubClient } from './modules/auth/github';
 import { beginGithubAuth, handleGithubCallback, handleLogout } from './modules/auth/routes';
 import { APP_CSS, APP_JS, FAVICON_SVG } from './modules/web/assets';
@@ -228,8 +229,6 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/exports/:token', handlePublicExport);
   app.get('/keys/receipts.json', handleReceiptJwks);
   app.post('/api/verify-receipt', handleVerifyReceipt);
-  app.get('/keys/receipts.json', handleReceiptJwks);
-  app.post('/api/verify-receipt', handleVerifyReceipt);
   app.get('/feeds/:token', handlePublicFeed);
   app.get('/billing/paygate/callback', handlePayGateCallback);
 
@@ -287,8 +286,17 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/health', async (c) => {
     try {
       await c.env.DB.prepare('SELECT 1 AS ok').first();
+      const cron = await loadCronHealth(c.env.DB, Date.now(), cronStaleAfterSeconds(c.env));
       c.header('Cache-Control', 'no-store');
-      return c.json({ ok: true, app: 'AlertLark', db: 'ok' });
+      if (cron.stale) {
+        log('warn', 'health.cron_stale', {
+          request_id: c.get('requestId'),
+          age_seconds: cron.age_seconds,
+          consecutive_failures: cron.consecutive_failures,
+        });
+        return c.json({ ok: false, app: 'AlertLark', db: 'ok', cron }, 503);
+      }
+      return c.json({ ok: true, app: 'AlertLark', db: 'ok', cron });
     } catch (error) {
       log('error', 'health.db_failed', {
         request_id: c.get('requestId'),
