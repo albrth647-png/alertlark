@@ -114,6 +114,8 @@ export function renderMonitorForm(options: {
     webhook_max_attempts?: number;
     webhook_retry_base_seconds?: number;
     review_required?: number;
+    monitor_kind?: 'page' | 'radar';
+    radar_mode?: 'auto' | 'sitemap' | 'feed';
   };
   suggestedRules?: string[];
   connections?: Array<{ id: string; display_name: string; provider: string; status: string }>;
@@ -193,6 +195,25 @@ export function renderMonitorForm(options: {
       </div>
     </div>
     <fieldset class="form-field">
+      <legend>Monitor type</legend>
+      <div class="form-field">
+        <label for="monitor-kind">Monitor type</label>
+        <select id="monitor-kind" name="monitor_kind">
+          <option value="page"${(values.monitor_kind ?? 'page') === 'page' ? ' selected' : ''}>Page monitor</option>
+          <option value="radar"${values.monitor_kind === 'radar' ? ' selected' : ''}>Sitemap / Feed Radar</option>
+        </select>
+        <p class="form-hint">Radar parses a sitemap, RSS or Atom XML document into a sorted entry list and alerts when entries are added or removed. It counts as one monitor and does not use a CSS selector.</p>
+      </div>
+      <div class="form-field">
+        <label for="radar-mode">Radar mode</label>
+        <select id="radar-mode" name="radar_mode">
+          <option value="auto"${(values.radar_mode ?? 'auto') === 'auto' ? ' selected' : ''}>Auto-detect (sitemap or feed)</option>
+          <option value="sitemap"${values.radar_mode === 'sitemap' ? ' selected' : ''}>Sitemap only</option>
+          <option value="feed"${values.radar_mode === 'feed' ? ' selected' : ''}>Feed only (RSS or Atom)</option>
+        </select>
+      </div>
+    </fieldset>
+    <fieldset class="form-field">
       <legend>Source (optional)</legend>
       <div class="form-field">
         <label for="monitor-source-type">Source type</label>
@@ -244,6 +265,8 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
         verify_enabled: playbook.verifyEnabled,
         verify_delay_seconds: playbook.verifyDelaySeconds,
         review_required: 0,
+        monitor_kind: 'page' as const,
+        radar_mode: 'auto' as const,
       }
     : {
         name: '',
@@ -255,6 +278,8 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
         verify_enabled: 1,
         verify_delay_seconds: 60,
         review_required: 0,
+        monitor_kind: 'page' as const,
+        radar_mode: 'auto' as const,
       };
   const connections =
     connectorsEnabled(c.env) && connectorsBetaAllowed(c.env, user.id)
@@ -825,6 +850,7 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         <table class="report-table">
           <tbody>
             <tr><th>Status</th><td>${monitor.active === 1 ? 'Active' : 'Paused'}</td></tr>
+            <tr><th>Type</th><td>${monitor.monitor_kind === 'radar' ? `Sitemap / Feed Radar (${escapeHtml(monitor.radar_mode ?? 'auto')})` : 'Page monitor'}</td></tr>
             <tr><th>Health</th><td>${escapeHtml(monitor.health_status)}${monitor.health_reason ? ` (${escapeHtml(monitor.health_reason)})` : ''}</td></tr>
             <tr><th>Last check</th><td>${formatUtc(monitor.last_checked_at)}</td></tr>
             <tr><th>Last success</th><td>${formatUtc(monitor.last_success_at)}</td></tr>
@@ -862,6 +888,8 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
             webhook_max_attempts: monitor.webhook_max_attempts,
             webhook_retry_base_seconds: monitor.webhook_retry_base_seconds,
             review_required: monitor.review_required,
+            monitor_kind: monitor.monitor_kind,
+            radar_mode: monitor.radar_mode ?? 'auto',
           },
           mcpEnabled: monitorSourceTypeEnabled(c.env, 'mcp', user.id),
         })}

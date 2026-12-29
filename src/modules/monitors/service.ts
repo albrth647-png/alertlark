@@ -19,6 +19,8 @@ export interface MonitorRow {
   url: string;
   selector: string | null;
   source_type: string;
+  monitor_kind: 'page' | 'radar';
+  radar_mode: 'auto' | 'sitemap' | 'feed' | null;
   connection_id: string | null;
   source_config: string | null;
   source_config_hash: string | null;
@@ -47,7 +49,7 @@ export interface MonitorRow {
   updated_at: number;
 }
 
-const MONITOR_COLUMNS = `id, user_id, name, url, selector, source_type, connection_id, source_config, source_config_hash, source_label, client_label, interval_minutes,
+const MONITOR_COLUMNS = `id, user_id, name, url, selector, source_type, monitor_kind, radar_mode, connection_id, source_config, source_config_hash, source_label, client_label, interval_minutes,
   verify_enabled, verify_delay_seconds,   webhook_max_attempts, webhook_retry_base_seconds, review_required,
   webhook_url, active, health_status, health_reason,
   degraded_at, last_checked_at, last_success_at, last_hash, last_raw_hash, baseline_snapshot_id,
@@ -115,6 +117,20 @@ export async function createMonitor(
   if (!monitorSourceTypeEnabled(env, sourceType, userId)) {
     throw new DomainError(403, 'source_type_disabled', 'This source type is not available.');
   }
+  const monitorKind = input.monitor_kind ?? 'page';
+  if (monitorKind === 'radar') {
+    if (sourceType !== 'web_html') {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'Radar monitors only support public web XML URLs.',
+      );
+    }
+    if (input.selector) {
+      throw new DomainError(400, 'invalid_monitor', 'Radar monitors do not accept a CSS selector.');
+    }
+  }
+  const radarMode = monitorKind === 'radar' ? (input.radar_mode ?? 'auto') : null;
   if (!isConnectedSourceType(sourceType) && (input.connection_id || input.source_config)) {
     throw new DomainError(
       400,
@@ -180,11 +196,11 @@ export async function createMonitor(
          id, user_id, name, url, selector, client_label, interval_minutes, verify_enabled,
          verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds, review_required,
          webhook_url, webhook_secret, active, health_status,
-         source_type, connection_id, source_config, source_config_hash, source_label,
-         consecutive_failures, next_check_at, created_at, updated_at
+         source_type, monitor_kind, radar_mode, connection_id, source_config, source_config_hash,
+         source_label, consecutive_failures, next_check_at, created_at, updated_at
        )
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'healthy',
-              ?, ?, ?, ?, ?, 0, ?, ?, ?
+              ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?
         WHERE (SELECT COUNT(*) FROM monitors WHERE user_id = ? AND active = 1) < ?`,
     )
     .bind(
@@ -203,6 +219,8 @@ export async function createMonitor(
       input.webhook_url,
       generateToken(32),
       sourceType,
+      monitorKind,
+      radarMode,
       input.connection_id ?? null,
       input.source_config ?? null,
       sourceConfigHash,
@@ -235,6 +253,7 @@ export async function createMonitor(
       interval_minutes: input.interval_minutes,
       verify_enabled: input.verify_enabled,
       has_selector: Boolean(input.selector),
+      monitor_kind: monitorKind,
     },
     now,
   });
@@ -271,6 +290,22 @@ export async function updateMonitor(
   if (!monitorSourceTypeEnabled(env, nextSourceType, userId)) {
     throw new DomainError(403, 'source_type_disabled', 'This source type is not available.');
   }
+  const nextMonitorKind = patch.monitor_kind ?? existing.monitor_kind;
+  const nextSelector = patch.selector !== undefined ? patch.selector : existing.selector;
+  if (nextMonitorKind === 'radar') {
+    if (nextSourceType !== 'web_html') {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'Radar monitors only support public web XML URLs.',
+      );
+    }
+    if (nextSelector) {
+      throw new DomainError(400, 'invalid_monitor', 'Radar monitors do not accept a CSS selector.');
+    }
+  }
+  const nextRadarMode =
+    nextMonitorKind === 'radar' ? (patch.radar_mode ?? existing.radar_mode ?? 'auto') : null;
   if (!isConnectedSourceType(nextSourceType) && (nextConnectionId || nextSourceConfig)) {
     throw new DomainError(
       400,
@@ -319,7 +354,7 @@ export async function updateMonitor(
     name: patch.name ?? existing.name,
     client_label: patch.client_label !== undefined ? patch.client_label : existing.client_label,
     url: patch.url ?? existing.url,
-    selector: patch.selector !== undefined ? patch.selector : existing.selector,
+    selector: nextSelector,
     interval_minutes: patch.interval_minutes ?? existing.interval_minutes,
     webhook_url: patch.webhook_url ?? existing.webhook_url,
     verify_enabled: patch.verify_enabled ?? existing.verify_enabled,
@@ -334,6 +369,8 @@ export async function updateMonitor(
     next.url !== existing.url ||
     next.selector !== existing.selector ||
     nextSourceType !== existing.source_type ||
+    nextMonitorKind !== existing.monitor_kind ||
+    nextRadarMode !== existing.radar_mode ||
     nextConnectionId !== existing.connection_id ||
     nextSourceConfig !== existing.source_config;
 
@@ -343,7 +380,8 @@ export async function updateMonitor(
           SET name = ?, client_label = ?, url = ?, selector = ?, interval_minutes = ?,
               webhook_url = ?, verify_enabled = ?, verify_delay_seconds = ?,
               webhook_max_attempts = ?, webhook_retry_base_seconds = ?, review_required = ?,
-              source_type = ?, connection_id = ?, source_config = ?, source_config_hash = ?,
+              source_type = ?, monitor_kind = ?, radar_mode = ?,
+              connection_id = ?, source_config = ?, source_config_hash = ?,
               source_label = ?, updated_at = ?
         WHERE id = ? AND user_id = ?`,
     )
@@ -360,6 +398,8 @@ export async function updateMonitor(
       next.webhook_retry_base_seconds,
       next.review_required,
       nextSourceType,
+      nextMonitorKind,
+      nextRadarMode,
       nextConnectionId,
       nextSourceConfig,
       nextSourceConfigHash,

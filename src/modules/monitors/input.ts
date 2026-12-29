@@ -86,10 +86,29 @@ const reviewRequiredUpdate = z.preprocess(
   z.union([z.literal(0), z.literal(1)]).optional(),
 );
 
+const monitorKindCreate = z.preprocess(
+  (value) => (value === undefined || value === null || value === '' ? undefined : value),
+  z.enum(['page', 'radar']).optional(),
+);
+const monitorKindUpdate = z.preprocess(
+  (value) => (value === undefined || value === null || value === '' ? undefined : value),
+  z.enum(['page', 'radar']).optional(),
+);
+const radarModeCreate = z.preprocess(
+  (value) => (value === undefined || value === null || value === '' ? undefined : value),
+  z.enum(['auto', 'sitemap', 'feed']).optional(),
+);
+const radarModeUpdate = z.preprocess(
+  (value) => (value === undefined || value === null || value === '' ? undefined : value),
+  z.enum(['auto', 'sitemap', 'feed']).optional(),
+);
+
 export const monitorCreateSchema = z.object({
   name: requiredText(100),
   client_label: optionalNullableText(100),
   source_type: z.enum(['web_html', 'connected_app', 'mcp', 'webmcp']).optional(),
+  monitor_kind: monitorKindCreate,
+  radar_mode: radarModeCreate,
   connection_id: optionalNullableText(100),
   source_config: optionalNullableText(8192),
   source_label: optionalNullableText(120),
@@ -108,6 +127,8 @@ export const monitorUpdateSchema = z.object({
   name: requiredText(100).optional(),
   client_label: optionalNullableText(100),
   source_type: z.enum(['web_html', 'connected_app', 'mcp', 'webmcp']).optional(),
+  monitor_kind: monitorKindUpdate,
+  radar_mode: radarModeUpdate,
   connection_id: optionalNullableText(100),
   source_config: optionalNullableText(8192),
   source_label: optionalNullableText(120),

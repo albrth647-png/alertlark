@@ -68,6 +68,10 @@ function renderMonitorRows(
       const client = monitor.client_label
         ? `<br><span class="report-meta">${escapeHtml(monitor.client_label)}</span>`
         : '';
+      const kind =
+        monitor.monitor_kind === 'radar'
+          ? `<br><span class="report-meta">Radar (${escapeHtml(monitor.radar_mode ?? 'auto')})</span>`
+          : '';
       const overdue = isMonitorOverdue(monitor, now);
       const health =
         monitor.health_status === 'degraded'
@@ -83,7 +87,7 @@ function renderMonitorRows(
         ? `${escapeHtml(lastEvent.type)}<br><span class="report-meta">${escapeHtml(lastEvent.status)} · ${formatUtc(lastEvent.created_at)}</span>`
         : '—';
       return `<tr>
-        <td><a href="${href}">${escapeHtml(monitor.name)}</a>${client}</td>
+        <td><a href="${href}">${escapeHtml(monitor.name)}</a>${client}${kind}</td>
         <td>${monitor.active === 1 ? 'Active' : 'Paused'}</td>
         <td>${healthCell}</td>
         <td>${formatUtc(monitor.last_checked_at)}</td>

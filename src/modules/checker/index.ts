@@ -3,6 +3,7 @@ import { log } from '../shared/log';
 import { sha256Hex } from '../shared/tokens';
 import { getMonitor, type MonitorRow, planLimitsForPlan } from '../monitors/service';
 import { fetchPage, type Fetcher } from './fetch';
+import type { RadarMode } from './radar';
 import { fetchConnectedSnapshot } from './sources';
 import { recordUsage } from '../connectors/usage';
 import type { Keyring } from '../connectors/crypto';
@@ -584,6 +585,11 @@ async function resolveClusterId(
   return `clu_${crypto.randomUUID()}`;
 }
 
+function radarModeFor(monitor: MonitorRow): RadarMode | null {
+  if (monitor.monitor_kind !== 'radar') return null;
+  return monitor.radar_mode ?? 'auto';
+}
+
 async function processMonitor(
   db: D1Database,
   monitor: MonitorRow,
@@ -643,7 +649,13 @@ async function processMonitor(
           connectorsEnabledFlag,
           env,
         )
-      : await fetchPage(monitor.url, monitor.selector, baselineRawLength, fetcher);
+      : await fetchPage(
+          monitor.url,
+          monitor.selector,
+          baselineRawLength,
+          fetcher,
+          radarModeFor(monitor),
+        );
 
   if (!fetched.ok) {
     const newConsecutive = monitor.consecutive_failures + 1;
@@ -1032,7 +1044,7 @@ export async function rebaselineMonitor(
   const monitor = await getMonitor(db, userId, monitorId);
   if (!monitor) return { ok: false, reason: 'not_found' };
 
-  const fetched = await fetchPage(monitor.url, monitor.selector, 0, fetcher);
+  const fetched = await fetchPage(monitor.url, monitor.selector, 0, fetcher, radarModeFor(monitor));
   if (!fetched.ok) {
     return { ok: false, reason: 'fetch_failed', error: fetched.reason };
   }

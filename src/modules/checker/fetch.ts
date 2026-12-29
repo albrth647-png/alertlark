@@ -1,4 +1,14 @@
 import { validatePublicUrl } from '../shared/url';
+import {
+  MAX_RADAR_OUTPUT_LENGTH,
+  looksLikeRadarXml,
+  parseRadarDocument,
+  parseSitemapOrFeed,
+  type RadarMode,
+  type RadarParseError,
+} from './radar';
+
+export { parseSitemapOrFeed } from './radar';
 
 export interface FetchedPage {
   status: number;
@@ -58,27 +68,35 @@ export const MAX_RESPONSE_BYTES = 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 
-async function readCappedText(response: Response, maxBytes: number): Promise<string> {
+async function readCappedText(
+  response: Response,
+  maxBytes: number,
+): Promise<{ text: string; truncated: boolean }> {
   const body = response.body;
   if (!body) {
     const text = await response.text();
-    return text.length > maxBytes ? text.slice(0, maxBytes) : text;
+    return text.length > maxBytes
+      ? { text: text.slice(0, maxBytes), truncated: true }
+      : { text, truncated: false };
   }
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let truncated = false;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     if (!value || value.byteLength === 0) continue;
     const remaining = maxBytes - total;
     if (remaining <= 0) {
+      truncated = true;
       await reader.cancel();
       break;
     }
     if (value.byteLength > remaining) {
       chunks.push(value.slice(0, remaining));
       total += remaining;
+      truncated = true;
       await reader.cancel();
       break;
     }
@@ -91,7 +109,14 @@ async function readCappedText(response: Response, maxBytes: number): Promise<str
     combined.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(combined);
+  return { text: new TextDecoder().decode(combined), truncated };
+}
+
+function radarFailureReason(error: RadarParseError): string {
+  if (error === 'too_large') return 'response_too_large';
+  if (error === 'too_many_entries') return 'radar_too_many_entries';
+  if (error === 'no_entries') return 'radar_empty';
+  return 'radar_invalid_document';
 }
 
 async function extractText(html: string, selector: string | null): Promise<FetchOutcome> {
@@ -197,6 +222,7 @@ export async function fetchPage(
   selector: string | null,
   baselineRawLength: number,
   fetcher: Fetcher = fetch,
+  radarMode: RadarMode | null = null,
 ): Promise<FetchOutcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -252,13 +278,50 @@ export async function fetchPage(
         return { ok: false, kind: 'http', reason: 'http_error', status: response.status };
       }
 
-      const html = await readCappedText(response, MAX_RESPONSE_BYTES);
-      const extracted = await extractText(html, selector);
-      if (!extracted.ok) {
-        // extractText returns page status 200 only; propagate status on success below.
-        return extracted;
+      const { text, truncated } = await readCappedText(response, MAX_RESPONSE_BYTES);
+      let extractedPage: { content: string; rawContent: string; selectorFound: boolean };
+      if (radarMode) {
+        if (truncated) {
+          return { ok: false, kind: 'structural', reason: 'response_too_large' };
+        }
+        const parsedRadar = parseRadarDocument(text, radarMode);
+        if (!parsedRadar.ok) {
+          return { ok: false, kind: 'structural', reason: radarFailureReason(parsedRadar.reason) };
+        }
+        const radarText = parsedRadar.entries.join('\n');
+        if (radarText.length > Math.min(MAX_RADAR_OUTPUT_LENGTH, MAX_EXTRACTION_BYTES)) {
+          return { ok: false, kind: 'structural', reason: 'radar_output_too_large' };
+        }
+        extractedPage = {
+          content: radarText,
+          rawContent: radarText,
+          selectorFound: true,
+        };
+      } else {
+        let sitemapLines: string[] | null = null;
+        if (!truncated && looksLikeRadarXml(text)) {
+          sitemapLines = parseSitemapOrFeed(text);
+        }
+        if (sitemapLines) {
+          const radarText = sitemapLines.join('\n');
+          if (radarText.length > Math.min(MAX_RADAR_OUTPUT_LENGTH, MAX_EXTRACTION_BYTES)) {
+            return { ok: false, kind: 'structural', reason: 'radar_output_too_large' };
+          }
+          extractedPage = {
+            content: radarText,
+            rawContent: radarText,
+            selectorFound: true,
+          };
+        } else {
+          const extracted = await extractText(text, selector);
+          if (!extracted.ok) {
+            // extractText returns page status 200 only; propagate status on success below.
+            return extracted;
+          }
+          extractedPage = extracted.page;
+        }
       }
-      const normalized = extracted.page.content.slice(0, MAX_EXTRACTION_BYTES).trim();
+      const normalized = extractedPage.content.slice(0, MAX_EXTRACTION_BYTES).trim();
       const status = response.status;
       if (baselineRawLength >= 200 && normalized.length < baselineRawLength * 0.5) {
         return { ok: false, kind: 'structural', reason: 'content_shrunk' };
@@ -269,7 +332,7 @@ export async function fetchPage(
           status,
           content: normalized,
           rawContent: normalized,
-          selectorFound: extracted.page.selectorFound,
+          selectorFound: extractedPage.selectorFound,
         },
       };
     }

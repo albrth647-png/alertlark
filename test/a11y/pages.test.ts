@@ -82,6 +82,8 @@ const monitor: MonitorRow = {
   url: 'https://example.com/pricing',
   selector: '.plans',
   source_type: 'web_html',
+  monitor_kind: 'page',
+  radar_mode: null,
   connection_id: null,
   source_config: null,
   source_config_hash: null,
