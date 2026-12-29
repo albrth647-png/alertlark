@@ -43,9 +43,19 @@ describe('connectors MCP client (extra)', () => {
       });
     };
     let captured: string | undefined;
-    await mcpRpc(fetcher, 'https://mcp.example/mcp', 'ping', {}, {}, undefined, 30000, 'sess-in', (id) => {
-      captured = id;
-    });
+    await mcpRpc(
+      fetcher,
+      'https://mcp.example/mcp',
+      'ping',
+      {},
+      {},
+      undefined,
+      30000,
+      'sess-in',
+      (id) => {
+        captured = id;
+      },
+    );
     expect(seenSession).toBe('sess-in');
     expect(captured).toBe('sess-abc');
   });
