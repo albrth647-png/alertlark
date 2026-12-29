@@ -223,9 +223,7 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
   const meta = listEnabledProviders(c.env).find((p) => p.id === provider);
   if (
     !meta ||
-    (meta.authType !== 'oauth' &&
-      meta.authType !== 'custom_oauth' &&
-      meta.authType !== 'mcp')
+    (meta.authType !== 'oauth' && meta.authType !== 'custom_oauth' && meta.authType !== 'mcp')
   ) {
     return c.redirect('/app/connections?error=oauth_not_supported', 303);
   }
@@ -270,7 +268,7 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
     codeVerifier: pkce?.verifier ?? null,
     keyring,
     connectionId: reconnectId,
-    serverUrl: provider === 'mcp' ? serverUrl ?? null : null,
+    serverUrl: provider === 'mcp' ? (serverUrl ?? null) : null,
     returnTo,
     expiresAt,
     now,

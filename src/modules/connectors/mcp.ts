@@ -119,7 +119,11 @@ export async function mcpRpc(
   try {
     response = await fetcher(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...requestHeaders },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        ...requestHeaders,
+      },
       body: JSON.stringify(body),
       signal: combinedSignal,
     });
@@ -204,7 +208,16 @@ export async function mcpListResources(
   signal?: AbortSignal,
   sessionId?: string,
 ): Promise<McpResource[]> {
-  const result = (await mcpRpc(fetcher, url, 'resources/list', {}, headers, signal, MCP_DEFAULT_TIMEOUT_MS, sessionId)) as {
+  const result = (await mcpRpc(
+    fetcher,
+    url,
+    'resources/list',
+    {},
+    headers,
+    signal,
+    MCP_DEFAULT_TIMEOUT_MS,
+    sessionId,
+  )) as {
     resources?: McpResource[];
   } | null;
   return result?.resources ?? [];
@@ -218,7 +231,16 @@ export async function mcpReadResource(
   signal?: AbortSignal,
   sessionId?: string,
 ): Promise<string> {
-  const result = (await mcpRpc(fetcher, url, 'resources/read', { uri }, headers, signal, MCP_DEFAULT_TIMEOUT_MS, sessionId)) as {
+  const result = (await mcpRpc(
+    fetcher,
+    url,
+    'resources/read',
+    { uri },
+    headers,
+    signal,
+    MCP_DEFAULT_TIMEOUT_MS,
+    sessionId,
+  )) as {
     contents?: McpResourceContent[];
   } | null;
   const contents = result?.contents ?? [];
@@ -238,7 +260,16 @@ export async function mcpListTools(
   signal?: AbortSignal,
   sessionId?: string,
 ): Promise<McpTool[]> {
-  const result = (await mcpRpc(fetcher, url, 'tools/list', {}, headers, signal, MCP_DEFAULT_TIMEOUT_MS, sessionId)) as {
+  const result = (await mcpRpc(
+    fetcher,
+    url,
+    'tools/list',
+    {},
+    headers,
+    signal,
+    MCP_DEFAULT_TIMEOUT_MS,
+    sessionId,
+  )) as {
     tools?: McpTool[];
   } | null;
   return result?.tools ?? [];

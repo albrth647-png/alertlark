@@ -104,7 +104,14 @@ export const mcpAdapter: ConnectorAdapter = {
     } else {
       const resources = await mcpListResources(fetcher, url, headers, undefined, sessionId);
       if (resources.length > 0 && resources[0]?.uri) {
-        content = await mcpReadResource(fetcher, url, resources[0].uri, headers, undefined, sessionId);
+        content = await mcpReadResource(
+          fetcher,
+          url,
+          resources[0].uri,
+          headers,
+          undefined,
+          sessionId,
+        );
       } else {
         const tools = await mcpListTools(fetcher, url, headers, undefined, sessionId);
         if (tools.length === 0 || !tools[0]?.name) {
