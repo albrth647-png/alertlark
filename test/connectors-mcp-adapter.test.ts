@@ -59,6 +59,23 @@ describe('connectors MCP adapter', () => {
     expect(snapshot.content).toBe('resource body');
   });
 
+  it('MCPA-03 fails closed when an encrypted token cannot be decrypted', async () => {
+    const fetcher = async () =>
+      new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    const keyring: Keyring = {};
+    await expect(
+      mcpAdapter.getSnapshot(
+        makeConnection({ access_token_enc: 'enc:bad' }),
+        { connectionId: 'conn_1', resourceUri: 'file:///x.txt' },
+        keyring,
+        fetcher,
+      ),
+    ).rejects.toThrow('mcp_token_decrypt_failed');
+  });
+
   it('MCPA-02 calls a tool when toolName is provided', async () => {
     const fetcher = async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as { method: string };
