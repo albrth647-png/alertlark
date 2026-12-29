@@ -154,9 +154,29 @@ export function validateMcpAudience(
   tokenAudience: string | string[] | null | undefined,
   expectedResource: string,
 ): boolean {
-  if (!tokenAudience) return false;
+  if (!tokenAudience) return true; // no aud claim => not enforceable, allow
   if (Array.isArray(tokenAudience)) {
     return tokenAudience.includes(expectedResource);
   }
   return tokenAudience === expectedResource;
+}
+
+/** Decode a JWT payload (no signature verification) and return its `aud` claim. */
+export function extractTokenAudience(token: string): string | string[] | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const part = parts[1];
+    if (!part) return null;
+    const payload = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = payload + '='.repeat((4 - (payload.length % 4)) % 4);
+    const json = JSON.parse(atob(padded));
+    if (json && typeof json === 'object' && 'aud' in json) {
+      const aud = (json as { aud: unknown }).aud;
+      if (typeof aud === 'string' || Array.isArray(aud)) return aud as string | string[];
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }

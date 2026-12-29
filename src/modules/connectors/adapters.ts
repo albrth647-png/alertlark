@@ -2,6 +2,7 @@ import type { ConnectionRow } from './service';
 import type { Keyring } from './crypto';
 import { openSecret, buildTokenAad } from './crypto';
 import { mcpCallTool, mcpInitialize, mcpListResources, mcpListTools, mcpReadResource } from './mcp';
+import { extractTokenAudience, validateMcpAudience } from './mcp-oauth';
 
 export interface ConnectedSnapshot {
   content: string;
@@ -57,7 +58,13 @@ async function mcpHeaders(
     } catch {
       throw new Error('mcp_token_decrypt_failed');
     }
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      const aud = extractTokenAudience(token);
+      if (aud && !validateMcpAudience(aud, mcpServerUrl(connection))) {
+        throw new Error('mcp_token_audience_mismatch');
+      }
+      headers.Authorization = `Bearer ${token}`;
+    }
   }
   return headers;
 }

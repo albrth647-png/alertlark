@@ -1,5 +1,6 @@
 import { DomainError } from '../shared/errors';
 import { validatePublicUrl } from '../shared/url';
+import { parseConditionSet } from './conditions';
 
 export function parseSourceConfigObject(raw: string): Record<string, unknown> | null {
   try {
@@ -133,5 +134,12 @@ export function validateSourceConfig(provider: string, raw: string): void {
     }
     default:
       break;
+  }
+
+  // F7: optional threshold/condition set gating a change alert.
+  if (config.conditions !== undefined) {
+    if (parseConditionSet(config.conditions) === null) {
+      throw new DomainError(400, 'invalid_monitor', 'source_config.conditions is invalid.');
+    }
   }
 }

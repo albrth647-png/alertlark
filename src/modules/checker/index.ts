@@ -4,7 +4,8 @@ import { sha256Hex } from '../shared/tokens';
 import { getMonitor, type MonitorRow, planLimitsForPlan } from '../monitors/service';
 import { fetchPage, type Fetcher } from './fetch';
 import type { RadarMode } from './radar';
-import { fetchConnectedSnapshot } from './sources';
+import { fetchConnectedSnapshot, parseSourceConfig } from './sources';
+import { evaluateConditions, normalizeData, parseConditionSet } from '../connectors/conditions';
 import { recordUsage } from '../connectors/usage';
 import type { Keyring } from '../connectors/crypto';
 import { parseKeyringFromEnv } from '../connectors/crypto';
@@ -785,6 +786,26 @@ async function processMonitor(
   const removedLines = filtered.removedLines;
   const currentHash = await sha256Hex(page.content);
 
+  // F7: threshold/condition gating for connected monitors. When a monitor
+  // defines a condition set in source_config.conditions, a content change
+  // only counts as a change when the conditions are triggered.
+  let effectiveHash = currentHash;
+  if (monitor.source_type === 'connected_app' && monitor.last_hash) {
+    const cfg = parseSourceConfig(monitor.source_config);
+    const cset = cfg ? parseConditionSet(cfg.conditions) : null;
+    if (cset) {
+      const baselineContent = await getBaselineContent(db, monitor);
+      const evalRes = evaluateConditions(
+        cset,
+        normalizeData(page.content),
+        normalizeData(baselineContent),
+      );
+      if (!evalRes.triggered) {
+        effectiveHash = monitor.last_hash;
+      }
+    }
+  }
+
   const pending = await db
     .prepare('SELECT * FROM change_candidates WHERE monitor_id = ? AND status = ? LIMIT 1')
     .bind(monitor.id, 'pending')
@@ -872,7 +893,7 @@ async function processMonitor(
     return;
   }
 
-  if (currentHash === monitor.last_hash) {
+  if (effectiveHash === monitor.last_hash) {
     await db
       .prepare(
         'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
