@@ -553,7 +553,7 @@ describe('CHECK-15 daily stats', () => {
 
 describe('CHECK-01 batch continues', () => {
   it('CHECK-01 processes remaining monitors when one throws', async () => {
-    const user = await seedUser('free');
+    const user = await seedUser('starter');
     const first = await makeMonitor(user.userId, user.plan, {
       verify_enabled: 0,
       url: 'https://example.com/one',

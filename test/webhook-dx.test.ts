@@ -763,14 +763,14 @@ describe('P6 webhook secret rotation cleanup', () => {
 
 describe('FR-6 dashboard and web actions', () => {
   it('FR-6 dashboard shows pending candidates, overdue warning, events, deliveries and actions', async () => {
-    const user = await seedUser();
-    const pendingMonitor = await makeMonitor(user.userId, 'free', { verify_enabled: 1 });
+    const user = await seedUser('starter');
+    const pendingMonitor = await makeMonitor(user.userId, 'starter', { verify_enabled: 1 });
     pageState.html = '<html><body>baseline text</body></html>';
     await runDue();
     pageState.html = '<html><body>pending change text</body></html>';
     await runDue();
 
-    const eventMonitor = await makeMonitor(user.userId, 'free', { verify_enabled: 0 });
+    const eventMonitor = await makeMonitor(user.userId, 'starter', { verify_enabled: 0 });
     pageState.html = '<html><body>second baseline</body></html>';
     await env.DB.prepare('UPDATE monitors SET next_check_at = 0 WHERE id = ?')
       .bind(eventMonitor.id)

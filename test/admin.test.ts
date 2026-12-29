@@ -291,7 +291,7 @@ describe('ADMIN-06 diagnostics', () => {
       createMonitor(
         env.DB,
         userId,
-        'free',
+        'starter',
         {
           name,
           url,

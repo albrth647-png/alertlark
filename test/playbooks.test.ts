@@ -163,30 +163,14 @@ describe('PB-03 playbook creation', () => {
         headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           ...Object.fromEntries(body),
-          name: 'Second monitor',
+          name: 'Over limit monitor',
           url: 'https://example.com/other',
         }).toString(),
       },
       makeEnv(),
     );
-    expect(second.status).toBe(303);
-    expect(await countRows('monitors')).toBe(2);
-
-    const third = await app.request(
-      'https://alertlark.test/app/monitors',
-      {
-        method: 'POST',
-        headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          ...Object.fromEntries(body),
-          name: 'Over limit monitor',
-          url: 'https://example.com/third',
-        }).toString(),
-      },
-      makeEnv(),
-    );
-    expect(third.status).toBe(403);
-    expect(await third.text()).toContain('Pause or delete one first');
-    expect(await countRows('monitors')).toBe(2);
+    expect(second.status).toBe(403);
+    expect(await second.text()).toContain('Pause or delete one first');
+    expect(await countRows('monitors')).toBe(1);
   });
 });
