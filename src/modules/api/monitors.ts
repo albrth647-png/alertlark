@@ -80,7 +80,7 @@ export async function handleCreateMonitorApi(c: Context<AppEnv>): Promise<Respon
   }
   const plan = await getUserPlan(c.env.DB, userId(c));
   try {
-    const monitor = await createMonitor(c.env.DB, userId(c), plan, parsed.value, Date.now());
+    const monitor = await createMonitor(c.env.DB, userId(c), plan, parsed.value, Date.now(), c.env);
     c.header('Cache-Control', 'no-store');
     return c.json({ data: monitor }, 201);
   } catch (error) {
@@ -119,6 +119,7 @@ export async function handleUpdateMonitorApi(c: Context<AppEnv>): Promise<Respon
       plan,
       parsed.value,
       Date.now(),
+      c.env,
     );
     if (!monitor) {
       return jsonError(c, 404, 'not_found', 'Monitor not found.');

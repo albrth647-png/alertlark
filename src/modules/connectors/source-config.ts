@@ -1,6 +1,16 @@
 import { DomainError } from '../shared/errors';
 import { validatePublicUrl } from '../shared/url';
 
+export function parseSourceConfigObject(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export function validateSourceConfig(provider: string, raw: string): void {
   let parsed: unknown;
   try {
@@ -82,6 +92,42 @@ export function validateSourceConfig(provider: string, raw: string): void {
       const validation = validatePublicUrl(url);
       if (!validation.ok) {
         throw new DomainError(400, 'invalid_monitor', 'source_config.url is invalid.');
+      }
+      break;
+    }
+    case 'mcp':
+    case 'webmcp': {
+      // The MCP server endpoint lives on the connection referenced by
+      // monitor.connection_id. A source_config.url is optional (validated when
+      // present) but never required or treated as a second source of truth.
+      if (config.url !== undefined) {
+        if (typeof config.url !== 'string') {
+          throw new DomainError(400, 'invalid_monitor', 'source_config.url is invalid.');
+        }
+        const validation = validatePublicUrl(config.url);
+        if (!validation.ok) {
+          throw new DomainError(400, 'invalid_monitor', 'source_config.url is invalid.');
+        }
+      }
+      if (
+        config.resourceUri !== undefined &&
+        (typeof config.resourceUri !== 'string' || config.resourceUri.trim() === '')
+      ) {
+        throw new DomainError(400, 'invalid_monitor', 'source_config.resourceUri is invalid.');
+      }
+      if (
+        config.toolName !== undefined &&
+        (typeof config.toolName !== 'string' || config.toolName.trim() === '')
+      ) {
+        throw new DomainError(400, 'invalid_monitor', 'source_config.toolName is invalid.');
+      }
+      if (
+        config.toolArgs !== undefined &&
+        (typeof config.toolArgs !== 'object' ||
+          config.toolArgs === null ||
+          Array.isArray(config.toolArgs))
+      ) {
+        throw new DomainError(400, 'invalid_monitor', 'source_config.toolArgs is invalid.');
       }
       break;
     }

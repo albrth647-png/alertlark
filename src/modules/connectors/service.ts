@@ -62,7 +62,8 @@ function validateProvider(provider: string): void {
     !findProvider(provider) &&
     provider !== 'custom_api' &&
     provider !== 'custom_oauth' &&
-    provider !== 'mcp'
+    provider !== 'mcp' &&
+    provider !== 'webmcp'
   ) {
     throw new DomainError(400, 'invalid_input', `Unknown provider: ${provider}`);
   }

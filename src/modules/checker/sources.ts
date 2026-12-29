@@ -1,24 +1,14 @@
 import { getAdapter } from '../connectors/adapters';
 import { getConnection, ensureFreshAccessToken } from '../connectors/service';
 import { connectorsEnabled } from '../connectors/registry';
+import { parseSourceConfigObject, validateSourceConfig } from '../connectors/source-config';
 import type { Keyring } from '../connectors/crypto';
 import type { Env } from '../shared/env';
 import type { FetchOutcome, FetchedPage, Fetcher } from './fetch';
 
-export interface ConnectedSourceConfig {
-  connectionId: string;
-  [key: string]: unknown;
-}
-
-export function parseSourceConfig(raw: string | null): ConnectedSourceConfig | null {
+export function parseSourceConfig(raw: string | null): Record<string, unknown> | null {
   if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as ConnectedSourceConfig;
-    if (!parsed || typeof parsed.connectionId !== 'string') return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  return parseSourceConfigObject(raw);
 }
 
 import { updateConnectionStatus } from '../connectors/service';
@@ -40,7 +30,7 @@ export async function fetchConnectedSnapshot(
     return { ok: false, kind: 'structural', reason: 'connectors_disabled' };
   }
   const config = parseSourceConfig(monitor.source_config);
-  if (!config || !monitor.connection_id) {
+  if (!config || !monitor.connection_id || !monitor.source_config) {
     return { ok: false, kind: 'structural', reason: 'invalid_source_config' };
   }
 
@@ -53,6 +43,14 @@ export async function fetchConnectedSnapshot(
   }
   if (connection.status !== 'active') {
     return { ok: false, kind: 'structural', reason: `connection_${connection.status}` };
+  }
+
+  // monitor.connection_id is the single source of truth for the connection;
+  // source_config only carries provider-specific extraction parameters.
+  try {
+    validateSourceConfig(connection.provider, monitor.source_config);
+  } catch {
+    return { ok: false, kind: 'structural', reason: 'invalid_source_config' };
   }
 
   const adapter = getAdapter(connection.provider);

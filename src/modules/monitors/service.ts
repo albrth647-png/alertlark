@@ -3,8 +3,14 @@ import { writeAuditLog } from '../shared/audit';
 import { getPlanLimits, type PlanId, type PlanLimits } from '../shared/plans';
 import { generateToken, sha256Hex } from '../shared/tokens';
 import { validatePublicUrl } from '../shared/url';
+import type { Env } from '../shared/env';
 import { validateSourceConfig } from '../connectors/source-config';
+import { monitorSourceTypeEnabled } from '../connectors/registry';
 import type { MonitorCreateInput, MonitorUpdateInput } from './input';
+
+function isConnectedSourceType(sourceType: string): boolean {
+  return sourceType === 'connected_app' || sourceType === 'mcp' || sourceType === 'webmcp';
+}
 
 export interface MonitorRow {
   id: string;
@@ -98,6 +104,7 @@ export async function createMonitor(
   plan: string,
   input: MonitorCreateInput,
   now = Date.now(),
+  env?: Env,
 ): Promise<MonitorRow> {
   const limits = planLimitsForPlan(plan);
   validateInterval(input.interval_minutes, limits);
@@ -105,11 +112,18 @@ export async function createMonitor(
   validateUrlField(input.webhook_url, 'Webhook URL');
 
   const sourceType = input.source_type ?? 'web_html';
-  let sourceConfigHash: string | null = null;
-  if (sourceType === 'connected_app' && input.source_config) {
-    sourceConfigHash = await sha256Hex(input.source_config);
+  if (!monitorSourceTypeEnabled(env, sourceType, userId)) {
+    throw new DomainError(403, 'source_type_disabled', 'This source type is not available.');
   }
-  if (sourceType === 'connected_app') {
+  if (!isConnectedSourceType(sourceType) && (input.connection_id || input.source_config)) {
+    throw new DomainError(
+      400,
+      'invalid_monitor',
+      'Only connected monitors can set connection_id or source_config.',
+    );
+  }
+  let sourceConfigHash: string | null = null;
+  if (isConnectedSourceType(sourceType)) {
     if (!input.connection_id) {
       throw new DomainError(
         400,
@@ -128,6 +142,13 @@ export async function createMonitor(
     if (conn.status !== 'active') {
       throw new DomainError(400, 'invalid_monitor', 'Connection is not active.');
     }
+    if (sourceType === 'mcp' && conn.provider !== 'mcp') {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'Connection provider does not match the source type.',
+      );
+    }
     if (!input.source_config) {
       throw new DomainError(
         400,
@@ -135,15 +156,11 @@ export async function createMonitor(
         'source_config is required for connected monitors.',
       );
     }
-    try {
-      JSON.parse(input.source_config);
-    } catch {
-      throw new DomainError(400, 'invalid_monitor', 'source_config must be valid JSON.');
-    }
     validateSourceConfig(conn.provider, input.source_config);
+    sourceConfigHash = await sha256Hex(input.source_config);
     const connectedCount = await db
       .prepare(
-        "SELECT COUNT(*) AS c FROM monitors WHERE user_id = ? AND source_type = 'connected_app' AND active = 1",
+        "SELECT COUNT(*) AS c FROM monitors WHERE user_id = ? AND source_type IN ('connected_app', 'mcp', 'webmcp') AND active = 1",
       )
       .bind(userId)
       .first<{ c: number }>();
@@ -231,6 +248,7 @@ export async function updateMonitor(
   plan: string,
   patch: MonitorUpdateInput,
   now = Date.now(),
+  env?: Env,
 ): Promise<MonitorRow | null> {
   const existing = await getMonitor(db, userId, monitorId);
   if (!existing) return null;
@@ -250,7 +268,18 @@ export async function updateMonitor(
   const nextSourceLabel =
     patch.source_label !== undefined ? patch.source_label : existing.source_label;
 
-  if (nextSourceType === 'connected_app') {
+  if (!monitorSourceTypeEnabled(env, nextSourceType, userId)) {
+    throw new DomainError(403, 'source_type_disabled', 'This source type is not available.');
+  }
+  if (!isConnectedSourceType(nextSourceType) && (nextConnectionId || nextSourceConfig)) {
+    throw new DomainError(
+      400,
+      'invalid_monitor',
+      'Only connected monitors can set connection_id or source_config.',
+    );
+  }
+  let nextSourceConfigHash: string | null = null;
+  if (isConnectedSourceType(nextSourceType)) {
     if (!nextConnectionId) {
       throw new DomainError(
         400,
@@ -268,6 +297,13 @@ export async function updateMonitor(
     if (conn.status !== 'active') {
       throw new DomainError(400, 'invalid_monitor', 'Connection is not active.');
     }
+    if (nextSourceType === 'mcp' && conn.provider !== 'mcp') {
+      throw new DomainError(
+        400,
+        'invalid_monitor',
+        'Connection provider does not match the source type.',
+      );
+    }
     if (!nextSourceConfig) {
       throw new DomainError(
         400,
@@ -275,18 +311,9 @@ export async function updateMonitor(
         'source_config is required for connected monitors.',
       );
     }
-    try {
-      JSON.parse(nextSourceConfig);
-    } catch {
-      throw new DomainError(400, 'invalid_monitor', 'source_config must be valid JSON.');
-    }
     validateSourceConfig(conn.provider, nextSourceConfig);
+    nextSourceConfigHash = await sha256Hex(nextSourceConfig);
   }
-
-  const nextSourceConfigHash =
-    nextSourceType === 'connected_app' && nextSourceConfig
-      ? await sha256Hex(nextSourceConfig)
-      : null;
 
   const next = {
     name: patch.name ?? existing.name,

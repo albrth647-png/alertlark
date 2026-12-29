@@ -35,7 +35,11 @@ import { findPlaybook } from './playbooks';
 import { feedbackCountsForMonitor, setEventFeedback } from '../notifier/feedback';
 import type { Fetcher } from '../checker/fetch';
 import { listConnections } from '../connectors/service';
-import { connectorsEnabled, connectorsBetaAllowed } from '../connectors/registry';
+import {
+  connectorsEnabled,
+  connectorsBetaAllowed,
+  monitorSourceTypeEnabled,
+} from '../connectors/registry';
 import {
   DEFAULT_APP_URL,
   listWebhookDeliveries,
@@ -113,6 +117,7 @@ export function renderMonitorForm(options: {
   };
   suggestedRules?: string[];
   connections?: Array<{ id: string; display_name: string; provider: string; status: string }>;
+  mcpEnabled?: boolean;
 }): string {
   const { values } = options;
   const suggestedRules = options.suggestedRules ?? [];
@@ -194,6 +199,7 @@ export function renderMonitorForm(options: {
         <select id="monitor-source-type" name="source_type">
           <option value="web_html">Public web page</option>
           <option value="connected_app">Connected app</option>
+          ${options.mcpEnabled ? '<option value="mcp">MCP server</option>' : ''}
         </select>
       </div>
       <div class="form-field">
@@ -288,6 +294,7 @@ export async function handleNewMonitorPage(c: Context<AppEnv>): Promise<Response
           values,
           suggestedRules: playbook?.suggestedRules,
           connections,
+          mcpEnabled: monitorSourceTypeEnabled(c.env, 'mcp', user.id),
         })}
       </section>
       <p><a href="/app/playbooks">Playbooks</a> · <a href="/app">Back to dashboard</a></p>
@@ -333,7 +340,14 @@ export async function handleCreateMonitor(c: Context<AppEnv>): Promise<Response>
 
   let monitorId: string;
   try {
-    const monitor = await createMonitor(c.env.DB, user.id, user.plan, parsed.value);
+    const monitor = await createMonitor(
+      c.env.DB,
+      user.id,
+      user.plan,
+      parsed.value,
+      Date.now(),
+      c.env,
+    );
     monitorId = monitor.id;
   } catch (error) {
     if (error instanceof DomainError) {
@@ -849,6 +863,7 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
             webhook_retry_base_seconds: monitor.webhook_retry_base_seconds,
             review_required: monitor.review_required,
           },
+          mcpEnabled: monitorSourceTypeEnabled(c.env, 'mcp', user.id),
         })}
       </section>
       <section class="report-window">
@@ -1012,7 +1027,15 @@ export async function handleUpdateMonitor(c: Context<AppEnv>): Promise<Response>
     });
   }
   try {
-    const updated = await updateMonitor(c.env.DB, user.id, monitorId, user.plan, parsed.value);
+    const updated = await updateMonitor(
+      c.env.DB,
+      user.id,
+      monitorId,
+      user.plan,
+      parsed.value,
+      Date.now(),
+      c.env,
+    );
     if (!updated) {
       return errorPage(
         c,

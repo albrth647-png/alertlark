@@ -1,6 +1,7 @@
 import type { Env } from '../shared/env';
 
-export type ConnectorAuthType = 'oauth' | 'api_key' | 'custom_oauth' | 'custom_api' | 'mcp';
+export type ConnectorAuthType =
+  'oauth' | 'api_key' | 'custom_oauth' | 'custom_api' | 'mcp' | 'webmcp';
 
 export interface ProviderMetadata {
   id: string;
@@ -96,6 +97,22 @@ export const PROVIDERS: readonly ProviderMetadata[] = [
     pilot: true,
   },
   {
+    id: 'mcp',
+    displayName: 'MCP server',
+    authType: 'mcp',
+    defaultScopes: 'read',
+    supportsRefresh: false,
+    pilot: false,
+  },
+  {
+    id: 'webmcp',
+    displayName: 'WebMCP (browser)',
+    authType: 'webmcp',
+    defaultScopes: 'read',
+    supportsRefresh: false,
+    pilot: false,
+  },
+  {
     id: 'fake',
     displayName: 'Fake (dev/test)',
     authType: 'api_key',
@@ -162,14 +179,21 @@ export function providerEnabled(env: Env, providerId: string): boolean {
   if (!connectorsEnabled(env)) return false;
   if (!providerAllowedByAllowlist(env, providerId)) return false;
   if (
-    (providerId === 'custom_api' || providerId === 'custom_oauth' || providerId === 'mcp') &&
+    (providerId === 'custom_api' ||
+      providerId === 'custom_oauth' ||
+      providerId === 'mcp' ||
+      providerId === 'webmcp') &&
     !customConnectorsEnabled(env)
   ) {
     return false;
   }
   const key = `CONNECTORS_${providerId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ENABLED`;
   const raw = (env as unknown as Record<string, string | undefined>)[key];
-  if (raw === undefined || raw.trim() === '') return true;
+  if (raw === undefined || raw.trim() === '') {
+    // MCP/WebMCP stay disabled by default until explicitly enabled.
+    if (providerId === 'mcp' || providerId === 'webmcp') return false;
+    return true;
+  }
   const normalized = raw.trim().toLowerCase();
   return (
     normalized !== 'false' && normalized !== '0' && normalized !== 'off' && normalized !== 'no'
@@ -179,4 +203,25 @@ export function providerEnabled(env: Env, providerId: string): boolean {
 export function listEnabledProviders(env: Env): ProviderMetadata[] {
   if (!connectorsEnabled(env)) return [];
   return PROVIDERS.filter((provider) => providerEnabled(env, provider.id));
+}
+
+/**
+ * Source types with a real, supported extraction path. WebMCP is deliberately
+ * excluded until a genuine browser/WebMCP adapter exists; the HTTP MCP alias is
+ * not sufficient.
+ */
+function monitorSourceTypeSupported(sourceType: string): boolean {
+  return sourceType === 'web_html' || sourceType === 'connected_app' || sourceType === 'mcp';
+}
+
+export function monitorSourceTypeEnabled(
+  env: Env | undefined,
+  sourceType: string,
+  userId?: string,
+): boolean {
+  if (sourceType === 'web_html' || sourceType === 'connected_app') return true;
+  if (!monitorSourceTypeSupported(sourceType)) return false;
+  if (!env) return false;
+  if (!connectorsBetaAllowed(env, userId)) return false;
+  return providerEnabled(env, sourceType);
 }
