@@ -105,7 +105,11 @@ export async function mcpRpc(
   headers: McpHeaders = {},
   signal?: AbortSignal,
   timeoutMs: number = MCP_DEFAULT_TIMEOUT_MS,
+  sessionId?: string,
+  onSessionId?: (id: string) => void,
 ): Promise<unknown> {
+  const requestHeaders: McpHeaders = { ...headers };
+  if (sessionId) requestHeaders['Mcp-Session-Id'] = sessionId;
   const id = nextId++;
   const body = { jsonrpc: '2.0', id, method, params };
   const controller = new AbortController();
@@ -115,7 +119,7 @@ export async function mcpRpc(
   try {
     response = await fetcher(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...requestHeaders },
       body: JSON.stringify(body),
       signal: combinedSignal,
     });
@@ -126,6 +130,8 @@ export async function mcpRpc(
   if (!response.ok) {
     throw new Error(`mcp_http_error:${response.status}`);
   }
+  const responseSessionId = response.headers.get('mcp-session-id');
+  if (responseSessionId && onSessionId) onSessionId(responseSessionId);
   const contentType = response.headers.get('content-type') ?? '';
   const text = await readResponseText(response);
   let json: McpJsonRpcResponse;
@@ -161,7 +167,10 @@ export async function mcpInitialize(
   url: string,
   headers: McpHeaders = {},
   signal?: AbortSignal,
-): Promise<unknown> {
+  sessionId?: string,
+  onSessionId?: (id: string) => void,
+): Promise<{ result: unknown; sessionId: string | null }> {
+  let capturedSessionId: string | null = sessionId ?? null;
   const result = await mcpRpc(
     fetcher,
     url,
@@ -173,13 +182,19 @@ export async function mcpInitialize(
     },
     headers,
     signal,
+    MCP_DEFAULT_TIMEOUT_MS,
+    sessionId,
+    (id) => {
+      capturedSessionId = id;
+      if (onSessionId) onSessionId(id);
+    },
   );
   try {
     await mcpNotify(fetcher, url, 'notifications/initialized', {}, headers, signal);
   } catch {
     // Notifications are best-effort; ignore transport errors.
   }
-  return result;
+  return { result, sessionId: capturedSessionId };
 }
 
 export async function mcpListResources(
@@ -187,8 +202,9 @@ export async function mcpListResources(
   url: string,
   headers: McpHeaders = {},
   signal?: AbortSignal,
+  sessionId?: string,
 ): Promise<McpResource[]> {
-  const result = (await mcpRpc(fetcher, url, 'resources/list', {}, headers, signal)) as {
+  const result = (await mcpRpc(fetcher, url, 'resources/list', {}, headers, signal, MCP_DEFAULT_TIMEOUT_MS, sessionId)) as {
     resources?: McpResource[];
   } | null;
   return result?.resources ?? [];
@@ -200,8 +216,9 @@ export async function mcpReadResource(
   uri: string,
   headers: McpHeaders = {},
   signal?: AbortSignal,
+  sessionId?: string,
 ): Promise<string> {
-  const result = (await mcpRpc(fetcher, url, 'resources/read', { uri }, headers, signal)) as {
+  const result = (await mcpRpc(fetcher, url, 'resources/read', { uri }, headers, signal, MCP_DEFAULT_TIMEOUT_MS, sessionId)) as {
     contents?: McpResourceContent[];
   } | null;
   const contents = result?.contents ?? [];
@@ -219,8 +236,9 @@ export async function mcpListTools(
   url: string,
   headers: McpHeaders = {},
   signal?: AbortSignal,
+  sessionId?: string,
 ): Promise<McpTool[]> {
-  const result = (await mcpRpc(fetcher, url, 'tools/list', {}, headers, signal)) as {
+  const result = (await mcpRpc(fetcher, url, 'tools/list', {}, headers, signal, MCP_DEFAULT_TIMEOUT_MS, sessionId)) as {
     tools?: McpTool[];
   } | null;
   return result?.tools ?? [];
@@ -233,6 +251,7 @@ export async function mcpCallTool(
   args: Record<string, unknown> = {},
   headers: McpHeaders = {},
   signal?: AbortSignal,
+  sessionId?: string,
 ): Promise<string> {
   const result = (await mcpRpc(
     fetcher,
@@ -241,6 +260,8 @@ export async function mcpCallTool(
     { name, arguments: args },
     headers,
     signal,
+    MCP_DEFAULT_TIMEOUT_MS,
+    sessionId,
   )) as { content?: Array<{ type?: string; text?: string }>; isError?: boolean } | null;
   if (result?.isError) {
     throw new Error('mcp_tool_error');

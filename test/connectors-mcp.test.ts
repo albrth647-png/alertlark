@@ -73,7 +73,7 @@ describe('connectors MCP client', () => {
       );
     };
     const result = await mcpInitialize(fetcher, 'https://mcp.example/mcp');
-    expect(result).toEqual({ protocolVersion: '2025-03-26' });
+    expect(result.result).toEqual({ protocolVersion: '2025-03-26' });
     expect(calls).toContain('initialize');
     expect(calls).toContain('notifications/initialized');
   });

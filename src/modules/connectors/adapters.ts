@@ -80,13 +80,14 @@ export const mcpAdapter: ConnectorAdapter = {
   async listResources(connection, keyring, fetcher) {
     const url = mcpServerUrl(connection);
     const headers = await mcpHeaders(connection, keyring);
-    await mcpInitialize(fetcher, url, headers);
-    return mcpListResources(fetcher, url, headers);
+    const init = await mcpInitialize(fetcher, url, headers);
+    return mcpListResources(fetcher, url, headers, undefined, init.sessionId ?? undefined);
   },
   async getSnapshot(connection, config, keyring, fetcher) {
     const url = mcpServerUrl(connection);
     const headers = await mcpHeaders(connection, keyring);
-    await mcpInitialize(fetcher, url, headers);
+    const init = await mcpInitialize(fetcher, url, headers);
+    const sessionId = init.sessionId ?? undefined;
 
     const resourceUri = typeof config.resourceUri === 'string' ? config.resourceUri : undefined;
     const toolName = typeof config.toolName === 'string' ? config.toolName : undefined;
@@ -97,19 +98,19 @@ export const mcpAdapter: ConnectorAdapter = {
 
     let content: string;
     if (resourceUri) {
-      content = await mcpReadResource(fetcher, url, resourceUri, headers);
+      content = await mcpReadResource(fetcher, url, resourceUri, headers, undefined, sessionId);
     } else if (toolName) {
-      content = await mcpCallTool(fetcher, url, toolName, toolArgs, headers);
+      content = await mcpCallTool(fetcher, url, toolName, toolArgs, headers, undefined, sessionId);
     } else {
-      const resources = await mcpListResources(fetcher, url, headers);
+      const resources = await mcpListResources(fetcher, url, headers, undefined, sessionId);
       if (resources.length > 0 && resources[0]?.uri) {
-        content = await mcpReadResource(fetcher, url, resources[0].uri, headers);
+        content = await mcpReadResource(fetcher, url, resources[0].uri, headers, undefined, sessionId);
       } else {
-        const tools = await mcpListTools(fetcher, url, headers);
+        const tools = await mcpListTools(fetcher, url, headers, undefined, sessionId);
         if (tools.length === 0 || !tools[0]?.name) {
           throw new Error('mcp_no_resources_or_tools');
         }
-        content = await mcpCallTool(fetcher, url, tools[0].name, {}, headers);
+        content = await mcpCallTool(fetcher, url, tools[0].name, {}, headers, undefined, sessionId);
       }
     }
 
