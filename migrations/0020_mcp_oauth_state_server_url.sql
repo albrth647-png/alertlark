@@ -1,0 +1,2 @@
+-- Add server_url to oauth_connection_states for MCP OAuth discovery (RFC 8707 resource).
+ALTER TABLE oauth_connection_states ADD COLUMN server_url TEXT CHECK (server_url IS NULL OR length(server_url) <= 2048);

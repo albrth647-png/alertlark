@@ -1,4 +1,6 @@
 import type { Env } from '../shared/env';
+import { discoverMcpOAuth } from './mcp-oauth';
+import type { Fetcher } from './mcp-oauth';
 
 export interface OAuthProviderConfig {
   authorizationEndpoint: string;
@@ -97,4 +99,26 @@ export function getOAuthConfig(
     supportsPkce: base.supportsPkce,
     extraAuthorizeParams: base.extraAuthorizeParams,
   };
+}
+
+export async function getMcpOAuthConfig(
+  serverUrl: string,
+  clientId: string,
+  fetcher: Fetcher = fetch,
+): Promise<OAuthProviderConfig | null> {
+  try {
+    const discovery = await discoverMcpOAuth(serverUrl, fetcher);
+    if (!discovery.authorizationEndpoint || !discovery.tokenEndpoint) return null;
+    return {
+      authorizationEndpoint: discovery.authorizationEndpoint,
+      tokenEndpoint: discovery.tokenEndpoint,
+      revokeEndpoint: discovery.revocationEndpoint ?? undefined,
+      clientId,
+      scopes: 'mcp:tools mcp:resources',
+      supportsPkce: true,
+      extraAuthorizeParams: { resource: serverUrl },
+    };
+  } catch {
+    return null;
+  }
 }

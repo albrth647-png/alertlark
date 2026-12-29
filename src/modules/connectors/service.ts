@@ -469,6 +469,7 @@ export interface OAuthStateRow {
   auth_type: string;
   connection_id: string | null;
   pkce_verifier_enc: string | null;
+  server_url: string | null;
   return_to: string;
   expires_at: number;
   used_at: number | null;
@@ -486,6 +487,7 @@ export async function createOAuthState(
     pkceVerifierEnc?: string | null;
     keyring?: Keyring;
     connectionId?: string | null;
+    serverUrl?: string | null;
     returnTo?: string;
     expiresAt: number;
     now?: number;
@@ -509,8 +511,8 @@ export async function createOAuthState(
   const returnTo = input.returnTo ?? '/app/connections';
   await db
     .prepare(
-      `INSERT INTO oauth_connection_states (state_hash, user_id, provider, auth_type, connection_id, pkce_verifier_enc, return_to, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO oauth_connection_states (state_hash, user_id, provider, auth_type, connection_id, pkce_verifier_enc, server_url, return_to, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       input.stateHash,
@@ -519,6 +521,7 @@ export async function createOAuthState(
       authType,
       input.connectionId ?? null,
       pkceEnc,
+      input.serverUrl ?? null,
       returnTo,
       input.expiresAt,
       now,

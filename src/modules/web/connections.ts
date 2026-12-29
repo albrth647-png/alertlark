@@ -27,7 +27,7 @@ import {
   stateHash,
   buildAuthorizeUrl,
 } from '../connectors/oauth';
-import { getOAuthConfig } from '../connectors/oauth-config';
+import { getOAuthConfig, getMcpOAuthConfig } from '../connectors/oauth-config';
 import { exchangeAuthorizationCode, revokeToken as revokeOAuthToken } from '../connectors/oauth';
 import { readAccessToken } from '../connectors/service';
 import { openSecret, buildTokenAad } from '../connectors/crypto';
@@ -221,12 +221,28 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
     return c.redirect('/app/connections?error=provider_disabled', 303);
   }
   const meta = listEnabledProviders(c.env).find((p) => p.id === provider);
-  if (!meta || (meta.authType !== 'oauth' && meta.authType !== 'custom_oauth')) {
+  if (
+    !meta ||
+    (meta.authType !== 'oauth' &&
+      meta.authType !== 'custom_oauth' &&
+      meta.authType !== 'mcp')
+  ) {
     return c.redirect('/app/connections?error=oauth_not_supported', 303);
   }
   const form = await parseFormBody(c);
   const shop = form?.shop?.trim();
-  const config = getOAuthConfig(provider, c.env, shop);
+  const serverUrl = form?.server_url?.trim();
+  let config = getOAuthConfig(provider, c.env, shop);
+  if (provider === 'mcp') {
+    if (!serverUrl) {
+      return c.redirect('/app/connections?error=missing_server_url', 303);
+    }
+    const clientId = c.env.CONNECTOR_MCP_CLIENT_ID;
+    if (!clientId) {
+      return c.redirect('/app/connections?error=provider_not_configured', 303);
+    }
+    config = await getMcpOAuthConfig(serverUrl, clientId, (u, i) => fetch(u, i));
+  }
   if (!config) {
     return c.redirect('/app/connections?error=provider_not_configured', 303);
   }
@@ -254,6 +270,7 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
     codeVerifier: pkce?.verifier ?? null,
     keyring,
     connectionId: reconnectId,
+    serverUrl: provider === 'mcp' ? serverUrl ?? null : null,
     returnTo,
     expiresAt,
     now,
@@ -333,8 +350,21 @@ export async function handleOAuthCallback(
       return c.redirect('/app/connections?error=invalid_state', 303);
     }
   }
-  const config = getOAuthConfig(provider, c.env);
+  let config = getOAuthConfig(provider, c.env);
+  if (provider === 'mcp') {
+    if (!row.server_url) {
+      await clearOAuthStateVerifier(c.env.DB, row.state_hash);
+      return c.redirect('/app/connections?error=missing_server_url', 303);
+    }
+    const clientId = c.env.CONNECTOR_MCP_CLIENT_ID;
+    if (!clientId) {
+      await clearOAuthStateVerifier(c.env.DB, row.state_hash);
+      return c.redirect('/app/connections?error=provider_not_configured', 303);
+    }
+    config = await getMcpOAuthConfig(row.server_url, clientId, fetcher);
+  }
   if (!config) {
+    await clearOAuthStateVerifier(c.env.DB, row.state_hash);
     return c.redirect('/app/connections?error=provider_not_configured', 303);
   }
   const appUrl = c.env.APP_URL ?? new URL(c.req.url).origin;
@@ -348,6 +378,7 @@ export async function handleOAuthCallback(
       code,
       redirectUri,
       codeVerifier: codeVerifier ?? '',
+      resource: row.server_url ?? undefined,
       fetcher,
     });
   } catch {

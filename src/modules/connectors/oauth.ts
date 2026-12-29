@@ -105,6 +105,7 @@ export async function exchangeAuthorizationCode(params: {
   code: string;
   redirectUri: string;
   codeVerifier?: string;
+  resource?: string;
   fetcher?: Fetcher;
 }): Promise<TokenResponse> {
   const fetcher = params.fetcher ?? ((url, init) => fetch(url, init));
@@ -116,6 +117,7 @@ export async function exchangeAuthorizationCode(params: {
   };
   if (params.codeVerifier) body.code_verifier = params.codeVerifier;
   if (params.clientSecret) body.client_secret = params.clientSecret;
+  if (params.resource) body.resource = params.resource;
   return postForm(params.tokenUrl, body, fetcher);
 }
 
@@ -124,6 +126,7 @@ export async function refreshAccessToken(params: {
   clientId: string;
   clientSecret?: string | null;
   refreshToken: string;
+  resource?: string;
   fetcher?: Fetcher;
 }): Promise<TokenResponse> {
   const fetcher = params.fetcher ?? ((url, init) => fetch(url, init));
@@ -133,6 +136,7 @@ export async function refreshAccessToken(params: {
     client_id: params.clientId,
   };
   if (params.clientSecret) body.client_secret = params.clientSecret;
+  if (params.resource) body.resource = params.resource;
   return postForm(params.tokenUrl, body, fetcher);
 }
 
