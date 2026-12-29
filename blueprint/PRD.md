@@ -23,7 +23,7 @@
 | Starter | $19 | 15 | 1 h | 90 días | 10 |
 | Pro | $49 | 60 | 15 min | 365 días | 50 |
 
-**Conectores (WIP en rama `feat/connectors`, no desplegado):** Starter permite 8 monitores conectados, 5 conexiones y 48 checks conectados/día; Pro permite 30 monitores conectados, 15 conexiones y 48 checks conectados/día. `CONNECTORS_ENABLED=false` hasta cierre de C6.
+**Conectores (activados en producción el 2026-12-29 en beta cerrada):** Starter permite 8 monitores conectados, 5 conexiones y 48 checks conectados/día; Pro permite 30 monitores conectados, 15 conexiones y 48 checks conectados/día. `CONNECTORS_ENABLED=true` solo con allowlist `CONNECTORS_BETA_USER_IDS` (cuenta fundadora); MCP/WebMCP siguen apagados.
 | Agency (Fase 5) | $99 tentativo | 250 | 5 min | A revisar en Fase 5 | A revisar en Fase 5 |
 
 - **Free con 1 monitor activo total:** el plan gratuito permite 1 monitor activo en total, ya sea web o del agente lector; no se suman un monitor web y uno de agente. Los límites de intervalo son los mismos por plan (Free 6 h, Starter 1 h, Pro 15 min).
