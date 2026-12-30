@@ -1,5 +1,7 @@
 # Plan de auditoría completa — AlertLark
 
+> **Histórico (2026-12-30):** plan fechado antes de la activación de conectores y Web Bot Auth; menciona `CONNECTORS_ENABLED=false` y `0008` pendiente. Estado real vigente en [docs/ops/status-clarification-2026-12-30.md](../ops/status-clarification-2026-12-30.md) y plan vigente en [alertlark-enterprise-audit-plan-2026-12-30.md](alertlark-enterprise-audit-plan-2026-12-30.md).
+
 Fecha: 2026-12-26
 Rama de trabajo: `feat/connectors`
 Alcance: Fases 1–3 implementadas + conectores C4–C6.

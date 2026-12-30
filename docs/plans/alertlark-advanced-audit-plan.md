@@ -1,5 +1,7 @@
 # Plan de auditoría avanzada — AlertLark
 
+> **Histórico/superado (2026-12-30):** este plan describe el estado anterior (migraciones `0001`–`0007`, `0008` pendiente, `CONNECTORS_ENABLED=false`, C1–C5 futuros). El plan vigente es [alertlark-enterprise-audit-plan-2026-12-30.md](alertlark-enterprise-audit-plan-2026-12-30.md). Estado real vigente en [docs/ops/status-clarification-2026-12-30.md](../ops/status-clarification-2026-12-30.md): conectores activos solo en beta cerrada del fundador (`CONNECTORS_ENABLED=true`, MCP/WebMCP apagados), Web Bot Auth WB-1–WB-4 activos en `workers.dev` (`WEB_BOT_AUTH_ENABLED=true`, WB-5/dominio propio pendiente), `0001`–`0022` aplicadas según documentación operativa. No usar los flags de este documento para ejecutar una auditoría actual.
+
 **Fecha:** 2026-12-27
 **Estado:** Propuesta — pendiente de aprobación. No ejecuta la auditoría ni modifica código, configuración, flags ni migraciones.
 **Bases a auditar:**

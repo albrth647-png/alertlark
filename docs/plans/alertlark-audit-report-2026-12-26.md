@@ -1,5 +1,7 @@
 # Informe de auditoría — AlertLark
 
+> **Histórico:** este informe refleja el estado del 2026-12-26 (`CONNECTORS_ENABLED=false`, `0008` sin aplicar, rama `feat/connectors`). No describe el estado vigente; ver [docs/ops/status-clarification-2026-12-30.md](../ops/status-clarification-2026-12-30.md) y el plan vigente [alertlark-enterprise-audit-plan-2026-12-30.md](alertlark-enterprise-audit-plan-2026-12-30.md).
+
 Fecha: 2026-12-26
 Rama: `feat/connectors`
 Commit base: `1840031` (árbol de trabajo con cambios sin commit)

@@ -1,5 +1,7 @@
 # Project Plan: AlertLark — Remediación de auditoría y cierre de lanzamiento
 
+> **Nota de estado (2026-12-30):** las menciones a `CONNECTORS_ENABLED=false` o conectores “no desplegados” son históricas. Estado vigente en [docs/ops/status-clarification-2026-12-30.md](../ops/status-clarification-2026-12-30.md): conectores activos solo en beta cerrada del fundador (`CONNECTORS_ENABLED=true`, MCP/WebMCP apagados); Web Bot Auth WB-1–WB-4 activos en `workers.dev` (`WEB_BOT_AUTH_ENABLED=true`, WB-5/dominio propio y la integración con jobs pendientes); migraciones `0001`–`0022` aplicadas según documentación operativa del 2026-12-29; P9 diferida y P10–P13 pendientes de evidencia.
+
 **Generated:** 2026-12-25
 **Status:** Active — P1–P8 completados (2026-12-25); P9 diferida por decisión del fundador (2026-12-27) con trigger aprobado el 2026-12-28; P10–P13 pendientes
 **Owner:** @albrth647-png

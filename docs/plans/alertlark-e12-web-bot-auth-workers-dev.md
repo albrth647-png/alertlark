@@ -1,6 +1,6 @@
 # Plan E12 — Web Bot Auth sobre `workers.dev` (sin dominio propio)
 
-**Fecha:** 2026-12-29. **Estado:** WB-1 a WB-4 implementados en local (13 tests en verde). Secrets configurados en producción (`WEB_BOT_AUTH_PRIVATE_KEY`, `WEB_BOT_AUTH_KEY_ID`). Flag `WEB_BOT_AUTH_ENABLED=false` (apagado). WB-5 diferido (requiere dominio propio). Dry-run OK.
+**Fecha:** 2026-12-29. **Estado (actualizado 2026-12-30):** WB-1 a WB-4 implementados en `src/modules/webbotauth/` (tests `test/webbotauth*.test.ts`), **flag `WEB_BOT_AUTH_ENABLED=true` en `wrangler.toml`** y well-known público verificado el 2026-12-30 (`GET https://alertlark.relvidra.workers.dev/.well-known/http-message-signatures-directory` → 200 con clave `OKP/Ed25519`). Secrets configurados en producción (`WEB_BOT_AUTH_PRIVATE_KEY`, `WEB_BOT_AUTH_KEY_ID`). **WB-5 diferido** (requiere dominio propio/Cloudflare Verified Bots). La integración de firma/proxy con jobs del agente está pendiente y el agente tiene `AGENT_READER_ENABLED=false`; riesgos abiertos: `POST /api/v1/web-bot-auth/sign` sin autenticación en `src/app.ts` y rotación con clave anterior incompleta en `service.ts`. Ver [docs/ops/status-clarification-2026-12-30.md](../ops/status-clarification-2026-12-30.md). El estado anterior “flag `WEB_BOT_AUTH_ENABLED=false`” es histórico.
 
 ## 1. Objetivo
 

@@ -1,5 +1,7 @@
 # Security — AlertLark
 
+> **Estado vigente (2026-12-30):** ver [docs/ops/status-clarification-2026-12-30.md](../docs/ops/status-clarification-2026-12-30.md). **Web Bot Auth WB-1–WB-4 implementados con `WEB_BOT_AUTH_ENABLED=true` en el repo y well-known público activo en `workers.dev`** (WB-5/dominio propio diferido); **conectores activos solo en beta cerrada del fundador** (`CONNECTORS_ENABLED=true` con allowlist, `CONNECTORS_CUSTOM_ENABLED=true`, `CONNECTOR_TOKEN_KEY_VERSION=1`); **MCP/WebMCP apagados** en la beta y WebMCP sin adaptador real. Las referencias a `CONNECTORS_ENABLED=false` o “conectores WIP no desplegados” en párrafos históricos describen el estado previo al 2026-12-29.
+
 ## Activos sensibles
 
 | Activo | Clasificación | Dónde se guarda |
@@ -65,9 +67,18 @@
 - **Respuesta a incidentes:** 1) deshabilitar pagos (`PAYMENTS_ENABLED=false`) si aplica; 2) deshabilitar o revocar links de evidencia (`EVIDENCE_REPORTS_ENABLED=false` y revocar reportes afectados) si hay fuga; 3) rotar secretos afectados (incluido `webhook_secret` de monitores si aplica); 4) revocar sesiones y API keys; 5) hacer rollback del Worker; 6) restaurar D1 desde export si hubo corrupción; 7) notificar a usuarios afectados si hubo acceso a datos personales; 8) registrar el incidente en [MEMORY](MEMORY.md).
 - **Dependencias:** mantener dependencias mínimas; ejecutar `npm audit --omit=dev` en CI; revisar actualizaciones de Wrangler/Hono antes de aplicar; no usar paquetes abandonados para auth o criptografía.
 
-## Conectores (WIP en rama `feat/connectors`)
+## Conectores (beta cerrada desde el 2026-12-29)
 
 - Tokens OAuth y API keys se cifran con AES-256-GCM y AAD canónico (`connection_id:provider:token_type`); el verifier PKCE se cifra con AAD `pkce_verifier`. No se registran secretos en logs, auditoría ni HTML.
 - OAuth usa state hasheado de un solo uso, expiración 10 min, binding a sesión/provider, PKCE S256, redirect URI fijo y scopes de solo lectura.
 - Custom API/OAuth valida URL inicial y cada redirección, bloquea hosts privados y limita respuesta a 200 KB y 10 s.
-- `CONNECTORS_ENABLED=false` por defecto; allowlist, beta users y custom connectors aplican en todas las capas.
+- `CONNECTORS_ENABLED=true` en producción solo en beta cerrada para el fundador (`CONNECTORS_BETA_USER_IDS` con su cuenta); allowlist de proveedores (`CONNECTORS_PROVIDERS`) y `CONNECTORS_CUSTOM_ENABLED=true` aplican en todas las capas. Los proveedores OAuth esperan sus `CONNECTOR_*_CLIENT_ID`/`_SECRET`; `custom_api` es el único operativo hoy con token de usuario. **MCP/WebMCP permanecen apagados** en la beta actual (`CONNECTORS_MCP_*`/`CONNECTORS_WEBMCP_*` ausentes; `providerEnabled()` devuelve false por defecto) y WebMCP no tiene adaptador real (`monitorSourceTypeSupported()` lo excluye). Ver [docs/ops/status-clarification-2026-12-30.md](../docs/ops/status-clarification-2026-12-30.md).
+
+## Web Bot Auth (WB-1–WB-4 activos en `workers.dev`; WB-5 diferido)
+
+- **Activos:** `WEB_BOT_AUTH_PRIVATE_KEY` (PKCS#8 Ed25519 en base64, solo en Cloudflare Worker Secrets; nunca en repo ni D1) y `WEB_BOT_AUTH_KEY_ID`; el directorio `GET /.well-known/http-message-signatures-directory` publica solo la clave pública JWKS (`OKP/Ed25519`). Well-known público verificado el 2026-12-30.
+- **Riesgos abiertos detectados el 2026-12-30 (no corregidos; entran en la auditoría):**
+  1. `POST /api/v1/web-bot-auth/sign` está montado en `src/app.ts` sin middleware de autenticación ni autorización por job; con el flag activo firma cualquier `target_url` HTTPS (posible oráculo de firma/abuso). No debe usarse con el agente hasta añadir autenticación, allowlist/consentimiento y autorización por job.
+  2. El flujo no está ligado a `agent_keys` ni a jobs autorizados y registra `target_url` en logs (`webbotauth.signed`); revisar exposición de datos y minimización.
+  3. `WEB_BOT_AUTH_KEY_ID_PREVIOUS` se contempla en `service.ts`, pero `importPrivateKey(env, false)` devuelve `null` y la clave privada anterior no se importa; la rotación con dos claves no funciona aún.
+- **Límite de dominio:** sin dominio propio no hay registro en Cloudflare Verified Bots; no prometer reconocimiento automático por Bot Management. El protocolo RFC 9421 funciona en `workers.dev` para verificadores manuales que consulten el well-known.
