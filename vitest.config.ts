@@ -25,6 +25,7 @@ export default defineConfig(async () => {
         'blueprint/**',
         'test/a11y/**',
         'test/route-contract.test.ts',
+        'test/audit-local.test.ts',
       ],
       setupFiles: ['./test/apply-migrations.ts'],
       // Integration tests issue many sequential D1 requests; under parallel Workers load a
