@@ -5,9 +5,15 @@ on:
   push:
     branches: [master]
   schedule:
-    # Weekly D1 export as a CI artifact (Sundays 03:00 UTC).
+    # Weekly D1 export to private B2 (Sundays 03:00 UTC).
     - cron: '0 3 * * 0'
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy both Workers to production (manual gate)
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   checks:
@@ -27,12 +33,12 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Validate operational scripts
-        run: bash -n scripts/d1-restore-drill.sh scripts/worker-rollback.sh scripts/lightpanda-nav-check.sh && node --check scripts/lightpanda-click-nav.mjs
+        run: bash -n scripts/d1-restore-drill.sh scripts/worker-rollback.sh scripts/lightpanda-nav-check.sh && node --check scripts/lightpanda-click-nav.mjs && node --check scripts/b2-upload-backup.mjs
       - run: npx wrangler deploy --dry-run
       - run: npx wrangler deploy --dry-run --config paygate-worker/wrangler.toml
 
   d1-backup:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deploy != true))
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -45,21 +51,24 @@ jobs:
       - name: Export D1 backup
         run: |
           mkdir -p backups
-          npx wrangler d1 export alertlark-db --remote --output "backups/alertlark-$(date -u +%Y%m%dT%H%M%SZ).sql"
+          file="backups/alertlark-$(date -u +%Y%m%dT%H%M%SZ).sql"
+          npx wrangler d1 export alertlark-db --remote --output "$file"
+          echo "BACKUP_FILE=$file" >> "$GITHUB_ENV"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Upload D1 backup artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: d1-backup-${{ github.run_id }}
-          path: backups/*.sql
-          retention-days: 30
-          if-no-files-found: error
+      - name: Upload D1 backup to private B2
+        run: node scripts/b2-upload-backup.mjs "$BACKUP_FILE" d1-backups
+        env:
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          B2_REGION: ${{ secrets.B2_REGION }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_APPLICATION_KEY_ID: ${{ secrets.B2_APPLICATION_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
 
   deploy:
     needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy == true && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -72,17 +81,20 @@ jobs:
       - name: Backup D1 before deploy
         run: |
           mkdir -p backups
-          npx wrangler d1 export alertlark-db --remote --output "backups/alertlark-pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).sql"
+          file="backups/alertlark-pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).sql"
+          npx wrangler d1 export alertlark-db --remote --output "$file"
+          echo "BACKUP_FILE=$file" >> "$GITHUB_ENV"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Upload pre-deploy D1 backup
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: d1-pre-deploy-${{ github.run_id }}
-          path: backups/*.sql
-          retention-days: 30
-          if-no-files-found: error
+      - name: Upload pre-deploy D1 backup to private B2
+        run: node scripts/b2-upload-backup.mjs "$BACKUP_FILE" d1-pre-deploy
+        env:
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          B2_REGION: ${{ secrets.B2_REGION }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_APPLICATION_KEY_ID: ${{ secrets.B2_APPLICATION_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
       - name: Deploy Worker to Cloudflare
         run: npx wrangler deploy
         env:
