@@ -1,7 +1,7 @@
 # Plan de auditoría integral estilo gran empresa — AlertLark
 
 **Fecha:** 2026-12-30  
-**Estado:** propuesta para aprobación del fundador. **No ejecuta** la auditoría ni modifica código, flags, migraciones o producción.  
+**Estado:** aprobado por el fundador; fases 1–3 (local/offline, staging local sintético y producción solo lectura) ejecutadas el 2026-12-30. Resultados y hallazgos en [audit-findings-2026-12-30.md](../ops/audit-findings-2026-12-30.md). Fases 4–7 pendientes de confirmación.  
 **Supera a:** [plan avanzado 2026-12-27](alertlark-advanced-audit-plan.md) (histórico: describe `0001`–`0007`, `feat/connectors` y C1–C5 como futuros; la realidad ya cambió). Se conserva el registro histórico.
 
 > **Regla de honestidad:** P9–P13, la calibración de Argon2id, la cuota diaria de jobs, las mediciones de dispositivos y la verificación remota no se marcan como cerrados sin evidencia reproducible. La auditoría verifica; no fabrica evidencia ni sustituye asesoría legal, fiscal o contable.

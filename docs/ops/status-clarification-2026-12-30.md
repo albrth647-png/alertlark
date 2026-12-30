@@ -53,7 +53,8 @@
 ## 3. Agente lector y migraciones
 
 - Agente lector Fase 4: Olas 0–4 implementadas en local, con `AGENT_READER_ENABLED=false`; E1–E11 y E15–E16 implementados; E12 parcial según §1; E13/E14 diferidos.
-- Migraciones `0001`–`0022` aplicadas en D1 remota según la documentación y backups recientes; siguiente libre `0023+` con backup previo y aplicación manual. La verificación del esquema remoto y del SHA desplegado es parte de F0 de la auditoría; no se ejecutó ninguna migración en esta aclaración.
+- Migraciones `0001`–`0022` aplicadas en D1 remota según la documentación y backups recientes; siguiente libre `0023+` con backup previo y aplicación manual. Verificado en auditoría de solo lectura del 2026-12-30: D1 remoto con 22 migraciones aplicadas, 0 pendientes y 40 tablas (39 de migraciones + `_cf_KV` interno de Cloudflare); `/health` en 200 con Cron fresco.
+- Workers desplegados el 2026-12-30 a las 02:34Z por el run de CI `52663622991` sobre `d93acd2`: principal `db75140d-8f84-42bc-bfbf-765514eed814` y paygate `45f2cbdc-52dd-4e47-aa3d-2e9d3ea0054b` (incluye el código de `7c03d2c`); antes eran `2f7c7c2f` y `3ccf2c0b`. El despliegue fue automático por push a `master`; ver [audit-findings-2026-12-30.md](audit-findings-2026-12-30.md) (AUD-01).
 - P9 diferida con trigger aprobado; P10–P13 y calibraciones siguen pendientes de evidencia real.
 
 ## 4. Cambios de documentación realizados
@@ -71,3 +72,4 @@
 4. La API de firma registra `target_url` en logs (`webbotauth.signed`); revisar si puede contener datos sensibles y aplicar minimización.
 5. Sin dominio propio no hay registro en Cloudflare Verified Bots; no prometer reconocimiento automático por Bot Management.
 6. MCP/WebMCP deben permanecer apagados hasta decisión explícita y pruebas de seguridad adicionales; el código MCP existente no equivale a función habilitada.
+7. Hallazgos de la auditoría 2026-12-30 (fases 1–3) documentados en [audit-findings-2026-12-30.md](audit-findings-2026-12-30.md): auto-deploy de CI a producción sin protección (AUD-01), backups D1 completos en artefactos de repositorio público (AUD-02), endurecimiento de GitHub desactivado (AUD-08) y defecto de propagación de errores de `scripts/audit-local.sh` (AUD-06), además de los riesgos WBA ya listados arriba.
