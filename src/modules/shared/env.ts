@@ -25,6 +25,8 @@ export interface Env {
   SLO_CRON_STALE_SECONDS?: string;
   CONNECTORS_ENABLED?: string;
   CONNECTORS_PROVIDERS?: string;
+  CONNECTORS_BETA_ALLOWLIST?: string;
+  /** @deprecated Legacy env name; prefer the CONNECTORS_BETA_ALLOWLIST secret. */
   CONNECTORS_BETA_USER_IDS?: string;
   CONNECTORS_CUSTOM_ENABLED?: string;
   CONNECTOR_TOKEN_KEY?: string;

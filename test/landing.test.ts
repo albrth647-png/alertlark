@@ -270,7 +270,7 @@ describe('waitlist', () => {
 });
 
 describe('health', () => {
-  it('returns 200 when the Worker, D1 and the Cron heartbeat are healthy', async () => {
+  it('AUD-12 returns minimal 200 when the Worker, D1 and the Cron heartbeat are healthy', async () => {
     await env.DB.prepare('DELETE FROM cron_heartbeat').run();
     const now = Date.now();
     await env.DB.prepare(
@@ -282,17 +282,6 @@ describe('health', () => {
       .run();
     const response = await SELF.fetch('https://alertlark.test/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      ok: true,
-      app: 'AlertLark',
-      db: 'ok',
-      cron: {
-        last_tick_at: now,
-        last_success_at: now,
-        stale: false,
-        consecutive_failures: 0,
-        stale_after_seconds: 600,
-      },
-    });
+    expect(await response.json()).toEqual({ ok: true, app: 'AlertLark', db: 'ok' });
   });
 });

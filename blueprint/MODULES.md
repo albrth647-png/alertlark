@@ -154,6 +154,9 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | GET | `/.well-known/http-message-signatures-directory` | worker / webbotauth |
 | POST | `/api/v1/web-bot-auth/sign` | api / webbotauth |
 | GET | `/health` | worker |
+| GET | `/.well-known/security.txt` | worker |
+| GET | `/robots.txt` | worker |
+| GET | `/sitemap.xml` | worker |
 | GET | `/assets/app.css` | worker |
 | GET | `/assets/app.js` | worker |
 | GET | `/favicon.svg` | worker |

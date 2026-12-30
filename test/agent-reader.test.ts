@@ -220,7 +220,7 @@ describe('E1 agent reader gate', () => {
     ).toBe(false);
   });
 
-  it('E1-02 agent routes return 404 when disabled', async () => {
+  it('AUD-13 E1-02 agent routes return 404 with a valid API key when disabled', async () => {
     const user = await seedUser();
     const key = await createApiKey(user.cookie);
     const response = await app.request(
@@ -229,6 +229,15 @@ describe('E1 agent reader gate', () => {
       makeEnv({ AGENT_READER_ENABLED: 'false' }),
     );
     expect(response.status).toBe(404);
+  });
+
+  it('AUD-13 E1-02b agent routes return 401 without credentials when disabled', async () => {
+    const response = await app.request(
+      'https://alertlark.test/api/v1/agent/jobs',
+      {},
+      makeEnv({ AGENT_READER_ENABLED: 'false' }),
+    );
+    expect(response.status).toBe(401);
   });
 
   it('E1-03 enabled route respects the beta allowlist', async () => {

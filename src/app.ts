@@ -108,6 +108,7 @@ import {
   handlePublicExport,
 } from './modules/web/exports';
 import { handleClientsPage, handleSaveClientBrand } from './modules/web/clients';
+import { renderRobotsTxt, renderSecurityTxt, renderSitemapXml } from './modules/web/meta';
 import {
   handlePrivacyPage,
   handleRefundPolicyPage,
@@ -391,9 +392,9 @@ export function createApp(dependencies: AppDependencies = {}) {
           age_seconds: cron.age_seconds,
           consecutive_failures: cron.consecutive_failures,
         });
-        return c.json({ ok: false, app: 'AlertLark', db: 'ok', cron }, 503);
+        return c.json({ ok: false, app: 'AlertLark', db: 'ok' }, 503);
       }
-      return c.json({ ok: true, app: 'AlertLark', db: 'ok', cron });
+      return c.json({ ok: true, app: 'AlertLark', db: 'ok' });
     } catch (error) {
       log('error', 'health.db_failed', {
         request_id: c.get('requestId'),
@@ -402,6 +403,24 @@ export function createApp(dependencies: AppDependencies = {}) {
       c.header('Cache-Control', 'no-store');
       return c.json({ ok: false, app: 'AlertLark', db: 'error' }, 503);
     }
+  });
+
+  app.get('/.well-known/security.txt', (c) => {
+    c.header('Content-Type', 'text/plain; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(renderSecurityTxt(c.env.APP_URL, supportEmail(c)));
+  });
+
+  app.get('/robots.txt', (c) => {
+    c.header('Content-Type', 'text/plain; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(renderRobotsTxt(c.env.APP_URL));
+  });
+
+  app.get('/sitemap.xml', (c) => {
+    c.header('Content-Type', 'application/xml; charset=utf-8');
+    c.header('Cache-Control', 'public, max-age=300');
+    return c.body(renderSitemapXml(c.env.APP_URL));
   });
 
   app.get('/assets/app.css', (c) => {
