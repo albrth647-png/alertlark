@@ -153,28 +153,15 @@ describe('C17 SLO Cron heartbeat', () => {
     });
   });
 
-  it('C17-03 /health returns 200 when the heartbeat is fresh', async () => {
+  it('AUD-12 C17-03 /health returns minimal 200 when the heartbeat is fresh', async () => {
     const now = Date.now();
     await seedHeartbeat(now, now);
     const response = await app.request('https://alertlark.test/health', {}, makeEnv());
     expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      ok: boolean;
-      app: string;
-      db: string;
-      cron: { stale: boolean; age_seconds: number; last_success_at: number };
-    };
-    expect(body).toMatchObject({
-      ok: true,
-      app: 'AlertLark',
-      db: 'ok',
-      cron: { stale: false, last_success_at: now },
-    });
-    expect(body.cron.age_seconds).toBeGreaterThanOrEqual(0);
-    expect(body.cron.age_seconds).toBeLessThan(60);
+    expect(await response.json()).toEqual({ ok: true, app: 'AlertLark', db: 'ok' });
   });
 
-  it('C17-04 /health returns 503 when the heartbeat is stale', async () => {
+  it('AUD-12 C17-04 /health returns minimal 503 when the heartbeat is stale without cron detail', async () => {
     const now = Date.now();
     await seedHeartbeat(now - 120_000, now - 120_000);
     const response = await app.request(
@@ -183,34 +170,15 @@ describe('C17 SLO Cron heartbeat', () => {
       makeEnv({ SLO_CRON_STALE_SECONDS: '60' }),
     );
     expect(response.status).toBe(503);
-    const body = (await response.json()) as {
-      ok: boolean;
-      db: string;
-      cron: { stale: boolean; stale_after_seconds: number; age_seconds: number };
-    };
-    expect(body).toMatchObject({
-      ok: false,
-      db: 'ok',
-      cron: { stale: true, stale_after_seconds: 60 },
-    });
-    expect(body.cron.age_seconds).toBeGreaterThanOrEqual(120);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toEqual({ ok: false, app: 'AlertLark', db: 'ok' });
+    expect(body).not.toHaveProperty('cron');
   });
 
-  it('C17-05 /health returns 503 when no heartbeat exists', async () => {
+  it('AUD-12 C17-05 /health returns minimal 503 when no heartbeat exists', async () => {
     const response = await app.request('https://alertlark.test/health', {}, makeEnv());
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
-      ok: false,
-      app: 'AlertLark',
-      db: 'ok',
-      cron: {
-        last_tick_at: null,
-        last_success_at: null,
-        age_seconds: null,
-        stale: true,
-        consecutive_failures: 0,
-      },
-    });
+    expect(await response.json()).toEqual({ ok: false, app: 'AlertLark', db: 'ok' });
   });
 
   it('C17-06 /health returns 503 when D1 fails', async () => {

@@ -148,7 +148,7 @@ export function connectorsProvidersAllowlist(env: Env): string[] {
 }
 
 export function connectorsBetaUsers(env: Env): string[] {
-  return parseAllowlist(env.CONNECTORS_BETA_USER_IDS);
+  return parseAllowlist(env.CONNECTORS_BETA_ALLOWLIST ?? env.CONNECTORS_BETA_USER_IDS);
 }
 
 export function connectorsBetaAllowed(env: Env, userId?: string): boolean {

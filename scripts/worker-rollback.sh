@@ -27,8 +27,8 @@ Options:
 Health check environment:
   ALERTLARK_HEALTH_ATTEMPTS   Attempts before giving up (default 20).
   ALERTLARK_HEALTH_INTERVAL   Seconds between attempts (default 5).
-  A 503 with db=ok and cron.stale=true (or no heartbeat yet) is treated as
-  an expected deployment transition and retried until the first Cron tick.
+  A 503 with db=ok (Cron heartbeat missing or stale) is treated as an
+  expected deployment transition and retried until the first Cron tick.
 
 A real rollback is an operational decision: this script never rolls back unless
 --rollback <id> is supplied, and never rolls back in the default inspection mode.
@@ -126,8 +126,7 @@ check_health() {
       return 0
     fi
     if [[ "$status" == "503" ]] &&
-      grep -Eq '"db"[[:space:]]*:[[:space:]]*"ok"' <<<"$body" &&
-      grep -Eq '"stale"[[:space:]]*:[[:space:]]*true' <<<"$body"; then
+      grep -Eq '"db"[[:space:]]*:[[:space:]]*"ok"' <<<"$body"; then
       echo "Attempt $attempt/$attempts: HTTP 503 with stale or missing Cron heartbeat (expected during the first-tick transition); waiting ${interval}s..." >&2
     else
       echo "Attempt $attempt/$attempts: HTTP $status: $body" >&2

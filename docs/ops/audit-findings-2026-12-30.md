@@ -1,7 +1,7 @@
 # Hallazgos de auditoría — fases 1 a 4 (local, staging local, producción solo lectura y pagos en sandbox local)
 
 **Fecha:** 2026-12-30  
-**Estado:** documento de evidencia y hallazgos de las fases 1–4; las secciones 1–3 y los hallazgos AUD-01..14 describen el estado observado durante las pasadas 1–3 (producción solo lectura). La remediación posterior de AUD-01..05 aprobada por el fundador el 2026-12-30 se registra en [§3.5](#35-remediación-posterior-aprobada-2026-12-30). La **fase 4 (pagos/PayGate en sandbox local con mocks y claves de prueba)** se ejecutó después, sin pago real ni escrituras en producción; sus resultados están en §3.6 y los hallazgos AUD-15..18 en §4. El código/CI corregido está en `master` pendiente de despliegue manual para WBA; el bloque A (AUD-06..08) se corrigió el 2026-12-30 (`scripts/audit-local.sh`, job `static-audit` de CI y endurecimiento de GitHub) y AUD-09..18 siguen abiertos.  
+**Estado:** documento de evidencia y hallazgos de las fases 1–4; las secciones 1–3 y los hallazgos AUD-01..14 describen el estado observado durante las pasadas 1–3 (producción solo lectura). La remediación posterior de AUD-01..05 aprobada por el fundador el 2026-12-30 se registra en [§3.5](#35-remediación-posterior-aprobada-2026-12-30). La **fase 4 (pagos/PayGate en sandbox local con mocks y claves de prueba)** se ejecutó después, sin pago real ni escrituras en producción; sus resultados están en §3.6 y los hallazgos AUD-15..18 en §4. El código/CI corregido está en `master` pendiente de despliegue manual para WBA; el bloque A (AUD-06..08) se corrigió el 2026-12-30 (`scripts/audit-local.sh`, job `static-audit` de CI y endurecimiento de GitHub), el bloque B (AUD-09..14) se corrigió el 2026-12-30 (`security.txt`, `robots.txt`/`sitemap.xml`, allowlist en el secreto de Cloudflare `CONNECTORS_BETA_ALLOWLIST`, `/health` público mínimo con detalle en `/admin`, gate del agente alineado a auth→401 y documentación de recibos/`_cf_KV`) y AUD-15..18 siguen abiertos.  
 **Alcance ejecutado:** fases 1 (auditoría local/offline), 2 (staging local sintético), 3 (producción solo lectura) y 4 (pagos/PayGate en sandbox local con mocks/fixtures RSA) del [plan de auditoría integral](../plans/alertlark-enterprise-audit-plan-2026-12-30.md).  
 **Fuera de alcance en la pasada original:** pago real (P11), verificación contra el dashboard/API real de PayGate, fase 5 (apps Tauri/Android), fase 6 (accesibilidad manual), cambios de flags o migraciones y cambios en producción. Las correcciones AUD-01..05 se aplicaron después con aprobación explícita del fundador, sin desplegar la remediación WBA ni tocar pagos/apps.
 
@@ -126,7 +126,7 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 | AUD-06 — propagación de fallos                | **Corregido en `master` (2026-12-30).** `scripts/audit-local.sh` cuenta fallos por control, sigue ejecutando los 13 pasos y termina con código 1 si alguno falla; test `test/audit-local.test.ts` (2 tests Node en sandbox con shims) cubre éxito y fallo.                                                                                                                                                                                                                                                                                                                                                                                   | `scripts/audit-local.sh`, `test/audit-local.test.ts`, `vitest.a11y.config.ts`.                                                             |
 | AUD-07 — cobertura de CI                      | **Corregido en `master` (2026-12-30).** Nuevo job `static-audit` en CI con herramientas fijadas (gitleaks 8.30.1, actionlint 1.7.12, semgrep 1.190.0 vía pipx, madge 8.0.0 vía npx y shellcheck del runner) que ejecuta knip, depcruise, madge, gitleaks, actionlint, shellcheck y Semgrep; `deploy` depende de `checks` y `static-audit` y `bash -n` incluye `scripts/audit-local.sh`. Verificado localmente (`actionlint`, `shellcheck`, `knip`, `prettier`, `eslint`, `typecheck` y `npm run audit:local` 13/13) y en CI: el job `static-audit` pasó en el PR #13 (run `52735891333`).                                                    | `.github/workflows/ci.yml`, `test/audit-local.test.ts`.                                                                                    |
 | AUD-08 — endurecimiento de GitHub             | **Corregido en GitHub (2026-12-30).** Activados secret scanning, push protection, Dependabot alerts y security updates; `secret_scanning_non_provider_patterns` y `secret_scanning_validity_checks` siguen `disabled` (el PATCH no los habilita). `master` protegida: PR obligatorio con 0 aprobaciones (cuenta solo-founder), checks `checks` y `static-audit` estrictos, `enforce_admins`, sin force-push ni borrado; environment `production` con revisor obligatorio `albrth647-png` y solo ramas protegidas. Verificado con `gh api`.                                                                                                   | Configuración de GitHub (`gh api repos/albrth647-png/alertlark`).                                                                          |
-| AUD-09..18                                    | **Abiertos**, sin cambios en esta remediación. Incluye `security.txt`, `robots.txt`, allowlist, `/health`, contrato del gate del agente, recibos/`_cf_KV` y los hallazgos de Fase 4 **AUD-15..18** (key id prototipo, kill switch en callback, PII en `checkout_url` y proxy de checkout).                                                                                                                                                                                                                                                                                                                                                   | Secciones 4 y 7.                                                                                                                           |
+| AUD-09..18                                    | **AUD-09..14 corregidos en `master` (2026-12-30, bloque B; pendiente de deploy manual):** `security.txt`, `robots.txt`+`sitemap.xml`, allowlist en secreto de Cloudflare `CONNECTORS_BETA_ALLOWLIST`, `/health` mínimo con detalle en `/admin`, gate del agente alineado y recibos/`_cf_KV` documentados. **AUD-15..18 siguen abiertos** (pagos Fase 4).                                                                                                                                                                                                                                                                                     | Secciones 4 y 7.                                                                                                                           |
 
 ### 3.6 Fase 4 — pagos y PayGate en sandbox local
 
@@ -259,6 +259,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 
 ### AUD-09 — Bajo — Falta `/.well-known/security.txt`
 
+**Estado:** Corregido en `master` (2026-12-30, bloque B; pendiente de deploy manual): `GET /.well-known/security.txt` sirve `Contact`, `Expires`, `Canonical` y `Preferred-Languages`; test en `test/web-hygiene.test.ts`.
+
 **Evidencia:** `GET /.well-known/security.txt` devuelve 404; no hay ruta estática equivalente en `src/`.
 
 **Impacto:** no hay canal formal de divulgación de vulnerabilidades (RFC 9116); señal de madurez baja para auditores y clientes.
@@ -266,6 +268,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 **Recomendación:** publicar `security.txt` con `Contact` (por ejemplo `mailto:sopothlark@gmail.com`), `Expires`, `Canonical` y `Policy` cuando exista; enlazarlo desde la web si aplica.
 
 ### AUD-10 — Bajo — `robots.txt` sin directivas propias ni `Sitemap`
+
+**Estado:** Corregido en `master` (2026-12-30, bloque B; pendiente de deploy manual): `GET /robots.txt` con `Disallow` para `/app`, `/admin` y `/api` más `Sitemap`; `GET /sitemap.xml` con páginas públicas; test en `test/web-hygiene.test.ts`.
 
 **Evidencia:** `/robots.txt` devuelve solo comentarios de `content-signal` de Cloudflare, sin `User-agent`, `Disallow` ni `Sitemap`.
 
@@ -275,6 +279,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 
 ### AUD-11 — Bajo — UUID de la cuenta fundadora en configuración pública
 
+**Estado:** Corregido en `master` y Cloudflare (2026-12-30, bloque B): allowlist movida al secreto `CONNECTORS_BETA_ALLOWLIST`; `wrangler.toml` ya no publica el UUID; `CONNECTORS_BETA_USER_IDS` queda como nombre legacy local; tests en `test/config-hygiene.test.ts` y `test/connectors-registry.test.ts`.
+
 **Evidencia:** `wrangler.toml` (repo público) incluye `CONNECTORS_BETA_USER_IDS = "usr_0669e96f-2e81-4bab-a8cf-b94a601fd089"`.
 
 **Impacto:** no es un secreto, pero asocia públicamente la beta al identificador de la cuenta fundadora y facilita reconocimiento. El correo de soporte también es público y es intencional.
@@ -282,6 +288,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 **Recomendación:** valorar mover la allowlist a variable/secret de entorno o aceptar el riesgo documentado; no usar identificadores como control de seguridad por sí solos.
 
 ### AUD-12 — Bajo — `/health` expone detalles internos del Cron
+
+**Estado:** Corregido en `master` (2026-12-30, bloque B; pendiente de deploy manual): `/health` público devuelve solo `{ ok, app, db }`; el detalle de Cron queda en `/admin` y logs; runbook, SLO y `scripts/worker-rollback.sh` actualizados.
 
 **Evidencia:** `/health` devuelve `cron.last_tick_at`, `last_success_at`, `age_seconds`, `consecutive_failures`, `last_error` y `stale_after_seconds`. `cronErrorLabel` solo guarda el nombre de la clase de error truncado a 80 caracteres (no stack ni mensaje), por lo que el riesgo actual es bajo.
 
@@ -291,6 +299,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 
 ### AUD-13 — Informativa/Bajo — Inconsistencia documental en gate del agente
 
+**Estado:** Alineado en `master` (2026-12-30, bloque B): orden seguro `requireApiKey` → 401 sin API key, 404 con API key válida y flag apagado; tests y documentación alineados (sin cambiar middleware).
+
 **Evidencia:** con `AGENT_READER_ENABLED=false`, `GET /api/v1/agent/jobs` sin credenciales devuelve **401** (porque `requireApiKey` se ejecuta antes de `requireAgentReader`), mientras que la documentación indica que las rutas del agente devuelven 404 con el flag apagado. Con credenciales válidas el gate debería devolver 404.
 
 **Impacto:** no es un problema de seguridad (negar por autenticación primero es correcto); es una discrepancia de contrato/documentación.
@@ -298,6 +308,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 **Recomendación:** alinear tests/documentación con el orden real de middlewares o mover el gate de flag antes de auth si se quiere el 404 uniforme.
 
 ### AUD-14 — Informativa — Recibos sin clave configurada y tabla interna remota
+
+**Estado:** Documentado en `docs/ops/status-clarification-2026-12-30.md` (2026-12-30, bloque B): `_cf_KV` es tabla interna de Cloudflare (no viene de migraciones) y `/keys/receipts.json` devuelve `{"keys":[]}` porque `RECEIPT_PRIVATE_KEY` no está configurada.
 
 **Evidencia:** `/keys/receipts.json` devuelve `{"keys":[]}` porque no hay `RECEIPT_PRIVATE_KEY` configurada; D1 remoto tiene `_cf_KV`, tabla interna de Cloudflare que no existe en la D1 local y no procede de migraciones. Las 22 migraciones están aplicadas y no hay pendientes.
 
@@ -395,7 +407,7 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 1. **AUD-01/AUD-02:** hecho lo aprobado (deploy manual, artefactos borrados, B2 privado y secrets). Rama `master` y environment `production` protegidos el 2026-12-30 (AUD-08); queda revisar lifecycle/rotación de la application key de B2 y los dos ajustes de secret scanning que siguen desactivados.
 2. **AUD-03/04/05:** correcciones en `master` con tests; decidir y ejecutar el deploy manual de la remediación WBA cuando se quiera llevar a producción. Mantener pendiente la autorización por job/rate limit y la integración con `agent_keys` antes de usar WBA con el agente.
 3. AUD-06/07/08 corregidos el 2026-12-30 (bloque A); el job `static-audit` pasó en CI en el run `52735891333` (PR #13).
-4. Añadir `security.txt` (AUD-09) y decidir sobre `robots.txt` (AUD-10), allowlist en secreto (AUD-11), `/health` (AUD-12), contrato del gate del agente (AUD-13) y documentar recibos/`_cf_KV` (AUD-14).
+4. AUD-09..14 corregidos el 2026-12-30 (bloque B): `security.txt`, `robots.txt`+`sitemap.xml`, allowlist en secreto `CONNECTORS_BETA_ALLOWLIST`, `/health` mínimo, gate del agente alineado y recibos/`_cf_KV` documentados.
 5. **Aprobar y corregir AUD-15..18 de Fase 4:** lookup seguro/reserva de key ids en el keyring (AUD-15); hacer que `PAYMENTS_ENABLED=false` bloquee el callback o separar flags/runbook (AUD-16); limpiar `checkout_url`/PII de órdenes al borrar cuenta y valorar backfill (AUD-17); endurecer el proxy con allowlist de rutas/métodos, sin reenviar cookies/authorization, CORS restringido, normalización de `domain` y `no-store` en 3xx (AUD-18). Convertir los `it.fails` en tests normales al corregir.
 6. **P10/P11 y PCI:** confirmar con PayGate/asesor el flujo real de checkout, la acción del formulario de tarjeta, el alcance SAQ A frente al proxy y los requisitos legales/fiscales; ejecutar el pago real de prueba solo con aprobación explícita y coordinación previa, registrando evidencia. P9 mantiene su trigger aprobado.
 7. Continuar con fases 5–6 (Tauri/Android/vault/conectores y accesibilidad manual) solo con autorización explícita; después F6–F7 (resiliencia/operación y retest/cierre del informe).

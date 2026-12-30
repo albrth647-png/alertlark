@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../src/modules/shared/env';
 import {
+  connectorsBetaAllowed,
   connectorsEnabled,
   providerEnabled,
   listEnabledProviders,
@@ -40,5 +41,19 @@ describe('connectors registry (CONN-REG)', () => {
 
   it('CONN-REG-05 rejects unknown providers', () => {
     expect(findProvider('nope')).toBeUndefined();
+  });
+
+  it('AUD-11 CONN-REG-06 reads the beta allowlist from the CONNECTORS_BETA_ALLOWLIST secret', () => {
+    const e = makeEnv({
+      CONNECTORS_ENABLED: 'true',
+      CONNECTORS_BETA_ALLOWLIST: 'usr_secret_1, usr_secret_2',
+    });
+    expect(connectorsBetaAllowed(e, 'usr_secret_1')).toBe(true);
+    expect(connectorsBetaAllowed(e, 'usr_other')).toBe(false);
+    const legacy = makeEnv({
+      CONNECTORS_ENABLED: 'true',
+      CONNECTORS_BETA_USER_IDS: 'usr_legacy',
+    });
+    expect(connectorsBetaAllowed(legacy, 'usr_legacy')).toBe(true);
   });
 });

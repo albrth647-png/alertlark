@@ -8,6 +8,8 @@ gratuito.
 
 Endpoint verificado en producción el 2026-12-29: `GET https://alertlark.relvidra.workers.dev/health` devolvió HTTP `200` con `"ok": true`, `"db": "ok"`, `"stale": false`, `age_seconds` 17 s, `consecutive_failures` 0 y `last_error` null. La fila `cron_heartbeat` (id=1) existe y coincide con el tick reciente. Las tablas `export_tokens` (0017), `cron_heartbeat` (0018) y las columnas `monitor_kind`/`radar_mode` (0019) están aplicadas en D1 remota.
 
+**Nota AUD-12 (Bloque B, código en `master` pendiente de deploy manual):** el `/health` público pasa a responder solo `{ ok, app, db }`; el detalle de Cron se consulta en `/admin` (autenticado) y en los logs. Hasta el deploy manual, producción conserva la respuesta detallada. El monitor externo solo necesita el código HTTP.
+
 Configuración prevista (plantilla operativa; creación de la cuenta del servicio pendiente de acción humana):
 
 - Servicio: UptimeRobot (plan gratuito).
@@ -28,8 +30,9 @@ Configuración prevista (plantilla operativa; creación de la cuenta del servici
    - Timeout: 10 segundos
 3. Configurar el contacto de alerta con el email del fundador
    (`sopothlark@gmail.com`). Activar el aviso cuando el estado no sea `2xx`.
-4. Opcional: comprobar también que la respuesta contenga `"stale":false` y
-   `"db":"ok"`. El `503` ya cubre ambos casos.
+4. El monitor externo solo comprueba el código HTTP: `200` es sano y `503`
+   cubre D1 caído o Cron vencido. Para diagnóstico, abrir `/admin` y ver el
+   detalle de Cron.
 5. Esperar el primer `200` antes de activar el monitor. Justo después de aplicar
    la migración `0018` y antes del primer tick, `/health` devuelve `503`.
 
@@ -42,27 +45,18 @@ No guardar tokens del servicio externo en el repo.
 curl -fsS https://alertlark.relvidra.workers.dev/health
 ```
 
-Respuesta sana esperada (valores aproximados):
+Respuesta sana esperada (mínima, AUD-12):
 
 ```json
 {
   "ok": true,
   "app": "AlertLark",
-  "db": "ok",
-  "cron": {
-    "last_tick_at": 1790000000000,
-    "last_success_at": 1790000000000,
-    "age_seconds": 12,
-    "stale": false,
-    "consecutive_failures": 0,
-    "last_error": null,
-    "stale_after_seconds": 600
-  }
+  "db": "ok"
 }
 ```
 
-Respuesta con Cron vencido: HTTP `503`, `"ok": false`, `"db": "ok"`,
-`"cron": { "stale": true, ... }`.
+Respuesta con Cron vencido o sin heartbeat: HTTP `503`, `"ok": false`,
+`"db": "ok"`. El detalle de Cron se consulta en `/admin` (autenticado).
 
 Consulta directa de D1 (solo lectura; requiere acceso a Cloudflare):
 
@@ -73,11 +67,11 @@ Consulta directa de D1 (solo lectura; requiere acceso a Cloudflare):
 
 ## Qué hacer si llega la alerta
 
-1. Abrir `/health`. Anotar hora, `ok`, `db`, `cron.stale`, `age_seconds`,
-   `consecutive_failures`, `last_error`.
+1. Abrir `/health` y anotar hora, `ok` y `db`; abrir `/admin` (autenticado)
+   para anotar `cron.stale`, `age_seconds`, `consecutive_failures` y `last_error`.
 2. Si `db` es `error`: revisar el estado de D1 en Cloudflare y los logs
    `health.db_failed`. No aplicar migraciones sin backup.
-3. Si `db` es `ok` y `cron.stale` es `true`:
+3. Si `db` es `ok` y en `/admin` el Cron aparece `stale`:
    - Revisar los logs `cron.heartbeat_start_failed`, `cron.tick_failed`,
      `cron.heartbeat_failure_failed` y `health.cron_stale`.
    - Revisar en Cloudflare que el Cron Trigger `* * * * *` sigue activo.
@@ -100,11 +94,10 @@ Consulta directa de D1 (solo lectura; requiere acceso a Cloudflare):
   desplegar el Worker que espera la tabla.
 - Secuencia de despliegue: backup D1 aprobado → migración `0018` → deploy →
   esperar el primer tick del Cron (como máximo ~60 s) hasta obtener
-  `GET /health` con HTTP `200` y `"stale": false`. Mientras no exista
-  heartbeat, `/health` devuelve `503` de forma esperada; no activar ni
-  considerar caído el monitor externo durante esa transición.
-- `scripts/worker-rollback.sh` ya acepta ese `503` transitorio (`"db": "ok"` y
-  `"stale": true`) y reintenta hasta recibir `200` (por defecto 20 intentos
-  cada 5 s; ajustable con `ALERTLARK_HEALTH_ATTEMPTS` y
-  `ALERTLARK_HEALTH_INTERVAL`). Un `503` por D1 caído o un error de red sigue
-  haciendo fallar la comprobación.
+  `GET /health` con HTTP `200`. Mientras no exista heartbeat, `/health`
+  devuelve `503` con `"db": "ok"` de forma esperada; no activar ni considerar
+  caído el monitor externo durante esa transición.
+- `scripts/worker-rollback.sh` ya acepta ese `503` transitorio (`"db": "ok"`) y
+  reintenta hasta recibir `200` (por defecto 20 intentos cada 5 s; ajustable
+  con `ALERTLARK_HEALTH_ATTEMPTS` y `ALERTLARK_HEALTH_INTERVAL`). Un `503` por
+  D1 caído o un error de red sigue haciendo fallar la comprobación.

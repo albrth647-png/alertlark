@@ -67,3 +67,12 @@ obligatorio `albrth647-png` y solo ramas protegidas.
 - [ ] Backup D1 si hay migración; en CI, backup pre-deploy subido a B2 privado.
 - [ ] Deploy solo manual (`workflow_dispatch` con `deploy=true` desde `master`).
 - [ ] `/health` 200 tras deploy manual.
+
+## Bloque B de auditoría web (AUD-09..14, 2026-12-30)
+
+- AUD-09: `/.well-known/security.txt` con `Contact`, `Expires`, `Canonical` y `Preferred-Languages`; test en `test/web-hygiene.test.ts`.
+- AUD-10: `robots.txt` propio con `Disallow` para `/app`, `/admin`, `/api` y `Sitemap`; `sitemap.xml` con páginas públicas; test en `test/web-hygiene.test.ts`.
+- AUD-11: allowlist de conectores movida al secreto de Cloudflare `CONNECTORS_BETA_ALLOWLIST` (`CONNECTORS_BETA_USER_IDS` queda como fallback local); `wrangler.toml` no publica el UUID; tests en `test/config-hygiene.test.ts` y `test/connectors-registry.test.ts`.
+- AUD-12: `/health` público mínimo (`ok`, `app`, `db`); detalle de Cron solo en `/admin` y logs; `scripts/worker-rollback.sh` acepta `503` con `db: ok` en la transición; tests `AUD-12` en `test/slo-heartbeat.test.ts` y `test/landing.test.ts`.
+- AUD-13: gate del agente alineado a auth primero (401 sin API key; 404 con API key y flag apagado); test en `test/agent-reader.test.ts`.
+- AUD-14: `_cf_KV` (tabla interna de Cloudflare) y `/keys/receipts.json` vacío sin `RECEIPT_PRIVATE_KEY` documentados en `docs/ops/status-clarification-2026-12-30.md`.
