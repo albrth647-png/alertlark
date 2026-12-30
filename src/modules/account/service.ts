@@ -69,6 +69,9 @@ export async function deleteAccount(
     db.prepare('DELETE FROM evidence_reports WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM export_tokens WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM monitors WHERE user_id = ?').bind(userId),
+    db
+      .prepare('UPDATE orders SET checkout_url = NULL, ipn_token = NULL WHERE user_id = ?')
+      .bind(userId),
     db.prepare('DELETE FROM agent_push_subscriptions WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_ntfy_settings WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM agent_approvals WHERE user_id = ?').bind(userId),

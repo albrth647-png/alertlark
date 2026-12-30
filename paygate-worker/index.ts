@@ -5,6 +5,35 @@ export interface PayGateProxyEnv {
 
 export type ProxyFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+const ALLOWED_ROUTES: Record<string, ReadonlySet<string>> = {
+  '/pay.php': new Set(['GET', 'HEAD']),
+  '/process-payment.php': new Set(['GET', 'HEAD']),
+};
+
+const STRIPPED_REQUEST_HEADERS = [
+  'cookie',
+  'authorization',
+  'proxy-authorization',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
+  'forwarded',
+  'cf-connecting-ip',
+  'cf-ipcountry',
+];
+
+const HOP_BY_HOP_HEADERS = [
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+];
+
 function normalizeEndpoint(value: string | undefined): URL | null {
   if (!value) return null;
   try {
@@ -27,23 +56,66 @@ function resolveCheckoutDomain(value: string | undefined, fallbackHost: string):
   }
 }
 
+function normalizeQueryKey(rawKey: string): string {
+  let key: string;
+  try {
+    key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+  } catch {
+    key = rawKey;
+  }
+  let normalized = '';
+  for (const char of key.toLowerCase()) {
+    const code = char.charCodeAt(0);
+    if (code <= 0x1f || code === 0x7f || char.trim() === '') continue;
+    normalized += char;
+  }
+  while (/\[[^\]]*\]$/.test(normalized)) {
+    normalized = normalized.replace(/\[[^\]]*\]$/, '');
+  }
+  return normalized;
+}
+
 function encodeRawQuery(search: string, enforcedDomain: string | null): string {
   const raw = search.startsWith('?') ? search.slice(1) : search;
   const segments = raw.split('&').filter((segment) => {
     if (!segment) return false;
     const rawKey = segment.split('=')[0] ?? '';
-    let key: string;
-    try {
-      key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
-    } catch {
-      key = rawKey;
-    }
-    return key.toLowerCase() !== 'domain';
+    return normalizeQueryKey(rawKey) !== 'domain';
   });
   if (enforcedDomain !== null) {
     segments.push(`domain=${encodeURIComponent(enforcedDomain)}`);
   }
   return segments.join('&');
+}
+
+function stripRequestHeaders(headers: Headers): void {
+  const connectionTokens = (headers.get('connection') ?? '')
+    .split(',')
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean);
+  for (const name of [
+    ...STRIPPED_REQUEST_HEADERS,
+    ...HOP_BY_HOP_HEADERS,
+    ...connectionTokens,
+    'host',
+  ]) {
+    headers.delete(name);
+  }
+}
+
+function stripResponseHeaders(headers: Headers): void {
+  const connectionTokens = (headers.get('connection') ?? '')
+    .split(',')
+    .map((token) => token.trim().toLowerCase())
+    .filter(Boolean);
+  for (const name of [
+    ...HOP_BY_HOP_HEADERS,
+    ...connectionTokens,
+    'set-cookie',
+    'access-control-allow-origin',
+  ]) {
+    headers.delete(name);
+  }
 }
 
 function errorResponse(status: number, message: string): Response {
@@ -52,7 +124,6 @@ function errorResponse(status: number, message: string): Response {
     headers: {
       'content-type': 'text/plain; charset=utf-8',
       'cache-control': 'no-store',
-      'access-control-allow-origin': '*',
     },
   });
 }
@@ -66,6 +137,15 @@ export async function handlePayGateProxy(
   if (!target) return errorResponse(503, 'Payment page unavailable');
 
   const incoming = new URL(request.url);
+  const allowedMethods = ALLOWED_ROUTES[incoming.pathname];
+  if (!allowedMethods) return errorResponse(404, 'Payment page unavailable');
+  const method = request.method.toUpperCase();
+  if (!allowedMethods.has(method)) {
+    const response = errorResponse(405, 'Method not allowed');
+    response.headers.set('allow', [...allowedMethods].join(', '));
+    return response;
+  }
+
   const targetBase = target.pathname.replace(/\/+$/, '');
   const forwardedPath = `${targetBase}${incoming.pathname}`;
   const checkoutDomain = resolveCheckoutDomain(env.PAYGATE_CHECKOUT_DOMAIN, incoming.host);
@@ -76,32 +156,32 @@ export async function handlePayGateProxy(
   const forwardedUrl = `${target.origin}${forwardedPath}${forwardedQuery ? `?${forwardedQuery}` : ''}`;
 
   const headers = new Headers(request.headers);
-  headers.delete('host');
+  stripRequestHeaders(headers);
   const cf = (request as Request & { cf?: { country?: string } }).cf;
   headers.set('PGTO-IPCountry', cf?.country || 'XX');
 
   let response: Response;
   try {
     response = await fetcher(forwardedUrl, {
-      method: request.method,
+      method,
       headers,
-      body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+      body: method === 'GET' || method === 'HEAD' ? undefined : request.body,
       redirect: 'manual',
     });
   } catch {
     return errorResponse(502, 'Payment page unavailable');
   }
 
-  if (response.status >= 300 && response.status < 400) {
-    return response;
+  if (response.status >= 400 && response.status < 500) {
+    return errorResponse(404, 'Payment page unavailable');
   }
-  if (response.status >= 400) {
-    return errorResponse(response.status >= 500 ? 502 : 404, 'Payment page unavailable');
+  if (response.status >= 500) {
+    return errorResponse(502, 'Payment page unavailable');
   }
 
   const proxied = new Response(response.body, response);
+  stripResponseHeaders(proxied.headers);
   proxied.headers.set('Cache-Control', 'no-store');
-  proxied.headers.set('Access-Control-Allow-Origin', '*');
   return proxied;
 }
 

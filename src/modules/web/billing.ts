@@ -250,6 +250,9 @@ export async function handlePayGateCallback(c: Context<AppEnv>): Promise<Respons
   if (!valid) {
     return c.text('Forbidden', 403);
   }
+  if (!paymentsEnabled(c.env.PAYMENTS_ENABLED)) {
+    return c.text('Payments disabled', 503);
+  }
 
   const orderId = (c.req.query('order_id') ?? '').trim();
   if (!orderId || orderId.length > 100) {
