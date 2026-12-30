@@ -1,39 +1,40 @@
-# Hallazgos de auditoría — fases 1 a 3 (local, staging local y producción solo lectura)
+# Hallazgos de auditoría — fases 1 a 4 (local, staging local, producción solo lectura y pagos en sandbox local)
 
 **Fecha:** 2026-12-30  
-**Estado:** documento de evidencia y hallazgos de las fases 1–3; las secciones 1–3 y los hallazgos describen el estado observado durante la pasada de auditoría (producción solo lectura). La remediación posterior de AUD-01..05 aprobada por el fundador el 2026-12-30 se registra en [§3.5](#35-remediación-posterior-aprobada-2026-12-30). El código/CI corregido está en `master` pendiente de despliegue manual para WBA; AUD-06..14 siguen abiertos.  
-**Alcance ejecutado:** fases 1 (auditoría local/offline), 2 (staging local sintético) y 3 (producción solo lectura) del [plan de auditoría integral](../plans/alertlark-enterprise-audit-plan-2026-12-30.md).  
-**Fuera de alcance en la pasada original:** fase 4 (pagos sandbox/pago real), fase 5 (apps Tauri/Android), fase 6 (accesibilidad manual), cambios de flags o migraciones y cambios en producción. Las correcciones AUD-01..05 se aplicaron después con aprobación explícita del fundador, sin desplegar la remediación WBA ni tocar pagos/apps.
+**Estado:** documento de evidencia y hallazgos de las fases 1–4; las secciones 1–3 y los hallazgos AUD-01..14 describen el estado observado durante las pasadas 1–3 (producción solo lectura). La remediación posterior de AUD-01..05 aprobada por el fundador el 2026-12-30 se registra en [§3.5](#35-remediación-posterior-aprobada-2026-12-30). La **fase 4 (pagos/PayGate en sandbox local con mocks y claves de prueba)** se ejecutó después, sin pago real ni escrituras en producción; sus resultados están en §3.6 y los hallazgos AUD-15..18 en §4. El código/CI corregido está en `master` pendiente de despliegue manual para WBA; el bloque A (AUD-06..08) se corrigió el 2026-12-30 (`scripts/audit-local.sh`, job `static-audit` de CI y endurecimiento de GitHub) y AUD-09..18 siguen abiertos.  
+**Alcance ejecutado:** fases 1 (auditoría local/offline), 2 (staging local sintético), 3 (producción solo lectura) y 4 (pagos/PayGate en sandbox local con mocks/fixtures RSA) del [plan de auditoría integral](../plans/alertlark-enterprise-audit-plan-2026-12-30.md).  
+**Fuera de alcance en la pasada original:** pago real (P11), verificación contra el dashboard/API real de PayGate, fase 5 (apps Tauri/Android), fase 6 (accesibilidad manual), cambios de flags o migraciones y cambios en producción. Las correcciones AUD-01..05 se aplicaron después con aprobación explícita del fundador, sin desplegar la remediación WBA ni tocar pagos/apps.
 
 > **Regla de honestidad:** los resultados negativos y las limitaciones se documentan tal cual. Los riesgos se priorizan por impacto real actual, no por etiquetas aspiracionales. No se leyeron ni imprimieron valores de secretos. No se hicieron llamadas `POST/PUT/PATCH/DELETE` contra producción para no salir del modo solo lectura; las pruebas de escritura se hicieron únicamente en la D1 local temporal.
 
 ## Resumen ejecutivo
 
-- **Fase 1 (local/offline):** los 13 controles de `npm run audit:local` terminaron con `exit=0`; **53 archivos / 477 tests** de Workers y **3 archivos / 25 tests** de Node (axe + contrato de rutas) en verde; dry-runs de ambos Workers correctos.
+- **Fase 1 (local/offline):** los 13 controles de `npm run audit:local` terminaron con `exit=0`; **53 archivos / 477 tests** de Workers y **3 archivos / 25 tests** de Node (axe + contrato de rutas) en verde (cifra de la pasada 1, antes de añadir la prueba de Fase 4); dry-runs de ambos Workers correctos. **Suite final tras Fase 4:** 54 archivos / 497 tests de Workers (490 passed + 7 expected fail) y 3 archivos / 25 tests de Node (tras el bloque A del 2026-12-30: 4 archivos / 27 tests con `test/audit-local.test.ts`); `lint`, `format:check`, `typecheck` y dry-runs OK.
 - **Fase 2 (staging local):** las 22 migraciones (`0001`–`0022`) se aplicaron limpias sobre D1 local vacía (39 tablas); el restore drill del backup pre-connectors pasó con 39 tablas y 6 hashes OK; Lightpanda pasó 10/10 rutas públicas locales tras sembrar `cron_heartbeat`.
 - **Fase 3 (producción solo lectura):** `/health` respondió 200 con Cron fresco, D1 remoto con 22 migraciones aplicadas y 0 pendientes, well-known WBA con una única clave pública Ed25519, cabeceras de seguridad consistentes y rutas protegidas respondiendo 401/302/404 correctamente.
+- **Fase 4 (pagos/PayGate en sandbox local):** `test/payments-adversarial.test.ts` cubre 16 pruebas adversariales con mocks locales y claves RSA de prueba: **9 en verde y 7 en `it.fails`** que documentan el comportamiento deseado aún no implementado de AUD-15..18. Se confirmaron canonicalización exacta de firma, rechazo fail-closed sin escrituras, matriz de callback, aislamiento de órdenes, reconciliación limitada y validación de checkout; se abrieron **AUD-15** (key id reservado provoca 500), **AUD-16** (`PAYMENTS_ENABLED=false` no bloquea callback), **AUD-17** (email retenido en `orders.checkout_url` tras borrado de cuenta) y **AUD-18** (proxy de checkout abierto/CORS/cabeceras/variantes de `domain`). No hubo pago real ni escrituras en producción; el alcance PCI SAQ A no se verificó contra PayGate (P10/P11 abiertos).
 - **Hallazgo más grave durante la fase 3:** el repositorio de GitHub es **público** y publica **17 artefactos de backup D1 sin expirar**; además, el flujo de CI **despliega automáticamente a producción en cada push a `master`**, sin protección del environment `production`. Esto provocó un **despliegue real no planificado** durante la auditoría al pushear el commit de formato `d93acd2` (ver AUD-01 y AUD-02).
 
 ## 1. Fase 1 — auditoría local/offline
 
 Comando ejecutado: `npm run audit:local` (log local en `/tmp/opencode/audit-local-final-20261230.log`, no versionado).
 
-| Control                   | Resultado                                                        |
-| ------------------------- | ---------------------------------------------------------------- |
-| ESLint                    | `exit=0`                                                         |
-| Prettier `format:check`   | `exit=0` tras formatear dos documentos nuevos                    |
-| TypeScript `tsc --noEmit` | `exit=0`                                                         |
-| knip                      | `exit=0`                                                         |
-| dependency-cruiser        | 111 módulos, 344 dependencias, sin violaciones                   |
-| madge                     | sin dependencias circulares                                      |
-| gitleaks                  | 357 MB escaneados, 0 fugas                                       |
-| actionlint                | `exit=0`                                                         |
-| shellcheck                | `exit=0`                                                         |
-| Semgrep                   | 1 regla, 122 archivos, 0 hallazgos                               |
-| Tests Workers             | 53 archivos / 477 tests en verde                                 |
-| Tests Node (axe + rutas)  | 3 archivos / 25 tests en verde                                   |
-| Dry-run Worker principal  | OK (1641.47 KiB / 295.62 KiB gzip; bindings esperados)           |
-| Dry-run PayGate           | OK (3.39 KiB / 1.33 KiB gzip; binding `PAYGATE_CHECKOUT_DOMAIN`) |
+| Control                   | Resultado                                                                   |
+| ------------------------- | --------------------------------------------------------------------------- |
+| ESLint                    | `exit=0`                                                                    |
+| Prettier `format:check`   | `exit=0` tras formatear dos documentos nuevos                               |
+| TypeScript `tsc --noEmit` | `exit=0`                                                                    |
+| knip                      | `exit=0`                                                                    |
+| dependency-cruiser        | 111 módulos, 344 dependencias, sin violaciones                              |
+| madge                     | sin dependencias circulares                                                 |
+| gitleaks                  | 357 MB escaneados, 0 fugas                                                  |
+| actionlint                | `exit=0`                                                                    |
+| shellcheck                | `exit=0`                                                                    |
+| Semgrep                   | 1 regla, 122 archivos, 0 hallazgos                                          |
+| Tests Workers             | 53 archivos / 477 tests en verde                                            |
+| Tests Node (axe + rutas)  | 3 archivos / 25 tests en verde (bloque A 2026-12-30: 4 archivos / 27 tests) |
+| Dry-run Worker principal  | OK (1641.47 KiB / 295.62 KiB gzip; bindings esperados)                      |
+| Dry-run PayGate           | OK (3.39 KiB / 1.33 KiB gzip; binding `PAYGATE_CHECKOUT_DOMAIN`)            |
 
 **Defecto de herramienta confirmado:** `scripts/audit-local.sh` define `run()` con `return 0` fijo tras ejecutar cada comando, por lo que el script **siempre termina con código 0** aunque un control falle. En esta pasada se comprobó manualmente que los 13 pasos tenían `exit=0` en el log. Ver AUD-06.
 
@@ -113,7 +114,7 @@ Base: `https://alertlark.relvidra.workers.dev`.
 
 ### 3.5 Remediación posterior aprobada (2026-12-30)
 
-El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. Estado de ejecución (sin desplegar la remediación WBA en producción):
+El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y, el 2026-12-30, el bloque A (AUD-06..08). Estado de ejecución (sin desplegar la remediación WBA en producción):
 
 | Hallazgo                                      | Estado 2026-12-30                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Evidencia                                                                                                                                  |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -122,13 +123,48 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 | AUD-03 — firma WBA sin autenticación          | **Corregido en `master` (pendiente de deploy manual).** `POST /api/v1/web-bot-auth/sign` exige `requireWebBotAuthEnabled` + `requireApiKey`; con el flag apagado devuelve 404 antes de autenticar y sin API key devuelve 401. La autorización por job, el rate limit específico y la vinculación con `agent_keys` siguen pendientes. Producción mantiene el código desplegado anterior hasta el deploy manual.                                                                                                                                                                                                                               | `src/app.ts`, `src/modules/webbotauth/routes.ts`, `test/webbotauth-api.test.ts`.                                                           |
 | AUD-04 — rotación WBA incompleta y caché 24 h | **Corregido en `master` y documentado (pendiente de deploy manual).** `service.ts` importa `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS` cuando `current=false` y el JWKS publica la clave anterior mientras esté configurada; `Cache-Control` del well-known pasa de `max-age=86400` a `max-age=300`; procedimiento de rotación documentado en el plan E12 §8.1. No se rota la clave actual ni se configura `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS` en producción ahora.                                                                                                                                                                                  | `src/modules/webbotauth/service.ts`, `src/modules/shared/env.ts`, `src/modules/webbotauth/routes.ts`, `test/webbotauth.test.ts`, plan E12. |
 | AUD-05 — logs WBA con `target_url` completo   | **Corregido en `master` (pendiente de deploy manual).** `webbotauth.signed` y `webbotauth.sign_failed` registran solo `target_host` (host, sin path ni query string).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/modules/webbotauth/routes.ts`, `test/webbotauth-api.test.ts`.                                                                         |
-| AUD-06..14                                    | **Abiertos**, sin cambios en esta remediación (salvo el traslado de backups de AUD-02). Incluye propagación de errores de `scripts/audit-local.sh`, cobertura de CI, endurecimiento de GitHub, `security.txt`, `robots.txt`, allowlist, `/health`, contrato del gate del agente y recibos/`_cf_KV`.                                                                                                                                                                                                                                                                                                                                          | Secciones 4 y 7.                                                                                                                           |
+| AUD-06 — propagación de fallos                | **Corregido en `master` (2026-12-30).** `scripts/audit-local.sh` cuenta fallos por control, sigue ejecutando los 13 pasos y termina con código 1 si alguno falla; test `test/audit-local.test.ts` (2 tests Node en sandbox con shims) cubre éxito y fallo.                                                                                                                                                                                                                                                                                                                                                                                   | `scripts/audit-local.sh`, `test/audit-local.test.ts`, `vitest.a11y.config.ts`.                                                             |
+| AUD-07 — cobertura de CI                      | **Corregido en `master` (2026-12-30).** Nuevo job `static-audit` en CI con herramientas fijadas (gitleaks 8.30.1, actionlint 1.7.12, semgrep 1.190.0 vía pipx, madge 8.0.0 vía npx y shellcheck del runner) que ejecuta knip, depcruise, madge, gitleaks, actionlint, shellcheck y Semgrep; `deploy` depende de `checks` y `static-audit` y `bash -n` incluye `scripts/audit-local.sh`. Verificado localmente (`actionlint`, `shellcheck`, `knip`, `prettier`, `eslint`, `typecheck` y `npm run audit:local` 13/13) y en CI: el job `static-audit` pasó en el PR #13 (run `52735891333`).                                                    | `.github/workflows/ci.yml`, `test/audit-local.test.ts`.                                                                                    |
+| AUD-08 — endurecimiento de GitHub             | **Corregido en GitHub (2026-12-30).** Activados secret scanning, push protection, Dependabot alerts y security updates; `secret_scanning_non_provider_patterns` y `secret_scanning_validity_checks` siguen `disabled` (el PATCH no los habilita). `master` protegida: PR obligatorio con 0 aprobaciones (cuenta solo-founder), checks `checks` y `static-audit` estrictos, `enforce_admins`, sin force-push ni borrado; environment `production` con revisor obligatorio `albrth647-png` y solo ramas protegidas. Verificado con `gh api`.                                                                                                   | Configuración de GitHub (`gh api repos/albrth647-png/alertlark`).                                                                          |
+| AUD-09..18                                    | **Abiertos**, sin cambios en esta remediación. Incluye `security.txt`, `robots.txt`, allowlist, `/health`, contrato del gate del agente, recibos/`_cf_KV` y los hallazgos de Fase 4 **AUD-15..18** (key id prototipo, kill switch en callback, PII en `checkout_url` y proxy de checkout).                                                                                                                                                                                                                                                                                                                                                   | Secciones 4 y 7.                                                                                                                           |
+
+### 3.6 Fase 4 — pagos y PayGate en sandbox local
+
+**Alcance y método:** revisión estática de `src/modules/billing/{paygate,service,reconcile}.ts`, `src/modules/web/billing.ts`, `src/modules/api/billing.ts`, `paygate-worker/index.ts`, `src/modules/account/{service,data-export}.ts`, `src/modules/web/{admin,legal}.ts`, `test/{billing,paygate-worker,paygate-fixtures}.ts`, `phase5/{p10-legal-fiscal,p11-runbook}.md` y `blueprint/SCHEMA.md`; ejecución de `test/payments-adversarial.test.ts` con `npx vitest run test/payments-adversarial.test.ts` sobre D1 local/miniflare, `Fetcher` mock y par RSA de prueba (`test/paygate-fixtures.ts`). **Sin llamadas a PayGate real, sin pago real (P11), sin `POST/PUT/PATCH/DELETE` contra producción y sin leer secretos.** Resultado del archivo: **16 tests: 9 en verde y 7 en `it.fails`** que codifican el comportamiento deseado aún no implementado de AUD-15..18 (el archivo queda en verde; un `it.fails` falla si el bug se corrige y obliga a actualizar la prueba). Con este archivo, la suite completa quedó en **54 archivos / 497 tests de Workers (490 passed + 7 expected fail)** y 3/25 Node; `npm run lint`, `npm run format:check`, `npm run typecheck` y los dry-runs de ambos Workers pasaron en verde.
+
+**Tabla 3.6.1 — Callback, activación, aislamiento y PII**
+
+| Prueba / control                                          | Esperado                                                                                                                                                                                                       | Observado                                                                                                                                              | Evidencia                                                           |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| Firma y canonicalización                                  | Firma RSA sobre URL registrada + query exacta; query reordenada, parámetro extra, key id con formato inválido o firma inválida sobre orden desconocida → 403 sin escrituras ni audit                           | 403; orden `pending`, `tx_hash` NULL y audit sin cambios                                                                                               | F4-PAY-01                                                           |
+| Key id reservado (`__proto__`, `constructor`, `toString`) | 403 fail-closed                                                                                                                                                                                                | **500 `http.unhandled_error`** por `TypeError` al resolver `publicKeys[normalizedId]`; sin bypass de autenticación ni escrituras                       | F4-PAY-09 (invariante en verde), F4-PAY-10 (`it.fails`); **AUD-15** |
+| Matriz de callback                                        | 60 % exacto (`11.40`/`19.00`), 6 decimales y espacios → 200; por debajo del 60 % (`11.399999`), `1e2`, negativo, `+`, 7 decimales o 13 dígitos → 422; tx corta/address distinta → 400; mayúsculas normalizadas | Coincide; `tx_hash` en minúsculas, orden `paid` y usuario `starter` solo en pagos aceptados                                                            | F4-PAY-02 (13 casos) y BILL-04 (idempotencia)                       |
+| Cuenta borrada                                            | Callback válido no debe activar una cuenta eliminada                                                                                                                                                           | 409; orden `pending`, `tx_hash` NULL, usuario `free` y `deleted_at` mantenido                                                                          | F4-PAY-03                                                           |
+| Kill switch `PAYMENTS_ENABLED=false`                      | El runbook promete desactivar checkout y activación de planes; el callback no debe activar                                                                                                                     | El checkout se oculta/bloquea y `reconcilePendingOrders` se omite, pero **un callback firmado válido devuelve 200 y activa `paid`/`starter`**          | F4-PAY-11 (`it.fails`); **AUD-16**                                  |
+| Plan/precio/CSRF/aislamiento                              | `plan=enterprise` → 400; monto/parámetros extra ignorados; `plan=pro&plan=starter` usa el primero; `Origin` ajeno o `Sec-Fetch-Site: cross-site` → 403; usuario B no ve órdenes de A                           | Coincide; sin cabeceras de navegador el POST devuelve 303 (clientes no navegador; auth/CSRF de API aparte)                                             | F4-PAY-04                                                           |
+| Logs y audit sin PII                                      | Logs de aplicación sin email, tx hash, order id ni cookie; metadata de audit sin email                                                                                                                         | Coincide en los flujos probados                                                                                                                        | F4-PAY-05                                                           |
+| Borrado de cuenta y retención de órdenes                  | `/privacy` promete eliminar datos personales en ≤30 días conservando órdenes mínimas sin datos de tarjeta; `checkout_url` no debe retener email                                                                | `users.email` pasa a NULL, pero **`orders.checkout_url` conserva `email=...`** y las órdenes se retienen 3–7 años; `purgeExpiredData` no toca `orders` | F4-PAY-12 (`it.fails`); **AUD-17**                                  |
+| Reconciliación de respaldo                                | Solo órdenes `pending` con antigüedad mínima (2 min), máximo 8 intentos y espaciado de 10 min; prueba `paid` inválida rechazada y auditada                                                                     | 10 ticks → 8 llamadas, queda `pending`/`reconcile_attempts=8`; `unsupported_coin` → `order.status_rejected` auditado, 0 activadas                      | F4-PAY-06                                                           |
+| Validación de respuesta de checkout                       | JSON roto, address inválida o inyección `&domain=evil` en address → 502 `paygate_error`; `ipn_token` inválido → null; URL con checkout domain configurado y `domain` forzado                                   | Coincide                                                                                                                                               | F4-PAY-07                                                           |
+
+**Nota de negocio:** el umbral de liquidación con tarjeta del 60 % y la conservación de Pro al comprar Starter están documentados en `blueprint/MEMORY.md`, `blueprint/PRD.md` y `/terms`; se registran como riesgo de negocio aceptado, no como bug.
+
+**Tabla 3.6.2 — Worker proxy `alertlark-paygate`**
+
+| Prueba / control          | Esperado                                                                                                                                                             | Observado                                                                                                                                                                   | Evidencia                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Normalización de `domain` | Eliminar `domain` en cualquier variante y añadir solo el dominio de checkout; `/process-payment.php` elimina `domain` sin añadir; `PGTO-IPCountry` con fallback `XX` | Elimina `domain`, `DOMAIN`, `%64omain`, `dom%61in` y duplicados, y fuerza el checkout domain; **`domain%5B%5D` y `domain%00` no se eliminan** y llegan a upstream           | F4-PAY-08, F4-PAY-15 (`it.fails`); **AUD-18** |
+| Rutas y métodos           | Solo páginas/métodos necesarios del checkout hospedado                                                                                                               | Reenvía **cualquier path, método y body** al `PAYGATE_API_ENDPOINT` fijo (probe `POST /control/wallet.php` llegó a upstream); no se observó escape de host/SSRF a otro host | F4-PAY-13 (`it.fails`); **AUD-18**            |
+| Cabeceras reenviadas      | No reenviar credenciales del cliente                                                                                                                                 | Copia todas las cabeceras salvo `host`: **`cookie` y `authorization` se reenvían**; respuestas `Set-Cookie` pasan al navegador                                              | F4-PAY-14 (`it.fails`); **AUD-18**            |
+| CORS, caché y errores     | Sin CORS comodín innecesario; `no-store` también en redirecciones; errores upstream ocultos                                                                          | 4xx/5xx se ocultan como 404/502; 2xx añaden `Cache-Control: no-store` y **`Access-Control-Allow-Origin: *`**; 3xx se devuelven sin `no-store` ni ACAO                       | F4-PAY-16 (`it.fails`); **AUD-18**            |
+
+**PCI DSS / SAQ A y límites de verificación:** por código, AlertLark no renderiza formulario de tarjeta, no embebe iframe/scripts de PayGate en `/app/billing` (CSP `default-src 'self'`), enlaza al checkout con `target="_blank"` y el esquema no tiene columnas de PAN/CVV/vencimiento. Sin embargo, el checkout se sirve a través del proxy bajo dominio de AlertLark (`alertlark-paygate.relvidra.workers.dev`) y el proxy reenvía cualquier método/cuerpo, incluido `/process-payment.php`. **Si el formulario real de PayGate hace POST a una URL relativa bajo el dominio del proxy, los datos de tarjeta transitarían por el Worker de AlertLark**, lo que podría cambiar el alcance de SAQ A a SAQ A-EP/SAQ D. No se inspeccionó el HTML/acción real de PayGate en esta pasada offline; debe confirmarse con PayGate y asesor PCI antes de asumir SAQ A. P10 (legal/fiscal) y P11 (pago real) siguen abiertos; tampoco se verificó el dashboard de PayGate, su configuración de firma/rotación ni el pago real, ni la aplicabilidad de SAQ A contra el proveedor.
 
 ## 4. Hallazgos priorizados
 
 ### AUD-01 — Alto — Auto-deploy a producción sin aprobación; despliegue real durante la auditoría
 
-**Estado (2026-12-30):** corregido en CI y publicado (`fac15f9`, AUD-01 de §3.5); auto-deploy eliminado, deploy manual y versiones actuales aceptadas sin rollback. Run de push `52674833580` verificado en verde sin job `deploy`; pendiente protección de rama/entorno (AUD-08).
+**Estado (2026-12-30):** corregido en CI y publicado (`fac15f9`, AUD-01 de §3.5); auto-deploy eliminado, deploy manual y versiones actuales aceptadas sin rollback. Run de push `52674833580` verificado en verde sin job `deploy`; rama `master` y environment `production` protegidos el 2026-12-30 (AUD-08).
 
 **Evidencia:**
 
@@ -144,7 +180,7 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 
 ### AUD-02 — Alto — Backups D1 completos subidos como artefactos en repositorio público
 
-**Estado (2026-12-30):** contención completada (17 artefactos borrados) y CI migrado a B2 privado con secrets configurados y sonda verificada (§3.5). Quedan revisión de lifecycle/rotación B2 y endurecimiento del repositorio (AUD-08).
+**Estado (2026-12-30):** contención completada (17 artefactos borrados) y CI migrado a B2 privado con secrets configurados y sonda verificada (§3.5). Quedan revisión de lifecycle/rotación B2; el endurecimiento del repositorio se aplicó en AUD-08.
 
 **Evidencia:**
 
@@ -193,6 +229,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 
 ### AUD-06 — Medio — `scripts/audit-local.sh` no propaga fallos
 
+**Estado (2026-12-30):** corregido en `master` (§3.5); `run()` cuenta fallos y `finish()` devuelve 1 si alguno falló; test `test/audit-local.test.ts` (2 tests Node) en verde.
+
 **Evidencia:** `run()` ejecuta `"$@"`, guarda `status`, imprime `exit=$status` y hace `return 0` siempre; el script no acumula errores ni termina con código distinto de 0 si un control falla.
 
 **Impacto:** falsos verdes en automatización local/CI si alguien confía en el código de salida; el log sí contiene `exit=N`, pero el comando global devuelve 0.
@@ -201,6 +239,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 
 ### AUD-07 — Medio — Cobertura de CI inferior a `audit:local`
 
+**Estado (2026-12-30):** corregido en `master` (§3.5) con el job `static-audit`; verificado en el run `52735891333` del PR #13 (checks y static-audit en verde; d1-backup y deploy omitidos en PR).
+
 **Evidencia:** CI ejecuta lint, format, typecheck, tests, `npm audit --omit=dev --audit-level=high`, sintaxis de scripts y dry-runs; no ejecuta knip, dependency-cruiser, madge, gitleaks, actionlint, shellcheck ni Semgrep.
 
 **Impacto:** regresiones de dependencias circulares, código muerto, fugas de secretos o análisis estático pueden pasar el gate de CI aunque `audit:local` las detecte localmente.
@@ -208,6 +248,8 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 **Recomendación:** incorporar al workflow al menos gitleaks, shellcheck, actionlint, knip y Semgrep (con `--metrics=off --disable-version-check`), o documentar el riesgo residual y ejecutar `audit:local` como gate pre-push.
 
 ### AUD-08 — Medio — Endurecimiento del repositorio público desactivado
+
+**Estado (2026-12-30):** corregido en GitHub (§3.5): secret scanning, push protection, Dependabot alerts/security updates, protección de `master` y del environment `production`; `secret_scanning_non_provider_patterns` y `secret_scanning_validity_checks` siguen `disabled`.
 
 **Evidencia:** configuración de GitHub: secret scanning, push protection, non-provider patterns, validity checks y Dependabot security updates en `disabled`; sin protección de rama.
 
@@ -263,9 +305,69 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 
 **Recomendación:** documentar ambos en el inventario operativo para evitar falsos positivos en próximas auditorías.
 
+### AUD-15 — Bajo — Key id reservado (`__proto__`) provoca un 500 no manejado en el callback
+
+**Estado:** abierto (Fase 4, 2026-12-30); sin remediación aplicada.
+
+**Evidencia:**
+
+- `src/modules/billing/paygate.ts` construye `publicKeys` como objeto plano en `getPayGateConfig` y `verifyPayGateSignatureWithKeyring` resuelve `const pem = publicKeys[normalizedId]`; el regex `/^[A-Za-z0-9._-]{1,32}$/` admite `__proto__`, `constructor` y `toString`.
+- Con `x-paygate-key-id: __proto__` (o `constructor`/`toString`), `pem` es una propiedad heredada de `Object.prototype` (truthy, no string) y `pemToDer` lanza `TypeError`; `src/app.ts` lo captura en `onError`, registra `http.unhandled_error` y devuelve **500** en lugar del 403 fail-closed documentado.
+- `F4-PAY-09` verifica en verde que no hay bypass de autenticación ni escrituras de orden/plan/audit; `F4-PAY-10` (`it.fails`) codifica el 403 esperado.
+
+**Impacto:** no se observó bypass de firma ni activación fraudulenta; el atacante solo consigue respuestas 500 y ruido en logs de error en un endpoint público. Es una desviación del contrato fail-closed y una fragilidad de implementación que puede enmascarar otros fallos.
+
+**Recomendación:** usar `Map`, `Object.create(null)` o `Object.hasOwn(publicKeys, normalizedId)` con comprobación `typeof pem === 'string'`; rechazar key ids reservados también en configuración; convertir `F4-PAY-10` a test normal al corregir.
+
+### AUD-16 — Medio — `PAYMENTS_ENABLED=false` no bloquea la activación por callback firmado
+
+**Estado:** abierto (Fase 4, 2026-12-30); sin remediación aplicada. La semántica del runbook se anotó mientras tanto en `phase5/p11-runbook.md`.
+
+**Evidencia:**
+
+- `src/modules/web/billing.ts` comprueba `paymentsEnabled(c.env.PAYMENTS_ENABLED)` en `handleBillingPage` y `handleCreateOrder`, pero `handlePayGateCallback` no lo comprueba: con configuración PayGate válida y firma RSA válida, devuelve 200 y llama a `applyPayGateCallback`.
+- `src/modules/checker/index.ts` solo obtiene `getPayGateConfig` cuando `paymentsEnabled(env.PAYMENTS_ENABLED)` es true, por lo que con el flag apagado se omite la reconciliación; el callback sigue activando/extendiendo planes.
+- `phase5/p11-runbook.md` define el flag como “Desactiva checkout y activación de planes”.
+- `F4-PAY-11` (`it.fails`): con `PAYMENTS_ENABLED=false` y callback firmado válido, la respuesta es 200, la orden pasa a `paid` y el usuario a `starter`.
+
+**Impacto:** el kill switch operativo de pagos no cumple su función principal ante un incidente (abuso, error de precio, problema del proveedor): los callbacks válidos de PayGate siguen activando o extendiendo planes. No es un bypass directo para un atacante sin la clave RSA de PayGate, y en producción el flag está en `true`; el riesgo se materializa al usarlo como control de incidentes.
+
+**Recomendación:** comprobar `paymentsEnabled` en `handlePayGateCallback` antes de aplicar el callback (403/503 sin escrituras, con `no-store`) o separar explícitamente flags de checkout y activación si se quiere permitir pagos ya iniciados; alinear runbook, pruebas y reconciliación. Mientras no se corrija, el runbook advierte que el flag no detiene callbacks firmados.
+
+### AUD-17 — Medio — El email del comprador permanece en `orders.checkout_url` tras borrar la cuenta
+
+**Estado:** abierto (Fase 4, 2026-12-30); sin remediación aplicada.
+
+**Evidencia:**
+
+- `createPayGateCheckout` construye la URL `.../pay.php?...&email=${encodeURIComponent(email)}&...` y `createOrder` la guarda en `orders.checkout_url`.
+- `src/modules/account/service.ts` (`deleteAccount`) anonimiza `users` (`email = NULL`, `github_login = 'deleted-user'`), revoca sesiones/API keys y borra monitores, reportes, snapshots y esperas, pero no modifica `orders`; el test existente `SET-*` confirma que la orden permanece `pending`.
+- `blueprint/SCHEMA.md` y `/privacy` retienen `orders` al menos 3 años (objetivo 7) sin datos de tarjeta; `/privacy` promete eliminar datos personales en ≤30 días conservando solo órdenes y audit mínimos. `purgeExpiredData` no limpia `orders`.
+- `F4-PAY-12` (`it.fails`): tras `deleteAccount`, `checkout_url` sigue conteniendo `email=<email>`; las dos órdenes existentes en producción no se tocaron en esta auditoría.
+
+**Impacto:** un dato personal (email) queda almacenado durante años después del borrado de cuenta, en contradicción con la política de privacidad y la minimización; también puede persistir en backups D1. No es visible públicamente tras el borrado (la cuenta eliminada no inicia sesión y el admin es de solo lectura), pero afecta derechos de supresión y coherencia legal (P10).
+
+**Recomendación:** al borrar la cuenta, limpiar o redactar `checkout_url` (por ejemplo `NULL` o URL sin `email`) y valorar limpiar `ipn_token` de órdenes pendientes, conservando los campos contables mínimos (`id`, plan, monto, proveedor, `provider_order_id`, `tx_hash`, fechas). Alinear `/privacy`/`SCHEMA.md`; si se aprueba, backfill puntual de órdenes existentes con backup previo.
+
+### AUD-18 — Medio — Proxy de checkout sin allowlist, reenvía credenciales, CORS comodín y filtro de `domain` incompleto
+
+**Estado:** abierto (Fase 4, 2026-12-30); sin remediación aplicada.
+
+**Evidencia (`paygate-worker/index.ts`):**
+
+- `forwardedPath = targetBase + incoming.pathname` reenvía cualquier ruta, y `handlePayGateProxy` reenvía cualquier método y body; una sonda con `POST /control/wallet.php` llegó al upstream simulado. El host destino es fijo (`PAYGATE_API_ENDPOINT`), no se observó escape a otro host/SSRF.
+- Copia todas las cabeceras de la petición salvo `host`: `cookie` y `authorization` del cliente se reenvían al upstream; las respuestas `Set-Cookie` también pasan.
+- En respuestas 2xx añade `Access-Control-Allow-Origin: *` y `Cache-Control: no-store`; los 4xx/5xx se ocultan como 404/502, pero los 3xx se devuelven tal cual sin `no-store` ni ACAO.
+- `encodeRawQuery` solo elimina la clave cuyo nombre decodificado es exactamente `domain` (case-insensitive); `domain%5B%5D` (`domain[]`) y `domain%00` no se eliminan y llegan al upstream. El efecto real en PayGate no se verificó sin red/P11.
+- `F4-PAY-13`..`F4-PAY-16` (`it.fails`) documentan allowlist, eliminación de credenciales, variantes malformadas y CORS/caché. Los comportamientos seguros de `domain` exacto/case/percent-encoded y `/process-payment.php` están cubiertos en verde por `F4-PAY-08`.
+
+**Impacto:** el Worker público actúa como relay no autenticado hacia cualquier ruta del endpoint de PayGate (incluidas rutas de control no destinadas al navegador), reenvía cookies/credenciales del cliente a un tercero, permite lectura de respuestas proxeadas desde cualquier origen por CORS comodín y deja pasar variantes de `domain` capaces de confundir la normalización. No se confirmó impacto directo sobre cuentas/órdenes de AlertLark; el riesgo es de abuso del proxy, fuga de cabeceras y endurecimiento incompleto.
+
+**Recomendación:** allowlist explícita de rutas y métodos del checkout hospedado (empezando por `/pay.php` y `/process-payment.php` según el flujo real verificado), rechazar el resto; eliminar `cookie`, `authorization`, `x-forwarded-*` y cabeceras hop-by-hop antes de reenviar; retirar el ACAO comodín o restringirlo al origen exacto si realmente se necesita; rechazar/normalizar variantes malformadas de `domain` sin romper la query cruda válida; añadir `no-store` a 3xx y sanear `Set-Cookie`/`Location`. Verificar el flujo real de PayGate y el alcance PCI (ver §3.6).
+
 ## 5. Controles positivos verificados
 
-- 13/13 pasos de `audit:local` con `exit=0`; 53/53 archivos y 477/477 tests de Workers; 3/3 archivos y 25/25 tests de Node; gitleaks 0 hallazgos.
+- 13/13 pasos de `audit:local` con `exit=0`; 53/53 archivos y 477/477 tests de Workers en la pasada 1 (tras añadir Fase 4: **54/54 archivos y 497 tests: 490 passed + 7 expected fail**); 3/3 archivos y 25/25 tests de Node en la pasada 1 (con el bloque A del 2026-12-30: 4/4 archivos y 27/27 tests Node en verde); gitleaks 0 hallazgos; `lint`, `format:check`, `typecheck` y dry-runs de ambos Workers reejecutados tras Fase 4 con `exit=0`.
 - Restore drill local con 39 tablas y 6 hashes críticos coincidentes; migraciones locales y remotas alineadas (0 pendientes).
 - Cabeceras de seguridad consistentes en rutas HTML, API, salud, admin y errores; `no-store` en respuestas sensibles; cookies con `HttpOnly; Secure; SameSite`.
 - Well-known WBA público solo con clave pública Ed25519 `verify`; sin material privado.
@@ -273,6 +375,7 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 - Repo sin backups SQL versionados; sin deploy keys ni webhooks; solo colaborador propietario; acciones de CI fijadas por SHA; permisos de token de Actions en `read`.
 - Secretos de producción presentes con nombres coherentes (sin leer valores); PayGate solo usa `PAYGATE_API_ENDPOINT` además de su variable pública de checkout.
 - `/health` en producción 200 con Cron fresco y 0 fallos consecutivos.
+- Fase 4: canonicalización exacta de firma, fail-closed sin escrituras, matriz de callback (incluido umbral 60 % y normalización), rechazo tras borrado de cuenta, aislamiento de órdenes, logs/audit sin email/tx/cookie, reconciliación limitada a 8 intentos y validación de checkout/proxy `domain` exacto cubiertos en verde (`F4-PAY-01..09`). Los 7 `it.fails` restantes documentan AUD-15..18 y **no** se cuentan como controles cumplidos.
 
 ## 6. Limitaciones y notas de método
 
@@ -283,12 +386,16 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. E
 - No se inspeccionaron ajustes de WAF, Bot Management, zonas DNS ni facturación de Cloudflare; el alcance fue Workers/D1/secretos mediante comandos de solo lectura.
 - No se leyó el contenido de tablas con PII; solo conteos agregados.
 - Los archivos de evidencia temporal están en `/tmp/opencode/audit-prod-20261230/` (fuera del repo) y no se versionan. No contienen valores de secretos.
-- La pasada original de auditoría solo cambió documentación y no tocó producción. La remediación posterior aprobada el 2026-12-30 (AUD-01..05, §3.5) se preparó en commits sobre `master`; el primer push debe incluir el workflow ya corregido para no disparar un deploy. La remediación WBA no está desplegada en producción hasta que se ejecute un `workflow_dispatch` manual con `deploy=true` desde `master`.
+- La pasada original de auditoría solo cambió documentación y no tocó producción. La remediación posterior aprobada el 2026-12-30 (AUD-01..05, §3.5) se preparó en commits sobre `master`; el primer push debe incluir el workflow ya corregido para no disparar un deploy. La remediación WBA no está desplegada en producción hasta que se ejecute un `workflow_dispatch` manual con `deploy=true` desde `master`. El bloque A (AUD-06..08) se ejecutó el 2026-12-30: `npm run audit:local` completo terminó con `exit=0` (13/13 controles, incluido depcruise, madge, gitleaks, semgrep, tests y dry-runs); tests Node 4/27 en verde, `actionlint`, `shellcheck`, `knip`, `prettier`, `eslint` y `typecheck` en verde; el job `static-audit` de CI pasó en el run `52735891333` del PR #13. En GitHub, `secret_scanning_non_provider_patterns` y `secret_scanning_validity_checks` siguen en `disabled` tras el PATCH.
+- **Fase 4 solo con mocks locales:** no se llamó a PayGate real, no se usó el sandbox del proveedor (no confirmado), no se ejecutó pago real (P11) ni se inspeccionó su dashboard, su HTML real, la acción del formulario de tarjeta, la configuración de firma/rotación ni sus obligaciones PCI/SAQ A. El efecto real de `domain%5B%5D`/`domain%00` en PayGate y la aplicabilidad de SAQ A al proxy quedan como **no verificados**; no se leyeron secretos ni se hicieron escrituras en producción.
+- Los 7 tests `it.fails` de `test/payments-adversarial.test.ts` no son pruebas de cumplimiento: documentan el comportamiento deseado que hoy falla (AUD-15..18). Si se corrige un hallazgo, el `it.fails` correspondiente fallará y deberá convertirse en test normal.
 
 ## 7. Próximos pasos sugeridos
 
-1. **AUD-01/AUD-02:** hecho lo aprobado (deploy manual, artefactos borrados, B2 privado y secrets). Queda activar protección de rama y reglas del environment `production`, y revisar lifecycle/rotación de la application key de B2 (AUD-08).
+1. **AUD-01/AUD-02:** hecho lo aprobado (deploy manual, artefactos borrados, B2 privado y secrets). Rama `master` y environment `production` protegidos el 2026-12-30 (AUD-08); queda revisar lifecycle/rotación de la application key de B2 y los dos ajustes de secret scanning que siguen desactivados.
 2. **AUD-03/04/05:** correcciones en `master` con tests; decidir y ejecutar el deploy manual de la remediación WBA cuando se quiera llevar a producción. Mantener pendiente la autorización por job/rate limit y la integración con `agent_keys` antes de usar WBA con el agente.
-3. Corregir AUD-06 (propagación de fallos de `scripts/audit-local.sh`) y ampliar CI (AUD-07) y endurecer GitHub (AUD-08).
+3. AUD-06/07/08 corregidos el 2026-12-30 (bloque A); el job `static-audit` pasó en CI en el run `52735891333` (PR #13).
 4. Añadir `security.txt` (AUD-09) y decidir sobre `robots.txt` (AUD-10), allowlist en secreto (AUD-11), `/health` (AUD-12), contrato del gate del agente (AUD-13) y documentar recibos/`_cf_KV` (AUD-14).
-5. Continuar con fases 4–6 (pagos sandbox/pago real, Tauri/Android, accesibilidad manual) solo con autorización explícita y, para pagos reales, con coordinación previa.
+5. **Aprobar y corregir AUD-15..18 de Fase 4:** lookup seguro/reserva de key ids en el keyring (AUD-15); hacer que `PAYMENTS_ENABLED=false` bloquee el callback o separar flags/runbook (AUD-16); limpiar `checkout_url`/PII de órdenes al borrar cuenta y valorar backfill (AUD-17); endurecer el proxy con allowlist de rutas/métodos, sin reenviar cookies/authorization, CORS restringido, normalización de `domain` y `no-store` en 3xx (AUD-18). Convertir los `it.fails` en tests normales al corregir.
+6. **P10/P11 y PCI:** confirmar con PayGate/asesor el flujo real de checkout, la acción del formulario de tarjeta, el alcance SAQ A frente al proxy y los requisitos legales/fiscales; ejecutar el pago real de prueba solo con aprobación explícita y coordinación previa, registrando evidencia. P9 mantiene su trigger aprobado.
+7. Continuar con fases 5–6 (Tauri/Android/vault/conectores y accesibilidad manual) solo con autorización explícita; después F6–F7 (resiliencia/operación y retest/cierre del informe).

@@ -29,28 +29,31 @@
 
 ## 4. CI con todos los checks locales
 
-Estado actual del CI (`.github/workflows/ci.yml`):
+Estado actual del CI (`.github/workflows/ci.yml`, bloque A del 2026-12-30):
 
-Incluidos: lint, format:check, typecheck, tests (Workers + axe + contrato), npm audit
-(producción), validación de scripts (incluido `node --check scripts/b2-upload-backup.mjs`),
-dry-run de ambos Workers, backup D1 semanal en `schedule` o dispatch sin deploy y
-pre-deploy manual, deploy solo con `workflow_dispatch` (`deploy=true`) desde `master`
-(AUD-01) y smoke `/health`. Los backups van a B2 privado; no se suben artefactos.
+Job `checks`: lint, format:check, typecheck, tests (Workers + axe + contrato + `audit-local`),
+npm audit (producción), validación de scripts (`bash -n` incluido `scripts/audit-local.sh` y
+`node --check scripts/b2-upload-backup.mjs`), dry-run de ambos Workers, backup D1 semanal en
+`schedule` o dispatch sin deploy y pre-deploy manual, deploy solo con `workflow_dispatch`
+(`deploy=true`) desde `master` (AUD-01) y smoke `/health`. Los backups van a B2 privado; no
+se suben artefactos.
 
-`scripts/audit-local.sh` tiene el defecto AUD-06 (siempre devuelve exit 0 aunque un control
-falle): revisar cada `exit=N` del log, no solo el código de salida global.
+Job `static-audit` (AUD-07): instala herramientas fijadas (gitleaks 8.30.1, actionlint
+1.7.12, semgrep 1.190.0 con pipx; madge 8.0.0 con npx; shellcheck del runner) y ejecuta
+knip, depcruise, madge, gitleaks, actionlint, shellcheck y Semgrep
+(`--metrics=off --disable-version-check`). `deploy` depende de `checks` y `static-audit`.
+Verificado en el run `52735891333` del PR #13 (2026-12-30): `checks` y `static-audit` en verde.
 
-Gap conocido: knip, depcruise, madge, gitleaks, actionlint, shellcheck y semgrep se
-ejecutan en `scripts/audit-local.sh` pero no en CI, porque requieren herramientas no
-instaladas por defecto en el runner de GitHub. Opciones:
+`scripts/audit-local.sh` (AUD-06) ya propaga fallos: cuenta los controles fallidos, sigue
+ejecutando los 13 pasos y termina con código 1 si alguno falla. El test
+`test/audit-local.test.ts` cubre éxito y fallo con shims en sandbox.
 
-1. Añadir un job `audit` que instale las herramientas (gitleaks, semgrep, actionlint,
-   shellcheck) y ejecute `audit-local.sh`. Coste: más tiempo de CI.
-2. Mantener `audit-local.sh` como gate manual pre-merge y documentar que el CI cubre
-   los checks portables.
-
-Decisión pendiente del fundador. Mientras tanto, ejecutar `npm run audit:local` antes
-de cada merge a `master`.
+Endurecimiento de GitHub (AUD-08, 2026-12-30): secret scanning, push protection, Dependabot
+alerts y security updates activos; `secret_scanning_non_provider_patterns` y
+`secret_scanning_validity_checks` siguen `disabled`. `master` protegida con PR obligatorio
+(0 aprobaciones en etapa solo-founder), checks `checks` y `static-audit` estrictos,
+`enforce_admins`, sin force-push ni borrado; environment `production` con revisor
+obligatorio `albrth647-png` y solo ramas protegidas.
 
 ## 5. Checklist pre-merge
 

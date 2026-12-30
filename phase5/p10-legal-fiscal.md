@@ -22,19 +22,19 @@ aquí.
 
 ## 2. Checklist legal/fiscal
 
-| ID   | Item                                                                                | Evidencia esperada             | Estado                                        |
-| ---- | ----------------------------------------------------------------------------------- | ------------------------------ | --------------------------------------------- |
-| L-01 | Identidad del operador definida (nombre/empresa, país)                              | Documento interno              | Pendiente (fundador)                          |
-| L-02 | Domicilio fiscal y régimen tributario documentados                                  | Asesor fiscal                  | Pendiente (fundador)                          |
-| L-03 | Obligaciones de IVA/impuestos sobre pagos USD → USDC verificadas                    | Asesor fiscal                  | Pendiente (fundador)                          |
-| L-04 | Términos revisados por abogado o checklist propio documentado                       | Nota de revisión               | Pendiente (fundador)                          |
-| L-05 | Política de privacidad coherente con datos reales (D1, Cloudflare, PayGate, GitHub) | Revisión cruzada con SCHEMA.md | Parcial (auto-revisión)                       |
-| L-06 | Política de reembolso coherente con flujo PayGate real                              | Revisión cruzada con billing   | Parcial (auto-revisión)                       |
-| L-07 | Retención de datos documentada y aplicada (7/90/365 + órdenes 3–7 años)             | SCHEMA + código de purga       | Implementado                                  |
-| L-08 | Exportación y borrado de cuenta funcionan                                           | Tests + UI                     | Implementado                                  |
-| L-09 | Sin tarjeta almacenada; solo referencias de pago                                    | SCHEMA orders                  | Implementado                                  |
-| L-10 | ToS por plataforma (incl. Amazon) documentado                                       | Sección 3                      | Borrador (este doc)                           |
-| L-11 | Decisión go/no-go Amazon registrada en MEMORY.md                                    | Entrada en MEMORY.md           | Registrada 2026-12-28 (fuera de beta pública) |
+| ID   | Item                                                                                | Evidencia esperada             | Estado                                                                                                         |
+| ---- | ----------------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| L-01 | Identidad del operador definida (nombre/empresa, país)                              | Documento interno              | Pendiente (fundador)                                                                                           |
+| L-02 | Domicilio fiscal y régimen tributario documentados                                  | Asesor fiscal                  | Pendiente (fundador)                                                                                           |
+| L-03 | Obligaciones de IVA/impuestos sobre pagos USD → USDC verificadas                    | Asesor fiscal                  | Pendiente (fundador)                                                                                           |
+| L-04 | Términos revisados por abogado o checklist propio documentado                       | Nota de revisión               | Pendiente (fundador)                                                                                           |
+| L-05 | Política de privacidad coherente con datos reales (D1, Cloudflare, PayGate, GitHub) | Revisión cruzada con SCHEMA.md | Parcial (auto-revisión; AUD-17: email en `orders.checkout_url` tras borrado contradice la promesa de ≤30 días) |
+| L-06 | Política de reembolso coherente con flujo PayGate real                              | Revisión cruzada con billing   | Parcial (auto-revisión)                                                                                        |
+| L-07 | Retención de datos documentada y aplicada (7/90/365 + órdenes 3–7 años)             | SCHEMA + código de purga       | Parcial (AUD-17: `orders.checkout_url` conserva email; resto de retención en código)                           |
+| L-08 | Exportación y borrado de cuenta funcionan                                           | Tests + UI                     | Parcial (borrado funciona, pero AUD-17 deja PII en `checkout_url`)                                             |
+| L-09 | Sin tarjeta almacenada; solo referencias de pago                                    | SCHEMA orders                  | Implementado en código; alcance PCI SAQ A del proxy sin verificar contra PayGate                               |
+| L-10 | ToS por plataforma (incl. Amazon) documentado                                       | Sección 3                      | Borrador (este doc)                                                                                            |
+| L-11 | Decisión go/no-go Amazon registrada en MEMORY.md                                    | Entrada en MEMORY.md           | Registrada 2026-12-28 (fuera de beta pública)                                                                  |
 
 ## 3. Matriz ToS por plataforma (monitorización)
 
@@ -57,6 +57,9 @@ autorización para monitorizar una página y de respetar los términos del sitio
   en `blueprint/MEMORY.md` (2026-12-28). Sin cambio en esta fase.
 - **Pagos:** `PAYMENTS_ENABLED=true` está activo desde 2026-12-25 por decisión del
   fundador; el pago real de prueba (P11) sigue pendiente de ejecución y evidencia.
+  La auditoría de Fase 4 (2026-12-30) dejó abiertos AUD-16 (kill switch no bloquea callback),
+  AUD-17 (PII en `checkout_url` tras borrado) y la verificación PCI SAQ A del proxy de
+  checkout contra PayGate real; no ejecutar pago real ni cambiar flags sin aprobación.
 - **Dominio propio:** no disponible; el servicio opera en `workers.dev`. No bloquea el MVP.
 
 ## 5. Acciones pendientes (humanas)

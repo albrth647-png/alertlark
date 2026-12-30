@@ -3,12 +3,26 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 export PATH="$HOME/.local/bin:$HOME/.local/go/bin:$PATH"
 
+failures=0
+
 run() {
   echo "=== $1 ==="
   shift
   "$@"
   local status=$?
   echo "exit=$status"
+  if [ "$status" -ne 0 ]; then
+    failures=$((failures + 1))
+  fi
+  return "$status"
+}
+
+finish() {
+  if [ "$failures" -gt 0 ]; then
+    echo "=== audit:local done: $failures control(s) failed ==="
+    return 1
+  fi
+  echo "=== audit:local done ==="
   return 0
 }
 
@@ -26,4 +40,4 @@ run tests npm test
 run dryrun-main env DO_NOT_TRACK=1 WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler deploy --dry-run
 run dryrun-paygate env DO_NOT_TRACK=1 WRANGLER_SEND_METRICS=false ./node_modules/.bin/wrangler deploy --dry-run --config paygate-worker/wrangler.toml
 
-echo "=== audit:local done ==="
+finish
