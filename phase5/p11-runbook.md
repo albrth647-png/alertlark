@@ -13,15 +13,21 @@ Referencias: `docs/ops/cron-alert-runbook.md`, `docs/ops/slo.md`, `phase3/incide
 
 ## 2. Kill switches (flags en wrangler.toml)
 
-| Flag                       | Efecto                                    | Cuándo usar                        |
-| -------------------------- | ----------------------------------------- | ---------------------------------- |
-| `PAYMENTS_ENABLED`         | Desactiva checkout y activación de planes | Incidente de pagos o abuso         |
-| `EVIDENCE_REPORTS_ENABLED` | Bloquea creación de reportes              | Fuga o abuso de links              |
-| `VERIFICATION_ENABLED`     | Confirma cambios sin re-chequeo           | Investigación de alertas falsas    |
-| `CONNECTORS_ENABLED`       | Activa conectores                         | Solo beta cerrada (fundador)       |
-| `AGENT_READER_ENABLED`     | Activa agente lector                      | Solo tras calibración y aprobación |
+| Flag                       | Efecto                                                                                                 | Cuándo usar                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `PAYMENTS_ENABLED`         | Bloquea creación de órdenes y omite reconciliación; **no bloquea callbacks firmados** (AUD-16 abierto) | Incidente de pagos o abuso         |
+| `EVIDENCE_REPORTS_ENABLED` | Bloquea creación de reportes                                                                           | Fuga o abuso de links              |
+| `VERIFICATION_ENABLED`     | Confirma cambios sin re-chequeo                                                                        | Investigación de alertas falsas    |
+| `CONNECTORS_ENABLED`       | Activa conectores                                                                                      | Solo beta cerrada (fundador)       |
+| `AGENT_READER_ENABLED`     | Activa agente lector                                                                                   | Solo tras calibración y aprobación |
 
 Procedimiento: cambiar flag → deploy → verificar `/health` 200.
+
+> **Nota (auditoría Fase 4, 2026-12-30):** mientras AUD-16 siga abierto, poner
+> `PAYMENTS_ENABLED=false` no impide que un callback firmado válido de PayGate active o extienda un
+> plan. Para contener activaciones por callback durante un incidente, retirar/rotar la clave pública
+> de PayGate o desplegar un bloqueo en `handlePayGateCallback`, y verificar el estado de órdenes/planes.
+> No asumir que el kill switch detiene todo el flujo de pagos.
 
 ## 3. Rotación de secretos
 
@@ -67,6 +73,7 @@ Ver `phase3/incident-response.md` §2. Resumen:
 - [ ] Reconciliación de respaldo funciona.
 - [ ] Expiración y vuelta a Free verificadas.
 - [ ] Recuperación documentada.
+- [ ] Kill switch `PAYMENTS_ENABLED=false` bloquea también activación por callback (AUD-16 corregido).
 
 ## 6. Incidentes
 
