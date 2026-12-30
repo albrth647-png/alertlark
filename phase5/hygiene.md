@@ -68,6 +68,14 @@ obligatorio `albrth647-png` y solo ramas protegidas.
 - [ ] Deploy solo manual (`workflow_dispatch` con `deploy=true` desde `master`).
 - [ ] `/health` 200 tras deploy manual.
 
+## 6. Notas de auditoría Fase 5 (2026-12-30)
+
+- **Borrado y retención (AUD-19/20):** el borrado de cuenta actual no elimina `connections`, `oauth_connection_states`, `connector_usage_daily` ni los objetos `agent-vault-backups/<user>/` en B2; la exportación y `/privacy`/`/terms` no cubren todas las colecciones del agente ni B2/ntfy. Corregir antes de ampliar la beta o cerrar P10; no marcar P10 como cumplido.
+- **B2 y backups:** los backups D1 van a B2 privado; el drill local cubre restore de D1, no la purga de backups de bóveda del agente ni lifecycle/rotación de la application key de B2 (pendiente).
+- **ntfy/agente/MCP:** `AGENT_READER_ENABLED=false` y MCP/WebMCP apagados en producción; AUD-23/30..34/36 son precondiciones a verificar antes de activarlos (no explotables hoy). AUD-31 incluye topic ntfy débil, `consentAt` no persistido y envío sin timeout.
+- **WBA:** producción sigue con el código previo a AUD-03 hasta el deploy manual; AUD-35 (cualquier API key firma cualquier URL, verificación laxa) bloquea usar WBA con el agente o abrir la beta.
+- **Accesibilidad:** AUD-41 documenta `--border` de la app del agente con contraste 1.77:1/2.30:1 (<3:1, SC 1.4.11) y axe jsdom sin `color-contrast`; la revisión manual/real sigue pendiente en P12.
+
 ## Bloque B de auditoría web (AUD-09..14, 2026-12-30)
 
 - AUD-09: `/.well-known/security.txt` con `Contact`, `Expires`, `Canonical` y `Preferred-Languages`; test en `test/web-hygiene.test.ts`.

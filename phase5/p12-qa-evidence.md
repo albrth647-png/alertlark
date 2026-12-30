@@ -22,6 +22,7 @@ sección 5 de esa checklist quedan pendientes para P12:
 - [ ] Zoom 200 % en escritorio y móvil (320 px).
 - [ ] Modo de alto contraste del sistema.
 - [ ] `prefers-reduced-motion: reduce`.
+- [ ] App del agente (Tauri/Android): contraste real y manual; **AUD-41** detectó `--border` con 1.77:1 (claro) y 2.30:1 (oscuro) <3:1 (SC 1.4.11) y axe jsdom desactiva `color-contrast` (ver `docs/qa/agent-app-wcag-2-2-aa.md`).
 - [ ] Formularios: enviar vacío, email inválido, error de servidor y corrección.
 - [ ] Evidencia: capturas o notas por pantalla y commit.
 
