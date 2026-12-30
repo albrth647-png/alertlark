@@ -5,6 +5,22 @@ import type { Fetcher } from '../checker/fetch';
 export const PAYGATE_TIMEOUT_MS = 10_000;
 const EVM_ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/;
 const SAFE_ADDRESS_IN_PATTERN = /^[A-Za-z0-9%._~+/=-]+$/;
+const KEY_ID_PATTERN = /^[A-Za-z0-9._-]{1,32}$/;
+const RESERVED_KEY_IDS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+  'isPrototypeOf',
+  'propertyIsEnumerable',
+  'toLocaleString',
+]);
+
+function isValidKeyId(value: string): boolean {
+  return KEY_ID_PATTERN.test(value) && !RESERVED_KEY_IDS.has(value);
+}
 
 export interface PayGateConfig {
   apiEndpoint: string;
@@ -81,15 +97,16 @@ export function getPayGateConfig(
   const publicKeyId = (env.PAYGATE_PUBLIC_KEY_ID ?? 'v1').trim();
   if (!apiEndpointRaw || !checkoutDomainRaw || !walletAddress || !publicKeyPem) return null;
   if (!EVM_ADDRESS_PATTERN.test(walletAddress)) return null;
-  if (!/^[A-Za-z0-9._-]{1,32}$/.test(publicKeyId)) return null;
+  if (!isValidKeyId(publicKeyId)) return null;
   if (!isValidPublicKey(publicKeyPem)) return null;
 
-  const publicKeys: Record<string, string> = { [publicKeyId]: publicKeyPem };
+  const publicKeys: Record<string, string> = Object.create(null) as Record<string, string>;
+  publicKeys[publicKeyId] = publicKeyPem;
   const previousKeyPem = parsePayGatePublicKey(env.PAYGATE_PUBLIC_KEY_PREVIOUS);
   const previousKeyId = (env.PAYGATE_PUBLIC_KEY_ID_PREVIOUS ?? '').trim();
   if (previousKeyPem.length > 0 || previousKeyId.length > 0) {
     if (!previousKeyPem || !previousKeyId) return null;
-    if (!/^[A-Za-z0-9._-]{1,32}$/.test(previousKeyId)) return null;
+    if (!isValidKeyId(previousKeyId)) return null;
     if (previousKeyId === publicKeyId) return null;
     if (!isValidPublicKey(previousKeyPem)) return null;
     publicKeys[previousKeyId] = previousKeyPem;
@@ -142,9 +159,10 @@ export async function verifyPayGateSignatureWithKeyring(
   keyId: string | undefined,
 ): Promise<boolean> {
   const normalizedId = (keyId ?? '').trim();
-  if (!normalizedId || !/^[A-Za-z0-9._-]{1,32}$/.test(normalizedId)) return false;
+  if (!normalizedId || !isValidKeyId(normalizedId)) return false;
+  if (!Object.prototype.hasOwnProperty.call(publicKeys, normalizedId)) return false;
   const pem = publicKeys[normalizedId];
-  if (!pem) return false;
+  if (typeof pem !== 'string' || pem.length === 0) return false;
   return verifyPayGateSignature(pem, signedUrl, signatureBase64, normalizedId, normalizedId);
 }
 

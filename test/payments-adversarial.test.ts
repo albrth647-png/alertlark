@@ -676,7 +676,7 @@ describe('F4-PAY provider response validation and proxy domain enforcement', () 
   });
 });
 
-describe('F4-PAY known gaps (AUD-15..18) documented adversarially', () => {
+describe('F4-PAY remediated findings (AUD-15..18)', () => {
   it('F4-PAY-09 (AUD-15) malformed key ids never bypass authentication or write order state', async () => {
     const user = await seedUser('free');
     const order = await createOrder(user);
@@ -710,31 +710,28 @@ describe('F4-PAY known gaps (AUD-15..18) documented adversarially', () => {
     expect(audit?.total).toBe(auditBefore?.total);
   });
 
-  it.fails(
-    'F4-PAY-10 (AUD-15) rejects reserved key ids with 403 instead of an unhandled 500',
-    async () => {
-      const user = await seedUser('free');
-      const order = await createOrder(user);
-      const url = buildCallbackUrl(order);
-      const response = await app.request(
-        url,
-        {
-          headers: {
-            'x-paygate-signature': await signPayGateUrl(url),
-            'x-paygate-key-id': '__proto__',
-          },
+  it('F4-PAY-10 (AUD-15) rejects reserved key ids with 403 instead of an unhandled 500', async () => {
+    const user = await seedUser('free');
+    const order = await createOrder(user);
+    const url = buildCallbackUrl(order);
+    const response = await app.request(
+      url,
+      {
+        headers: {
+          'x-paygate-signature': await signPayGateUrl(url),
+          'x-paygate-key-id': '__proto__',
         },
-        makeEnv(),
-      );
-      expect(response.status).toBe(403);
-    },
-  );
+      },
+      makeEnv(),
+    );
+    expect(response.status).toBe(403);
+  });
 
-  it.fails('F4-PAY-11 (AUD-16) PAYMENTS_ENABLED=false blocks callback activation', async () => {
+  it('F4-PAY-11 (AUD-16) PAYMENTS_ENABLED=false blocks callback activation', async () => {
     const user = await seedUser('free');
     const order = await createOrder(user);
     const response = await sendCallback(buildCallbackUrl(order), { PAYMENTS_ENABLED: 'false' });
-    expect(response.status).not.toBe(200);
+    expect(response.status).toBe(503);
     const row = await env.DB.prepare('SELECT status, tx_hash FROM orders WHERE id = ?')
       .bind(order.id)
       .first<{ status: string; tx_hash: string | null }>();
@@ -745,49 +742,43 @@ describe('F4-PAY known gaps (AUD-15..18) documented adversarially', () => {
     expect(plan?.plan).toBe('free');
   });
 
-  it.fails(
-    'F4-PAY-12 (AUD-17) account deletion removes the buyer email from retained order URLs',
-    async () => {
-      const user = await seedUser('free');
-      const order = await createOrder(user);
-      await deleteAccount(env.DB, user.userId);
-      const row = await env.DB.prepare('SELECT checkout_url FROM orders WHERE id = ?')
-        .bind(order.id)
-        .first<{ checkout_url: string | null }>();
-      const checkoutUrl = row?.checkout_url ?? '';
-      if (checkoutUrl) {
-        expect(new URL(checkoutUrl).searchParams.get('email')).toBeNull();
-      }
-      expect(checkoutUrl).not.toContain(user.email);
-      expect(checkoutUrl).not.toContain(encodeURIComponent(user.email));
-    },
-  );
+  it('F4-PAY-12 (AUD-17) account deletion removes the buyer email from retained order URLs', async () => {
+    const user = await seedUser('free');
+    const order = await createOrder(user);
+    await deleteAccount(env.DB, user.userId);
+    const row = await env.DB.prepare('SELECT checkout_url FROM orders WHERE id = ?')
+      .bind(order.id)
+      .first<{ checkout_url: string | null }>();
+    const checkoutUrl = row?.checkout_url ?? '';
+    if (checkoutUrl) {
+      expect(new URL(checkoutUrl).searchParams.get('email')).toBeNull();
+    }
+    expect(checkoutUrl).not.toContain(user.email);
+    expect(checkoutUrl).not.toContain(encodeURIComponent(user.email));
+  });
 
-  it.fails(
-    'F4-PAY-13 (AUD-18) proxy does not relay non-checkout API paths or methods',
-    async () => {
-      let forwarded = 0;
-      const response = await handlePayGateProxy(
-        new Request('https://checkout.alertlark.test/control/wallet.php?address=x', {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-www-form-urlencoded' },
-          body: 'address=x',
-        }),
-        {
-          PAYGATE_API_ENDPOINT: 'https://api-example.paygate.to',
-          PAYGATE_CHECKOUT_DOMAIN: 'checkout.alertlark.test',
-        },
-        async () => {
-          forwarded += 1;
-          return new Response('{"address_in":"x"}', { status: 200 });
-        },
-      );
-      expect(forwarded).toBe(0);
-      expect([404, 405]).toContain(response.status);
-    },
-  );
+  it('F4-PAY-13 (AUD-18) proxy does not relay non-checkout API paths or methods', async () => {
+    let forwarded = 0;
+    const response = await handlePayGateProxy(
+      new Request('https://checkout.alertlark.test/control/wallet.php?address=x', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'address=x',
+      }),
+      {
+        PAYGATE_API_ENDPOINT: 'https://api-example.paygate.to',
+        PAYGATE_CHECKOUT_DOMAIN: 'checkout.alertlark.test',
+      },
+      async () => {
+        forwarded += 1;
+        return new Response('{"address_in":"x"}', { status: 200 });
+      },
+    );
+    expect(forwarded).toBe(0);
+    expect([404, 405]).toContain(response.status);
+  });
 
-  it.fails('F4-PAY-14 (AUD-18) proxy strips client cookies and authorization headers', async () => {
+  it('F4-PAY-14 (AUD-18) proxy strips client cookies and authorization headers', async () => {
     let forwardedHeaders: Headers | null = null;
     await handlePayGateProxy(
       new Request('https://checkout.alertlark.test/pay.php?address=x', {
@@ -815,55 +806,49 @@ describe('F4-PAY known gaps (AUD-15..18) documented adversarially', () => {
     expect(forwardedHeaders!.get('accept')).toBe('text/html');
   });
 
-  it.fails(
-    'F4-PAY-15 (AUD-18) proxy drops malformed domain variants before forwarding',
-    async () => {
-      let forwardedUrl = '';
-      await handlePayGateProxy(
-        new Request(
-          'https://checkout.alertlark.test/pay.php?address=x&domain%5B%5D=evil.test&domain%00=evil.test',
-        ),
-        {
-          PAYGATE_API_ENDPOINT: 'https://api-example.paygate.to',
-          PAYGATE_CHECKOUT_DOMAIN: 'checkout.alertlark.test',
-        },
-        async (input) => {
-          forwardedUrl = String(input);
-          return new Response('<html>hosted</html>', { status: 200 });
-        },
-      );
-      expect(forwardedUrl).not.toContain('evil.test');
-      expect(new URL(forwardedUrl).searchParams.getAll('domain')).toEqual([
-        'checkout.alertlark.test',
-      ]);
-    },
-  );
-
-  it.fails(
-    'F4-PAY-16 (AUD-18) proxy avoids wildcard CORS and sets no-store on redirects',
-    async () => {
-      const proxyEnv = {
+  it('F4-PAY-15 (AUD-18) proxy drops malformed domain variants before forwarding', async () => {
+    let forwardedUrl = '';
+    await handlePayGateProxy(
+      new Request(
+        'https://checkout.alertlark.test/pay.php?address=x&domain%5B%5D=evil.test&domain%00=evil.test',
+      ),
+      {
         PAYGATE_API_ENDPOINT: 'https://api-example.paygate.to',
         PAYGATE_CHECKOUT_DOMAIN: 'checkout.alertlark.test',
-      };
-      const ok = await handlePayGateProxy(
-        new Request('https://checkout.alertlark.test/pay.php?address=x'),
-        proxyEnv,
-        async () => new Response('<html>hosted</html>', { status: 200 }),
-      );
-      expect(ok.headers.get('access-control-allow-origin')).not.toBe('*');
+      },
+      async (input) => {
+        forwardedUrl = String(input);
+        return new Response('<html>hosted</html>', { status: 200 });
+      },
+    );
+    expect(forwardedUrl).not.toContain('evil.test');
+    expect(new URL(forwardedUrl).searchParams.getAll('domain')).toEqual([
+      'checkout.alertlark.test',
+    ]);
+  });
 
-      const redirect = await handlePayGateProxy(
-        new Request('https://checkout.alertlark.test/process-payment.php?address=x'),
-        proxyEnv,
-        async () =>
-          new Response(null, {
-            status: 302,
-            headers: { location: 'https://provider.example/pay' },
-          }),
-      );
-      expect(redirect.status).toBe(302);
-      expect(redirect.headers.get('cache-control')).toBe('no-store');
-    },
-  );
+  it('F4-PAY-16 (AUD-18) proxy avoids wildcard CORS and sets no-store on redirects', async () => {
+    const proxyEnv = {
+      PAYGATE_API_ENDPOINT: 'https://api-example.paygate.to',
+      PAYGATE_CHECKOUT_DOMAIN: 'checkout.alertlark.test',
+    };
+    const ok = await handlePayGateProxy(
+      new Request('https://checkout.alertlark.test/pay.php?address=x'),
+      proxyEnv,
+      async () => new Response('<html>hosted</html>', { status: 200 }),
+    );
+    expect(ok.headers.get('access-control-allow-origin')).not.toBe('*');
+
+    const redirect = await handlePayGateProxy(
+      new Request('https://checkout.alertlark.test/process-payment.php?address=x'),
+      proxyEnv,
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://provider.example/pay' },
+        }),
+    );
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get('cache-control')).toBe('no-store');
+  });
 });

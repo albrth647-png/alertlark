@@ -1,7 +1,7 @@
 # Plan de auditoría integral estilo gran empresa — AlertLark
 
 **Fecha:** 2026-12-30  
-**Estado:** aprobado por el fundador; fases 1–3 (local/offline, staging local sintético y producción solo lectura) y **fase 4 (pagos/PayGate en sandbox local con mocks)** ejecutadas el 2026-12-30. Resultados y hallazgos en [audit-findings-2026-12-30.md](../ops/audit-findings-2026-12-30.md). Remediación AUD-01..05 aprobada y aplicada en CI/`master` el 2026-12-30 (AUD-01/02 efectivos en CI/GitHub; AUD-03/04/05 pendientes de deploy manual). **AUD-06..14 corregidos el 2026-12-30 (bloques A y B)**; **AUD-15..18 abiertos**, incluidos los cuatro hallazgos de Fase 4 (AUD-15..18). Fases 5–7 pendientes de confirmación; P10/P11 y verificación PCI SAQ A contra PayGate real pendientes.  
+**Estado:** aprobado por el fundador; fases 1–3 (local/offline, staging local sintético y producción solo lectura) y **fase 4 (pagos/PayGate en sandbox local con mocks)** ejecutadas el 2026-12-30. Resultados y hallazgos en [audit-findings-2026-12-30.md](../ops/audit-findings-2026-12-30.md). Remediación AUD-01..05 aprobada y aplicada en CI/`master` el 2026-12-30 (AUD-01/02 efectivos en CI/GitHub; AUD-03/04/05 pendientes de deploy manual). **AUD-06..18 corregidos el 2026-12-30 (bloques A, B y C; el bloque C queda pendiente de deploy manual)**; **AUD-19..41 abiertos** (fase 5). Fases 5–7 pendientes de confirmación; P10/P11 y verificación PCI SAQ A contra PayGate real pendientes.  
 **Supera a:** [plan avanzado 2026-12-27](alertlark-advanced-audit-plan.md) (histórico: describe `0001`–`0007`, `feat/connectors` y C1–C5 como futuros; la realidad ya cambió). Se conserva el registro histórico.
 
 > **Regla de honestidad:** P9–P13, la calibración de Argon2id, la cuota diaria de jobs, las mediciones de dispositivos y la verificación remota no se marcan como cerrados sin evidencia reproducible. La auditoría verifica; no fabrica evidencia ni sustituye asesoría legal, fiscal o contable.
@@ -164,10 +164,10 @@ Estas hipótesis salen de la lectura del proyecto y deben confirmarse o descarta
 
 ### 6.1 Resultado de Fase 4 — pagos/PayGate en sandbox local (2026-12-30)
 
-Ejecutada sin pago real ni escrituras en producción, con D1 local, mocks de `fetch` y claves RSA de prueba. Evidencia: `test/payments-adversarial.test.ts` (16 tests: 9 en verde y 7 en `it.fails` que documentan AUD-15..18) y §3.6/§4 de [audit-findings-2026-12-30.md](../ops/audit-findings-2026-12-30.md).
+Ejecutada sin pago real ni escrituras en producción, con D1 local, mocks de `fetch` y claves RSA de prueba. Evidencia: `test/payments-adversarial.test.ts` (16 tests en verde tras corregir AUD-15..18 el 2026-12-30 en `master`, pendiente de deploy manual) y §3.6/§4 de [audit-findings-2026-12-30.md](../ops/audit-findings-2026-12-30.md).
 
 - **Confirmado seguro con mocks:** canonicalización exacta de firma y query, 403 sin escrituras ante firma inválida, matriz de callback (monto/moneda/tx/address, umbral 60 %), idempotencia/`tx_hash` único, rechazo tras borrado de cuenta, aislamiento de órdenes, CSRF de navegador, logs/audit sin PII, reconciliación limitada (8 intentos) y validación de checkout/respuesta de proveedor.
-- **Hallazgos abiertos:** AUD-15 (key id reservado → 500), AUD-16 (`PAYMENTS_ENABLED=false` no bloquea callback), AUD-17 (email en `orders.checkout_url` tras borrar cuenta) y AUD-18 (proxy sin allowlist, reenvía cookies/authorization, CORS comodín y variantes de `domain`).
+- **Hallazgos corregidos el 2026-12-30 (bloque C, pendiente de deploy manual):** AUD-15 (key id reservado → 403), AUD-16 (`PAYMENTS_ENABLED=false` bloquea el callback con 503 sin escrituras), AUD-17 (el borrado de cuenta limpia `checkout_url` e `ipn_token`) y AUD-18 (proxy con allowlist `/pay.php`/`/process-payment.php`, sin reenviar cookies/authorization, sin CORS comodín, variantes de `domain` normalizadas y `no-store` en 3xx). `F4-PAY-10..16` pasaron de `it.fails` a tests normales.
 - **No verificado:** pago real/P11, dashboard y HTML real de PayGate, acción del formulario de tarjeta, efecto real de variantes de `domain`, rotación/firma contra proveedor y alcance PCI SAQ A (posible cambio de alcance si los datos de tarjeta transitan por el proxy de AlertLark). P10/P11 siguen abiertos.
 
 ## 7. Evidencia, cadena de custodia y entregables
