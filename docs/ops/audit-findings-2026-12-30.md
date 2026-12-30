@@ -1,9 +1,9 @@
 # Hallazgos de auditoría — fases 1 a 3 (local, staging local y producción solo lectura)
 
 **Fecha:** 2026-12-30  
-**Estado:** documento de evidencia y hallazgos; no aplica correcciones de código ni cambios de flags, migraciones o secretos.  
+**Estado:** documento de evidencia y hallazgos de las fases 1–3; las secciones 1–3 y los hallazgos describen el estado observado durante la pasada de auditoría (producción solo lectura). La remediación posterior de AUD-01..05 aprobada por el fundador el 2026-12-30 se registra en [§3.5](#35-remediación-posterior-aprobada-2026-12-30). El código/CI corregido está en `master` pendiente de despliegue manual para WBA; AUD-06..14 siguen abiertos.  
 **Alcance ejecutado:** fases 1 (auditoría local/offline), 2 (staging local sintético) y 3 (producción solo lectura) del [plan de auditoría integral](../plans/alertlark-enterprise-audit-plan-2026-12-30.md).  
-**Fuera de alcance en esta pasada:** fase 4 (pagos sandbox/pago real), fase 5 (apps Tauri/Android), fase 6 (accesibilidad manual) y cualquier cambio en producción, migraciones remotas o valores de secretos.
+**Fuera de alcance en la pasada original:** fase 4 (pagos sandbox/pago real), fase 5 (apps Tauri/Android), fase 6 (accesibilidad manual), cambios de flags o migraciones y cambios en producción. Las correcciones AUD-01..05 se aplicaron después con aprobación explícita del fundador, sin desplegar la remediación WBA ni tocar pagos/apps.
 
 > **Regla de honestidad:** los resultados negativos y las limitaciones se documentan tal cual. Los riesgos se priorizan por impacto real actual, no por etiquetas aspiracionales. No se leyeron ni imprimieron valores de secretos. No se hicieron llamadas `POST/PUT/PATCH/DELETE` contra producción para no salir del modo solo lectura; las pruebas de escritura se hicieron únicamente en la D1 local temporal.
 
@@ -111,9 +111,24 @@ Base: `https://alertlark.relvidra.workers.dev`.
 - `src/modules/webbotauth/service.ts` no importa la clave privada anterior (`importPrivateKey(env, false)` devuelve `null` porque `raw` es `null` en esa rama) y el well-known solo publica la clave actual; además se sirve con `Cache-Control: public, max-age=86400`.
 - `src/modules/webbotauth/routes.ts` registra `target_url` completo en los eventos `webbotauth.signed` y `webbotauth.sign_failed`.
 
+### 3.5 Remediación posterior aprobada (2026-12-30)
+
+El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05. Estado de ejecución (sin desplegar la remediación WBA en producción):
+
+| Hallazgo                                      | Estado 2026-12-30                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Evidencia                                                                                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| AUD-01 — auto-deploy                          | **Corregido y publicado en CI (`fac15f9`).** `deploy` solo corre por `workflow_dispatch` con `inputs.deploy == true` y `refs/heads/master`; `d1-backup` solo corre en `schedule` o `workflow_dispatch` sin deploy y `refs/heads/master`; se aceptan las versiones `db75140d`/`45f2cbdc` sin rollback. El run de push `52674833580` terminó en verde con solo `checks` (`d1-backup` y `deploy` omitidos). `master` y el environment `production` siguen sin reglas de protección (AUD-08).                                                                                                                                                    | `.github/workflows/ci.yml`; `actionlint`; `gh secret list` (solo nombres).                                                                 |
+| AUD-02 — backups en artefactos públicos       | **Contención y corrección completadas.** Los 17 artefactos D1 fueron eliminados (`total_count: 0`, `unexpired: 0`); el workflow ya no usa `actions/upload-artifact` para `.sql`; backups semanales y pre-deploy se suben a B2 privado con `scripts/b2-upload-backup.mjs` (prefijos `d1-backups` y `d1-pre-deploy`); los 5 secrets `B2_*` están configurados en GitHub Actions (solo nombres). Bucket verificado privado (`anonymous HEAD` 401; listado firmado 200 con 0 objetos); sonda de 37 bytes subida y eliminada. El repositorio sigue siendo público; quedan por revisar lifecycle/retención y rotación de la application key de B2. | `.github/workflows/ci.yml`, `scripts/b2-upload-backup.mjs`, API de artefactos de GitHub, prueba de sonda B2 con `b2DeleteObject`.          |
+| AUD-03 — firma WBA sin autenticación          | **Corregido en `master` (pendiente de deploy manual).** `POST /api/v1/web-bot-auth/sign` exige `requireWebBotAuthEnabled` + `requireApiKey`; con el flag apagado devuelve 404 antes de autenticar y sin API key devuelve 401. La autorización por job, el rate limit específico y la vinculación con `agent_keys` siguen pendientes. Producción mantiene el código desplegado anterior hasta el deploy manual.                                                                                                                                                                                                                               | `src/app.ts`, `src/modules/webbotauth/routes.ts`, `test/webbotauth-api.test.ts`.                                                           |
+| AUD-04 — rotación WBA incompleta y caché 24 h | **Corregido en `master` y documentado (pendiente de deploy manual).** `service.ts` importa `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS` cuando `current=false` y el JWKS publica la clave anterior mientras esté configurada; `Cache-Control` del well-known pasa de `max-age=86400` a `max-age=300`; procedimiento de rotación documentado en el plan E12 §8.1. No se rota la clave actual ni se configura `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS` en producción ahora.                                                                                                                                                                                  | `src/modules/webbotauth/service.ts`, `src/modules/shared/env.ts`, `src/modules/webbotauth/routes.ts`, `test/webbotauth.test.ts`, plan E12. |
+| AUD-05 — logs WBA con `target_url` completo   | **Corregido en `master` (pendiente de deploy manual).** `webbotauth.signed` y `webbotauth.sign_failed` registran solo `target_host` (host, sin path ni query string).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/modules/webbotauth/routes.ts`, `test/webbotauth-api.test.ts`.                                                                         |
+| AUD-06..14                                    | **Abiertos**, sin cambios en esta remediación (salvo el traslado de backups de AUD-02). Incluye propagación de errores de `scripts/audit-local.sh`, cobertura de CI, endurecimiento de GitHub, `security.txt`, `robots.txt`, allowlist, `/health`, contrato del gate del agente y recibos/`_cf_KV`.                                                                                                                                                                                                                                                                                                                                          | Secciones 4 y 7.                                                                                                                           |
+
 ## 4. Hallazgos priorizados
 
 ### AUD-01 — Alto — Auto-deploy a producción sin aprobación; despliegue real durante la auditoría
+
+**Estado (2026-12-30):** corregido en CI y publicado (`fac15f9`, AUD-01 de §3.5); auto-deploy eliminado, deploy manual y versiones actuales aceptadas sin rollback. Run de push `52674833580` verificado en verde sin job `deploy`; pendiente protección de rama/entorno (AUD-08).
 
 **Evidencia:**
 
@@ -129,6 +144,8 @@ Base: `https://alertlark.relvidra.workers.dev`.
 
 ### AUD-02 — Alto — Backups D1 completos subidos como artefactos en repositorio público
 
+**Estado (2026-12-30):** contención completada (17 artefactos borrados) y CI migrado a B2 privado con secrets configurados y sonda verificada (§3.5). Quedan revisión de lifecycle/rotación B2 y endurecimiento del repositorio (AUD-08).
+
 **Evidencia:**
 
 - Repo público `albrth647-png/alertlark`; workflow `d1-backup` (schedule/domingo y `workflow_dispatch`) y job `deploy` exportan la base completa con `wrangler d1 export alertlark-db --remote` y suben el `.sql` con `actions/upload-artifact` (retención 30 días).
@@ -142,6 +159,8 @@ Base: `https://alertlark.relvidra.workers.dev`.
 
 ### AUD-03 — Alto — `POST /api/v1/web-bot-auth/sign` es un oráculo de firma sin autenticación
 
+**Estado (2026-12-30):** corregido en `master` con flag + API key obligatoria (§3.5); pendiente de deploy manual. La autorización por job y el rate limit específico siguen pendientes.
+
 **Evidencia:**
 
 - `src/app.ts:257` monta `app.post('/api/v1/web-bot-auth/sign', handleWebBotAuthSignApi)` sin middleware `requireApiKey`/sesión/CSRF.
@@ -154,6 +173,8 @@ Base: `https://alertlark.relvidra.workers.dev`.
 
 ### AUD-04 — Medio — Rotación de clave WBA incompleta y caché del well-known de 24 h
 
+**Estado (2026-12-30):** corregido en `master` y documentado con procedimiento de rotación (§3.5); pendiente de deploy manual. No se rota la clave actual.
+
 **Evidencia:** `src/modules/webbotauth/service.ts` devuelve `null` en `importPrivateKey(env, false)`; `getWebBotAuthJwks` solo publica la clave actual aunque exista `WEB_BOT_AUTH_KEY_ID_PREVIOUS`; producción no tiene `WEB_BOT_AUTH_KEY_ID_PREVIOUS` configurado; el well-known se sirve con `Cache-Control: public, max-age=86400`.
 
 **Impacto:** una rotación planificada de la clave Ed25519 deja de funcionar o invalida firmas en clientes con caché de 24 h; no hay transición con doble clave publicada.
@@ -161,6 +182,8 @@ Base: `https://alertlark.relvidra.workers.dev`.
 **Recomendación:** implementar importación de clave privada anterior y publicación temporal de ambas claves; acortar caché o versionar el well-known durante rotaciones; documentar y probar el procedimiento de rotación antes de usarlo.
 
 ### AUD-05 — Medio — Logs de WBA registran `target_url` completo
+
+**Estado (2026-12-30):** corregido en `master` para registrar solo `target_host` (§3.5); pendiente de deploy manual.
 
 **Evidencia:** `src/modules/webbotauth/routes.ts` registra `target_url: targetUrl` en `webbotauth.signed` y `webbotauth.sign_failed`.
 
@@ -260,12 +283,12 @@ Base: `https://alertlark.relvidra.workers.dev`.
 - No se inspeccionaron ajustes de WAF, Bot Management, zonas DNS ni facturación de Cloudflare; el alcance fue Workers/D1/secretos mediante comandos de solo lectura.
 - No se leyó el contenido de tablas con PII; solo conteos agregados.
 - Los archivos de evidencia temporal están en `/tmp/opencode/audit-prod-20261230/` (fuera del repo) y no se versionan. No contienen valores de secretos.
-- Los cambios de esta pasada son solo de documentación y quedan en commit local sin push, para no disparar el auto-deploy de AUD-01 mientras el fundador decide cómo proceder.
+- La pasada original de auditoría solo cambió documentación y no tocó producción. La remediación posterior aprobada el 2026-12-30 (AUD-01..05, §3.5) se preparó en commits sobre `master`; el primer push debe incluir el workflow ya corregido para no disparar un deploy. La remediación WBA no está desplegada en producción hasta que se ejecute un `workflow_dispatch` manual con `deploy=true` desde `master`.
 
-## 7. Próximos pasos sugeridos (requieren confirmación)
+## 7. Próximos pasos sugeridos
 
-1. Decidir tratamiento de AUD-01/AUD-02 antes de cualquier push nuevo: idealmente proteger `production` y dejar de publicar backups en artefactos; valorar si se revierte el deploy accidental o se acepta la versión actual tras revisar `/health`.
-2. Priorizar corrección de AUD-03 (auth en firma WBA) y AUD-04/AUD-05 antes de activar `AGENT_READER_ENABLED` o integrar WBA con jobs.
-3. Corregir AUD-06 y ampliar CI (AUD-07/AUD-08).
-4. Añadir `security.txt` (AUD-09) y decidir sobre `robots.txt` (AUD-10) y allowlist en secreto (AUD-11).
+1. **AUD-01/AUD-02:** hecho lo aprobado (deploy manual, artefactos borrados, B2 privado y secrets). Queda activar protección de rama y reglas del environment `production`, y revisar lifecycle/rotación de la application key de B2 (AUD-08).
+2. **AUD-03/04/05:** correcciones en `master` con tests; decidir y ejecutar el deploy manual de la remediación WBA cuando se quiera llevar a producción. Mantener pendiente la autorización por job/rate limit y la integración con `agent_keys` antes de usar WBA con el agente.
+3. Corregir AUD-06 (propagación de fallos de `scripts/audit-local.sh`) y ampliar CI (AUD-07) y endurecer GitHub (AUD-08).
+4. Añadir `security.txt` (AUD-09) y decidir sobre `robots.txt` (AUD-10), allowlist en secreto (AUD-11), `/health` (AUD-12), contrato del gate del agente (AUD-13) y documentar recibos/`_cf_KV` (AUD-14).
 5. Continuar con fases 4–6 (pagos sandbox/pago real, Tauri/Android, accesibilidad manual) solo con autorización explícita y, para pagos reales, con coordinación previa.

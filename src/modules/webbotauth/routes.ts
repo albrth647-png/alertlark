@@ -1,9 +1,16 @@
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../shared/env';
 import { jsonError } from '../shared/http';
 import { log } from '../shared/log';
 import { webBotAuthEnabled, getWebBotAuthJwks } from './service';
 import { signRequest } from './signing';
+
+export const requireWebBotAuthEnabled: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!webBotAuthEnabled(c.env)) {
+    return jsonError(c, 404, 'not_found', 'Resource not found.');
+  }
+  await next();
+};
 
 export async function handleWebBotAuthWellKnown(c: Context<AppEnv>): Promise<Response> {
   if (!webBotAuthEnabled(c.env)) {
@@ -16,7 +23,7 @@ export async function handleWebBotAuthWellKnown(c: Context<AppEnv>): Promise<Res
     return jsonError(c, 404, 'not_found', 'No signing key configured.');
   }
   c.header('Content-Type', 'application/http-message-signatures-directory+json');
-  c.header('Cache-Control', 'public, max-age=86400');
+  c.header('Cache-Control', 'public, max-age=300');
   return c.body(JSON.stringify(jwks));
 }
 
@@ -57,14 +64,14 @@ export async function handleWebBotAuthSignApi(c: Context<AppEnv>): Promise<Respo
   if (!result) {
     log('warn', 'webbotauth.sign_failed', {
       request_id: c.get('requestId'),
-      target_url: targetUrl,
+      target_host: parsedUrl.host,
     });
     return jsonError(c, 500, 'signing_failed', 'Failed to sign request.');
   }
 
   log('info', 'webbotauth.signed', {
     request_id: c.get('requestId'),
-    target_url: targetUrl,
+    target_host: parsedUrl.host,
     key_id: c.env.WEB_BOT_AUTH_KEY_ID,
   });
 

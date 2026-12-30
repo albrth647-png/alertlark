@@ -111,6 +111,40 @@ describe('WB-1 Web Bot Auth well-known directory', () => {
       undefined,
       makeEnv(),
     );
-    expect(response.headers.get('cache-control')).toContain('max-age=86400');
+    expect(response.headers.get('cache-control')).toContain('max-age=300');
+  });
+
+  it('WB1-07 publishes current and previous keys during rotation', async () => {
+    const previous = await generateKeyPair();
+    const response = await app.request(
+      'https://alertlark.test/.well-known/http-message-signatures-directory',
+      undefined,
+      makeEnv({
+        WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS: previous.privateKeyBase64,
+        WEB_BOT_AUTH_KEY_ID_PREVIOUS: previous.kid,
+      }),
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      keys: Array<{ kid: string; kty: string; crv: string }>;
+    };
+    expect(body.keys).toHaveLength(2);
+    expect(body.keys.map((key) => key.kid).sort()).toEqual([keyId, previous.kid].sort());
+    for (const key of body.keys) {
+      expect(key.kty).toBe('OKP');
+      expect(key.crv).toBe('Ed25519');
+    }
+  });
+
+  it('WB1-08 omits previous key when only its key id is configured', async () => {
+    const response = await app.request(
+      'https://alertlark.test/.well-known/http-message-signatures-directory',
+      undefined,
+      makeEnv({ WEB_BOT_AUTH_KEY_ID_PREVIOUS: 'previous-kid-without-private-key' }),
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { keys: Array<{ kid: string }> };
+    expect(body.keys).toHaveLength(1);
+    expect(body.keys[0]!.kid).toBe(keyId);
   });
 });

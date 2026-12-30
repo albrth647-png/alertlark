@@ -92,7 +92,11 @@ import {
   handlePublicReport,
 } from './modules/web/reports';
 import { handleReceiptJwks, handleVerifyReceipt } from './modules/web/receipts';
-import { handleWebBotAuthWellKnown, handleWebBotAuthSignApi } from './modules/webbotauth/routes';
+import {
+  handleWebBotAuthWellKnown,
+  handleWebBotAuthSignApi,
+  requireWebBotAuthEnabled,
+} from './modules/webbotauth/routes';
 import { handleBillingPage, handleCreateOrder, handlePayGateCallback } from './modules/web/billing';
 import { handlePlaybooksPage } from './modules/web/playbooks';
 import { handleRecipesPage } from './modules/web/recipes';
@@ -254,7 +258,12 @@ export function createApp(dependencies: AppDependencies = {}) {
   app.get('/exports/:token', handlePublicExport);
   app.get('/keys/receipts.json', handleReceiptJwks);
   app.get('/.well-known/http-message-signatures-directory', handleWebBotAuthWellKnown);
-  app.post('/api/v1/web-bot-auth/sign', handleWebBotAuthSignApi);
+  app.post(
+    '/api/v1/web-bot-auth/sign',
+    requireWebBotAuthEnabled,
+    requireApiKey,
+    handleWebBotAuthSignApi,
+  );
   app.post('/api/verify-receipt', handleVerifyReceipt);
   app.get('/feeds/:token', handlePublicFeed);
   app.get('/billing/paygate/callback', handlePayGateCallback);

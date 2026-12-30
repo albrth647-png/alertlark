@@ -51,6 +51,7 @@ export interface Env {
   WEB_BOT_AUTH_ENABLED?: string;
   WEB_BOT_AUTH_PRIVATE_KEY?: string;
   WEB_BOT_AUTH_KEY_ID?: string;
+  WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS?: string;
   WEB_BOT_AUTH_KEY_ID_PREVIOUS?: string;
   AGENT_VAPID_PUBLIC_KEY?: string;
   AGENT_VAPID_PRIVATE_KEY?: string;

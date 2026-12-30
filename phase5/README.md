@@ -1,6 +1,6 @@
 # Fase 5 — Evidencia, operación y cierre (P9–P13)
 
-> **Nota de estado (2026-12-30):** ver [docs/ops/status-clarification-2026-12-30.md](../docs/ops/status-clarification-2026-12-30.md). Los entregables de esta carpeta documentan evidencia parcial/checklists; P9–P13 no se marcan como cerrados sin evidencia humana/real. Los flags vigentes y la aclaración de Web Bot Auth/conectores/MCP prevalecen sobre cualquier referencia histórica.
+> **Nota de estado (2026-12-30):** ver [docs/ops/status-clarification-2026-12-30.md](../docs/ops/status-clarification-2026-12-30.md) y [docs/ops/audit-findings-2026-12-30.md](../docs/ops/audit-findings-2026-12-30.md). Los entregables de esta carpeta documentan evidencia parcial/checklists; P9–P13 no se marcan como cerrados sin evidencia humana/real. Los flags vigentes y la aclaración de Web Bot Auth/conectores/MCP prevalecen sobre cualquier referencia histórica. El CI usa deploy manual y backups D1 a B2 privado (AUD-01/02 remediados); AUD-03/04/05 están en `master` pendientes de deploy manual.
 
 **Estado (2026-12-29):** Fase 5 en curso. Los entregables de código ya están en `master`
 (Fases 0–4). Esta fase cierra la evidencia operativa, la revisión legal/fiscal, el runbook,

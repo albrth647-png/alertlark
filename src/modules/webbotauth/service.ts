@@ -2,6 +2,7 @@ export interface WebBotAuthEnv {
   WEB_BOT_AUTH_ENABLED?: string;
   WEB_BOT_AUTH_PRIVATE_KEY?: string;
   WEB_BOT_AUTH_KEY_ID?: string;
+  WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS?: string;
   WEB_BOT_AUTH_KEY_ID_PREVIOUS?: string;
 }
 
@@ -51,7 +52,7 @@ export async function importPrivateKey(
   env: WebBotAuthEnv,
   current = true,
 ): Promise<CryptoKey | null> {
-  const raw = current ? env.WEB_BOT_AUTH_PRIVATE_KEY : null;
+  const raw = current ? env.WEB_BOT_AUTH_PRIVATE_KEY : env.WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS;
   if (!raw || raw.trim() === '') return null;
   try {
     const bytes = fromBase64(raw.trim());

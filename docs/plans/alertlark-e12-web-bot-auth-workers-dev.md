@@ -1,6 +1,6 @@
 # Plan E12 — Web Bot Auth sobre `workers.dev` (sin dominio propio)
 
-**Fecha:** 2026-12-29. **Estado (actualizado 2026-12-30):** WB-1 a WB-4 implementados en `src/modules/webbotauth/` (tests `test/webbotauth*.test.ts`), **flag `WEB_BOT_AUTH_ENABLED=true` en `wrangler.toml`** y well-known público verificado el 2026-12-30 (`GET https://alertlark.relvidra.workers.dev/.well-known/http-message-signatures-directory` → 200 con clave `OKP/Ed25519`). Secrets configurados en producción (`WEB_BOT_AUTH_PRIVATE_KEY`, `WEB_BOT_AUTH_KEY_ID`). **WB-5 diferido** (requiere dominio propio/Cloudflare Verified Bots). La integración de firma/proxy con jobs del agente está pendiente y el agente tiene `AGENT_READER_ENABLED=false`; riesgos abiertos: `POST /api/v1/web-bot-auth/sign` sin autenticación en `src/app.ts` y rotación con clave anterior incompleta en `service.ts`. Ver [docs/ops/status-clarification-2026-12-30.md](../ops/status-clarification-2026-12-30.md). El estado anterior “flag `WEB_BOT_AUTH_ENABLED=false`” es histórico.
+**Fecha:** 2026-12-29. **Estado (actualizado 2026-12-30 tras remediación AUD-03/04/05):** WB-1 a WB-4 implementados en `src/modules/webbotauth/` (tests `test/webbotauth*.test.ts`), **flag `WEB_BOT_AUTH_ENABLED=true` en `wrangler.toml`** y well-known público verificado el 2026-12-30 (`GET https://alertlark.relvidra.workers.dev/.well-known/http-message-signatures-directory` → 200 con clave `OKP/Ed25519`). Secrets configurados en producción (`WEB_BOT_AUTH_PRIVATE_KEY`, `WEB_BOT_AUTH_KEY_ID`). **WB-5 diferido** (requiere dominio propio/Cloudflare Verified Bots). La integración de firma/proxy con jobs del agente está pendiente y el agente tiene `AGENT_READER_ENABLED=false`. **Remediación AUD-03/04/05 en `master`, pendiente de deploy manual:** `POST /api/v1/web-bot-auth/sign` exige flag + `requireApiKey`, la rotación importa `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS` y publica dos claves con caché `max-age=300`, y los logs registran solo `target_host`. Producción sigue con el código anterior hasta el deploy manual; siguen pendientes la autorización por job/rate limit y el vínculo con `agent_keys`. Ver [docs/ops/status-clarification-2026-12-30.md](../ops/status-clarification-2026-12-30.md) y [audit-findings-2026-12-30.md](../ops/audit-findings-2026-12-30.md). El estado anterior “flag `WEB_BOT_AUTH_ENABLED=false`” es histórico.
 
 ## 1. Objetivo
 
@@ -60,7 +60,7 @@ Sitio web destino
   - Secrets del Worker: `WEB_BOT_AUTH_PRIVATE_KEY` (Ed25519 PKCS#8 base64), `WEB_BOT_AUTH_KEY_ID` (thumbprint JWK, calculado).
   - Ruta pública `GET /.well-known/http-message-signatures-directory` que devuelve JWKS con la clave pública Ed25519.
   - Content-Type: `application/http-message-signatures-directory+json`.
-  - Cache-Control: `max-age=86400`.
+  - Cache-Control: `public, max-age=300` (actualizado el 2026-12-30 desde `max-age=86400` para que una rotación de clave sea visible en minutos; ver §8.1).
   - La respuesta del well-known NO necesita estar firmada (proof-of-possession) para el MVP; se añade cuando se registre en Cloudflare.
 - **Tests:** well-known devuelve JWKS válido; Content-Type correcto; clave pública es Ed25519 (OKP/crv Ed25519); kid es thumbprint JWK (RFC 8037).
 - **Aceptación:** `curl https://alertlark.relvidra.workers.dev/.well-known/http-message-signatures-directory` devuelve JWKS válido.
@@ -82,8 +82,8 @@ Sitio web destino
 - **Entregables:**
   - `WEB_BOT_AUTH_ENABLED` en `Env` y `wrangler.toml` (default `false`).
   - Helper `webBotAuthEnabled(env)`.
-  - Cuando está apagado, el well-known devuelve 404 y no se firma ninguna petición.
-- **Tests:** flag apagado → 404 en well-known; flag encendido → JWKS válido.
+  - Cuando está apagado, el well-known y `POST /api/v1/web-bot-auth/sign` devuelven 404 (el gate de flag se evalúa antes de `requireApiKey` en la ruta de firma).
+- **Tests:** flag apagado → 404 en well-known; flag apagado → 404 en firma antes de auth; flag encendido → JWKS válido.
 - **Aceptación:** flag controla todo el comportamiento.
 
 ### WB-4 — Integración con el agente (M)
@@ -94,6 +94,7 @@ Sitio web destino
   - Log de firma (sin exponer la clave privada).
 - **Tests:** firma solo cuando está activado; sin firma cuando está desactivado; aislamiento por usuario.
 - **Aceptación:** monitor con Web Bot Auth activado firma la petición; sin activar, no firma.
+- **Estado real (2026-12-30):** la ruta de firma existe y en `master` exige `requireApiKey` (401 sin API key), además del flag. **No** está integrada aún con jobs del agente ni con `agent_keys`, no hay autorización por job ni rate limit específico. La exposición como oráculo de firma queda mitigada por API key solo tras el deploy manual de la remediación.
 
 ### WB-5 — Migración de dominio (futuro, no ahora)
 
@@ -114,11 +115,25 @@ Sitio web destino
 
 ## 8. Secrets del Worker (nuevos)
 
-| Secret                         | Descripción                                     | Generación                                     |
-| ------------------------------ | ----------------------------------------------- | ---------------------------------------------- |
-| `WEB_BOT_AUTH_PRIVATE_KEY`     | Clave privada Ed25519 en formato PKCS#8, base64 | `openssl genpkey -algorithm ed25519 \| base64` |
-| `WEB_BOT_AUTH_KEY_ID`          | Thumbprint JWK (RFC 8037) de la clave pública   | Calcular con script o herramienta              |
-| `WEB_BOT_AUTH_KEY_ID_PREVIOUS` | (Opcional) key_id anterior durante rotación     | —                                              |
+| Secret                              | Descripción                                                                                               | Generación                                     |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `WEB_BOT_AUTH_PRIVATE_KEY`          | Clave privada Ed25519 en formato PKCS#8, base64                                                           | `openssl genpkey -algorithm ed25519 \| base64` |
+| `WEB_BOT_AUTH_KEY_ID`               | Thumbprint JWK (RFC 8037) de la clave pública                                                             | Calcular con script o herramienta              |
+| `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS` | (Opcional) clave privada anterior durante rotación; solo se usa para publicar su clave pública en el JWKS | —                                              |
+| `WEB_BOT_AUTH_KEY_ID_PREVIOUS`      | (Opcional) key_id anterior durante rotación                                                               | —                                              |
+
+### 8.1 Procedimiento de rotación de claves WBA
+
+La rotación no se ha ejecutado todavía; la clave actual no se cambia. Cuando haga falta (sospecha de fuga o rotación planificada):
+
+1. Generar un par Ed25519 nuevo y calcular su `kid` (thumbprint JWK RFC 8037) sin exponer la clave privada en logs, repo ni D1.
+2. Configurar en el Worker la clave nueva como `WEB_BOT_AUTH_PRIVATE_KEY`/`WEB_BOT_AUTH_KEY_ID` y copiar la clave y `kid` anteriores a `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS`/`WEB_BOT_AUTH_KEY_ID_PREVIOUS` (secrets separados; nunca en `wrangler.toml`).
+3. Desplegar manualmente (la remediación que publica dos claves debe estar desplegada primero). El well-known servirá ambas claves públicas y las firmas nuevas usarán la clave actual.
+4. Esperar al menos la caché del well-known (`max-age=300`, 5 min) más un margen operativo para que los verificadores refresquen el directorio, y comprobar que el JWKS contiene los dos `kid`.
+5. Retirar `WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS` y `WEB_BOT_AUTH_KEY_ID_PREVIOUS` y volver a desplegar para dejar de publicar la clave antigua; verificar que la firma nueva valida con el well-known resultante.
+6. Si la rotación es por compromiso, retirar la clave anterior inmediatamente tras el corte (sin esperar la gracia de caché) y asumir que los verificadores con caché antigua rechacen firmas nuevas hasta refrescar.
+
+Pruebas automatizadas: `test/webbotauth.test.ts` cubre la publicación de dos claves y la omisión de la anterior cuando no hay clave privada previa.
 
 ## 9. Verificación de soporte Ed25519 en Workers
 
@@ -133,13 +148,15 @@ Si no está soportado, usar un polyfill (ej. `@noble/ed25519` o `tweetnacl`) o g
 
 ## 10. Riesgos
 
-| Riesgo                                      | Mitigación                                                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Workers no soporta Ed25519 nativo           | Verificar en WB-1; polyfill si es necesario                                                          |
-| Sitios no soportan Web Bot Auth             | El agente sigue usando perfil del dispositivo (Camoucat)                                             |
-| Cloudflare Bot Management bloquea al agente | Mitigación: IP de casa, perfil persistente, cadencia baja; Web Bot Auth no resuelve esto sin dominio |
-| Clave privada se expone                     | Nunca en D1, nunca en código, solo en secrets del Worker                                             |
-| Rotación de claves                          | Dos claves activas durante transición; revocación inmediata                                          |
+| Riesgo                                      | Mitigación                                                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers no soporta Ed25519 nativo           | Verificar en WB-1; polyfill si es necesario                                                                                                                             |
+| Sitios no soportan Web Bot Auth             | El agente sigue usando perfil del dispositivo (Camoucat)                                                                                                                |
+| Cloudflare Bot Management bloquea al agente | Mitigación: IP de casa, perfil persistente, cadencia baja; Web Bot Auth no resuelve esto sin dominio                                                                    |
+| Clave privada se expone                     | Nunca en D1, nunca en código, solo en secrets del Worker                                                                                                                |
+| Rotación de claves                          | Dos claves activas durante transición (`WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS`/`KEY_ID_PREVIOUS`), caché 300 s y procedimiento §8.1; revocación inmediata si hay compromiso |
+| API de firma como oráculo                   | Requiere API key en `master` (pendiente deploy manual); falta autorización por job y rate limit específico antes de usar con el agente                                  |
+| Logs con URLs sensibles                     | Minimizados a `target_host` en `master` (pendiente deploy manual)                                                                                                       |
 
 ## 11. Criterios de salida
 
@@ -158,7 +175,7 @@ Si no está soportado, usar un polyfill (ej. `@noble/ed25519` o `tweetnacl`) o g
 
 ## 13. Próximo paso
 
-1. Verificar soporte Ed25519 en Workers (WB-1 prerequisite).
-2. Si está soportado, implementar WB-1 (claves + well-known).
-3. Si no está soportado, evaluar polyfill o cambiar arquitectura.
-4. Actualizar `blueprint/MEMORY.md` con la decisión.
+1. WB-1 a WB-4 ya implementados; remediación AUD-03/04/05 hecha en `master` con tests y pendiente de deploy manual desde `master` (`workflow_dispatch` con `deploy=true`).
+2. Antes de usar WBA con el agente: diseñar e implementar autorización por job, rate limit, vínculo con `agent_keys`/auditoría y probar el flujo de proxy/firma.
+3. Mantener WB-5/dominio propio y Cloudflare Verified Bots diferidos por presupuesto.
+4. Registrar en `blueprint/MEMORY.md` cualquier cambio de decisión o rotación efectiva.
