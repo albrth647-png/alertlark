@@ -321,11 +321,17 @@ export function parseRadarDocument(text: string, mode: RadarMode = 'auto'): Rada
 
   const entries = new Map<string, string>();
   let limitExceeded = false;
-  const addEntry = (rawUrl: string, label: string, rawDate: string) => {
+  const addEntry = (rawUrl: string, label: string, rawDate: string, extras: string[] = []) => {
     const url = normalizeUrl(rawUrl);
     if (!url) return;
     const date = normalizeDate(rawDate);
-    const line = date ? `${url} | ${label}=${date}` : url;
+    const parts: string[] = [];
+    if (date) parts.push(`${label}=${date}`);
+    for (const extra of extras) {
+      const normalizedExtra = stripControlCharacters(normalizeText(extra));
+      if (normalizedExtra.length > 0) parts.push(normalizedExtra);
+    }
+    const line = parts.length > 0 ? `${url} | ${parts.join(' | ')}` : url;
     const existing = entries.get(url);
     if (!existing) {
       if (entries.size >= MAX_RADAR_ENTRIES) {
@@ -343,7 +349,12 @@ export function parseRadarDocument(text: string, mode: RadarMode = 'auto'): Rada
     for (const child of childrenByLocal(root, entryName)) {
       const loc = childText(child, 'loc');
       if (loc.length === 0) continue;
-      addEntry(loc, 'lastmod', childText(child, 'lastmod'));
+      const extras: string[] = [];
+      const priority = childText(child, 'priority');
+      const changefreq = childText(child, 'changefreq');
+      if (priority.length > 0) extras.push(`priority=${priority}`);
+      if (changefreq.length > 0) extras.push(`changefreq=${changefreq}`);
+      addEntry(loc, 'lastmod', childText(child, 'lastmod'), extras);
     }
   } else if (format === 'rss') {
     const channels = childrenByLocal(root, 'channel');

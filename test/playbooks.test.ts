@@ -64,6 +64,7 @@ describe('PB-01 playbook catalog', () => {
       'Security.txt (RFC 9116)',
       'JSON-LD / schema.org',
       'llms.txt (proposal, not a standard)',
+      'RSS/Atom Feed',
     ]);
     const cookie = await seedUser('free');
     const response = await app.request(

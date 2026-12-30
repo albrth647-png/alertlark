@@ -45,7 +45,7 @@ beforeEach(async () => {
 
 describe('C11 machine layer playbooks', () => {
   it('C11-01 lists all nine playbooks with unique ids', () => {
-    expect(PLAYBOOKS.length).toBe(9);
+    expect(PLAYBOOKS.length).toBe(10);
     const ids = PLAYBOOKS.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
   });

@@ -98,6 +98,18 @@ describe('C12 sitemap/feed RADAR parser', () => {
     ]);
   });
 
+  it('C12-01b extracts priority and changefreq from sitemap entries', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://example.com/a</loc><lastmod>2026-01-01</lastmod><priority>0.8</priority><changefreq>weekly</changefreq></url>
+  <url><loc>https://example.com/b</loc></url>
+</urlset>`;
+    expect(parseSitemapOrFeed(xml)).toEqual([
+      'https://example.com/a | lastmod=2026-01-01 | priority=0.8 | changefreq=weekly',
+      'https://example.com/b',
+    ]);
+  });
+
   it('C12-02 extracts URLs from a sitemap index and namespaced elements', () => {
     const xml = `<sm:sitemapindex xmlns:sm="http://www.sitemaps.org/schemas/sitemap/0.9">
       <sm:sitemap><sm:loc>https://example.com/sitemap-1.xml</sm:loc></sm:sitemap>

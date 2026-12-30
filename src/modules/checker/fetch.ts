@@ -139,15 +139,20 @@ async function extractText(html: string, selector: string | null): Promise<Fetch
   };
 
   const rewriter = new HTMLRewriter();
-  for (const tag of EXCLUDED_TAGS) {
-    rewriter.on(tag, {
-      element(element) {
-        excludedDepth += 1;
-        element.onEndTag(() => {
-          excludedDepth = Math.max(0, excludedDepth - 1);
-        });
-      },
-    });
+  // Excluded tags (script, style, ...) are stripped only for full-page extraction.
+  // A CSS selector that explicitly targets one of them (e.g. JSON-LD script) must
+  // still be able to read its text content.
+  if (!selector || selector.trim().length === 0) {
+    for (const tag of EXCLUDED_TAGS) {
+      rewriter.on(tag, {
+        element(element) {
+          excludedDepth += 1;
+          element.onEndTag(() => {
+            excludedDepth = Math.max(0, excludedDepth - 1);
+          });
+        },
+      });
+    }
   }
 
   // Preserve block boundaries as lines so Noise Guard rules operate on readable lines.
@@ -314,11 +319,31 @@ export async function fetchPage(
           };
         } else {
           const extracted = await extractText(text, selector);
-          if (!extracted.ok) {
+          if (extracted.ok) {
+            extractedPage = extracted.page;
+          } else if (
+            extracted.reason === 'content_empty' &&
+            (!selector || selector.trim().length === 0)
+          ) {
+            // Non-HTML/plain-text documents (robots.txt, security.txt, llms.txt) do not
+            // contain a <body>; fall back to the raw text so they can still be monitored.
+            const normalized = text
+              .split(/\r?\n/)
+              .map((line) => line.replace(/ +/g, ' ').trim())
+              .filter((line) => line.length > 0)
+              .join('\n');
+            if (normalized.length === 0) {
+              return { ok: false, kind: 'structural', reason: 'content_empty' };
+            }
+            extractedPage = {
+              content: normalized,
+              rawContent: normalized,
+              selectorFound: true,
+            };
+          } else {
             // extractText returns page status 200 only; propagate status on success below.
             return extracted;
           }
-          extractedPage = extracted.page;
         }
       }
       const normalized = extractedPage.content.slice(0, MAX_EXTRACTION_BYTES).trim();

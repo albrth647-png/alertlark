@@ -27,7 +27,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: '.pricing',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['Billed annually', 'Save up to', 'Per month'],
+    suggestedRules: ['Cookie consent', 'Newsletter signup', 'Follow us'],
     checklist: [
       'Plan names and included features',
       'Price amounts and currency',
@@ -46,7 +46,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: 'main',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['Last updated', 'Effective date', 'Print this page'],
+    suggestedRules: ['Print this page', 'Share this page', 'Back to top'],
     checklist: [
       'Effective or last-updated date',
       'Data collection and sharing language',
@@ -82,7 +82,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: 'main',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['Last updated', 'Edit this page', 'Table of contents'],
+    suggestedRules: ['Edit this page', 'Table of contents'],
     checklist: [
       'Release notes and version numbers',
       'API reference and SDK changes',
@@ -101,7 +101,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: '',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['User-agent', 'Disallow', 'Sitemap'],
+    suggestedRules: ['#'],
     checklist: [
       'User-agent directives',
       'Disallow and Allow paths',
@@ -119,7 +119,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: '',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['<loc>', '<lastmod>', '<changefreq>'],
+    suggestedRules: [],
     checklist: [
       'URL count changes',
       'New or removed URLs',
@@ -136,7 +136,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: '',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['Contact:', 'Expires:', 'Policy:'],
+    suggestedRules: ['#'],
     checklist: [
       'Contact details',
       'Expires date',
@@ -153,7 +153,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: 'script[type="application/ld+json"]',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['@type', 'price', 'availability'],
+    suggestedRules: [],
     checklist: [
       'Schema type',
       'Price and currency',
@@ -170,8 +170,24 @@ export const PLAYBOOKS: readonly Playbook[] = [
     suggestedSelector: '',
     verifyEnabled: 1,
     verifyDelaySeconds: 60,
-    suggestedRules: ['## ', '### ', 'Optional'],
+    suggestedRules: [],
     checklist: ['Section headings', 'Linked resources', 'Optional block contents'],
+  },
+  {
+    id: 'rss-atom-feed',
+    title: 'RSS/Atom Feed',
+    description: 'Track an RSS or Atom feed for new, removed, or changed entries.',
+    suggestedName: 'RSS/Atom feed',
+    recommendedIntervalMinutes: 60,
+    suggestedSelector: '',
+    verifyEnabled: 1,
+    verifyDelaySeconds: 60,
+    suggestedRules: [],
+    checklist: [
+      'New or removed entries',
+      'Publication and update dates',
+      'Feed title and link changes',
+    ],
   },
 ];
 
@@ -227,7 +243,7 @@ export async function handlePlaybooksPage(c: Context<AppEnv>): Promise<Response>
     <main id="main" class="container section">
       <p class="eyebrow">Dashboard</p>
       <h1>Starter playbooks</h1>
-      <p class="section-lead">Pick a starter template, then edit the name, URL, selector, interval, verification delay, and optional noise rules before saving. Playbooks never create hidden monitors or rules.</p>
+      <p class="section-lead">Pick a starter template, then edit the name, URL, selector, interval, verification delay, and optional noise rules before saving. Playbooks never create hidden monitors or rules. Playbooks are editable templates; the Radar parser activates automatically for any XML URL.</p>
       ${cards}
       <p><a href="/app/monitors/new">New monitor</a> · <a href="/app">Dashboard</a></p>
     </main>
