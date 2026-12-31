@@ -273,7 +273,7 @@ El fundador aprobó aplicar las cinco decisiones recomendadas para AUD-01..05 y,
 
 ### 3.11 Remediación Fase 1 (2026-12-31, local; sin deploy)
 
-Sin cambios en producción. Se completó la parte local de AUD-44/45/46 y quedaron documentados los bloqueos externos de AUD-43/44/45/46/49:
+**Commits locales:** `f0799fb` (scripts, tests y CI) y `7eaa7c0` (documentación); sin push ni deploy. Sin cambios en producción. Se completó la parte local de AUD-44/45/46 y quedaron documentados los bloqueos externos de AUD-43/44/45/46/49:
 
 - **AUD-46 (parcial, higiene local):** `backups/` quedó en `0700` y los 13 `.sql` en `0600` (`stat` verificado); se añadió `scripts/backup-hygiene.sh` (permisos, retención de 30 días con dry-run por defecto, `--apply` con `shred -u` si existe y conservando siempre el backup más nuevo) y 2 tests Node en `test/backup-scripts.test.ts`. Dry-run del 2026-12-31: `would remove=0 kept=13`. Pendiente: cifrado local y aplicar retención cuando haya backups >30 días; no se borró ninguno.
 - **AUD-45 (mitigado en CI, residual de logs históricos):** nuevo `scripts/d1-export-safe.sh`, usado por los jobs `d1-backup` y `deploy`, captura la salida de `wrangler d1 export`, falla si contiene URL/enlace firmado, redacta URLs en errores y fija `0600`; 2 tests `AUD-45` en verde. Revisión de los últimos 16 runs de CI (solo lectura, sin imprimir valores): solo `52768789672` contiene la línea de URL firmada (1 línea); la URL expiró a la hora y no quedan URLs vigentes. Pendiente: borrar/expirar el log histórico de ese run (acción destructiva en GitHub; requiere autorización) o hacer privado el repo.
