@@ -27,7 +27,7 @@ Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo
 
 - Reembolso: solo con aprobación del fundador; registrar en `orders` y notificar al cliente por webhook de soporte.
 - Contracargo: conservar evidencia del callback firmado RSA, `tx_hash` único y log de entrega; escalar a PayGate con la documentación.
-- Mientras `PAYMENTS_ENABLED=true`, el callback sigue activando/extending planes; el kill switch de pagos no detiene callbacks firmados (AUD-16, documentado).
+- Con `PAYMENTS_ENABLED=true`, el callback firmado activa o extiende planes. Con `PAYMENTS_ENABLED=false`, el checkout se oculta/bloquea, `reconcilePendingOrders` se omite y un callback firmado válido recibe **503 sin escrituras** (AUD-16 corregido y desplegado; ver `F4-PAY-11` en `test/payments-adversarial.test.ts`).
 
 ## Monitor externo y alerta (AUD-49)
 
