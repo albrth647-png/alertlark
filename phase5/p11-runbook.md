@@ -6,8 +6,7 @@ Worker principal `11af101c-9778-4c84-a1ca-0e58c221b182` y PayGate
 `f6a991fe-5c07-4f15-937a-a2482be1fabd` (deploy manual `52768789672` sobre `2fa5759`, 2026-12-30T14:26Z),
 que incluye AUD-15..18 (kill switch de pagos en callback, proxy endurecido, etc.). La F6 abrió
 AUD-47 (proxy sin health/smoke), AUD-50 (runbook de incidentes incompleto) y AUD-51 (P10/P11 abiertos
-con pagos activos sin procedimiento de reembolso). **Actualización 2026-12-31 (árbol de trabajo +
-`776636c`/`7fe1c88`, sin deploy):** AUD-42 y AUD-47 corregidos en código (pendiente deploy),
+con pagos activos sin procedimiento de reembolso). **Actualización 2026-12-31 (commits `5c81bb8`/`bb385d4`/`776636c`/`7fe1c88`, sin deploy):** AUD-42 y AUD-47 corregidos en código (pendiente deploy),
 AUD-45 mitigado en CI y AUD-43/44/46/49..52 abiertos/parciales; 36 hallazgos corregidos y 14
 abiertos/parciales (AUD-43/45 Altos); ver
 [audit-findings-2026-12-30.md](../docs/ops/audit-findings-2026-12-30.md),
@@ -34,14 +33,14 @@ Referencias: `docs/ops/cron-alert-runbook.md`, `docs/ops/slo.md`, `phase3/incide
 
 ## 2. Kill switches (flags en wrangler.toml)
 
-| Flag                       | Efecto                                                                                                                                                                                                                       | Cuándo usar                        |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `PAYMENTS_ENABLED`         | Bloquea creación de órdenes, omite reconciliación y bloquea callbacks firmados con 503 sin escrituras (AUD-16; desplegado en `2fa5759`, verificado por tests locales, no con pago real)                                      | Incidente de pagos o abuso         |
-| `EVIDENCE_REPORTS_ENABLED` | Bloquea creación de reportes                                                                                                                                                                                                 | Fuga o abuso de links              |
-| `VERIFICATION_ENABLED`     | Confirma cambios sin re-chequeo                                                                                                                                                                                              | Investigación de alertas falsas    |
-| `WEB_BOT_AUTH_ENABLED`     | Activa el directorio y la API de firma WBA (la API exige API key desde `2fa5759`; en el árbol de trabajo exige además `WEB_BOT_AUTH_SIGNING_ENABLED=true` o devuelve 403; sin autorización por job todavía, residual AUD-35) | Desactivar ante abuso de firma     |
-| `CONNECTORS_ENABLED`       | Activa conectores                                                                                                                                                                                                            | Solo beta cerrada (fundador)       |
-| `AGENT_READER_ENABLED`     | Activa agente lector                                                                                                                                                                                                         | Solo tras calibración y aprobación |
+| Flag                       | Efecto                                                                                                                                                                                                             | Cuándo usar                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `PAYMENTS_ENABLED`         | Bloquea creación de órdenes, omite reconciliación y bloquea callbacks firmados con 503 sin escrituras (AUD-16; desplegado en `2fa5759`, verificado por tests locales, no con pago real)                            | Incidente de pagos o abuso         |
+| `EVIDENCE_REPORTS_ENABLED` | Bloquea creación de reportes                                                                                                                                                                                       | Fuga o abuso de links              |
+| `VERIFICATION_ENABLED`     | Confirma cambios sin re-chequeo                                                                                                                                                                                    | Investigación de alertas falsas    |
+| `WEB_BOT_AUTH_ENABLED`     | Activa el directorio y la API de firma WBA (la API exige API key desde `2fa5759`; en `5c81bb8` exige además `WEB_BOT_AUTH_SIGNING_ENABLED=true` o devuelve 403; sin autorización por job todavía, residual AUD-35) | Desactivar ante abuso de firma     |
+| `CONNECTORS_ENABLED`       | Activa conectores                                                                                                                                                                                                  | Solo beta cerrada (fundador)       |
+| `AGENT_READER_ENABLED`     | Activa agente lector                                                                                                                                                                                               | Solo tras calibración y aprobación |
 
 Procedimiento: cambiar flag → deploy manual (`workflow_dispatch` con `deploy=true` desde `master`) →
 verificar `/health` 200 y el comportamiento esperado. Los flags no sustituyen el backup D1 previo si el

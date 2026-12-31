@@ -4,7 +4,7 @@
 **Base:** [audit-findings-2026-12-30.md](audit-findings-2026-12-30.md), [audit-risk-register-2026-12-30.md](audit-risk-register-2026-12-30.md) y [tabletop-2026-12-30.md](tabletop-2026-12-30.md).  
 **Regla:** ningún hallazgo pasa a `cerrado` sin corrección, prueba/evidencia y retest; los `it.fails` no cuentan como control cumplido. Los plazos son propuestas pendientes de aceptación del fundador. Ningún cambio de código, flag, migración, deploy, pago real ni escritura en producción está autorizado por este documento.
 
-> **Actualización 2026-12-31 (árbol de trabajo + commits `776636c`/`7fe1c88`, sin deploy):** el plan ya se ejecutó parcialmente: **Ola 0** 0.1 (documentación F6/F7 en `776636c` y AUD-48), 0.2 (AUD-42 en `7fe1c88`), 0.3 AUD-45 mitigado en CI (`>/dev/null`; residual logs históricos), 0.5 AUD-46 parcial (`umask 077`); **Ola 1** 1.3 (AUD-47 en `7fe1c88`); **Ola 2** AUD-19/21/23..26/28..34/35 corregidos en el árbol de trabajo (20 parcial; 22/27/36 parciales; 38/39/40/41 abiertos/parciales). Suite actual: **57 archivos / 526 tests passed, 0 expected fail**. Quedan **14 riesgos abiertos/parciales** (AUD-43/45 Altos) + AUD-38 y las verificaciones externas/ensayos. Estado detallado: [audit-findings §3.10](audit-findings-2026-12-30.md#310-remediación-en-árbol-de-trabajo-2026-12-31).
+> **Actualización 2026-12-31 (commits `5c81bb8`/`bb385d4`/`776636c`/`7fe1c88`, sin deploy):** el plan ya se ejecutó parcialmente: **Ola 0** 0.1 (documentación F6/F7 en `776636c` y AUD-48), 0.2 (AUD-42 en `7fe1c88`), 0.3 AUD-45 mitigado en CI (`>/dev/null`; residual logs históricos), 0.5 AUD-46 parcial (`umask 077`); **Ola 1** 1.3 (AUD-47 en `7fe1c88`); **Ola 2** AUD-19/21/23..26/28..34/35 corregidos en los commits `5c81bb8`/`bb385d4` (20 parcial; 22/27/36 parciales; 38/39/40/41 abiertos/parciales). Suite actual: **57 archivos / 526 tests passed, 0 expected fail**. Quedan **14 riesgos abiertos/parciales** (AUD-43/45 Altos) + AUD-38 y las verificaciones externas/ensayos. Estado detallado: [audit-findings §3.10](audit-findings-2026-12-30.md#310-remediación-en-árbol-de-trabajo-2026-12-31).
 
 ## 1. Criterios de priorización
 
@@ -64,7 +64,7 @@ Todas las tareas requieren tests adversariales normales (los 22 `it.fails` de `t
 
 ## 6. Secuencia recomendada y quick wins
 
-1. **Hecho/parcial (2026-12-31):** commit de documentación F6/F7 (`776636c`), AUD-42 y AUD-47 (`7fe1c88`), AUD-48 documental; AUD-45 mitigado en CI y AUD-46 parcial; AUD-19/21/23..26/28..34/35 en árbol de trabajo. Falta commit/deploy de los cambios de código y retest formal.
+1. **Hecho/parcial (2026-12-31):** commit de documentación F6/F7 (`776636c`), AUD-42 y AUD-47 (`7fe1c88`), AUD-48 documental; AUD-45 mitigado en CI y AUD-46 parcial; AUD-19/21/23..26/28..34/35 en `5c81bb8`/`bb385d4`. Falta push/deploy de los cambios de código y retest formal.
 2. **Pendiente:** AUD-49 (monitor externo/error budget), revisión de logs históricos de AUD-45 y backups locales existentes de AUD-46.
 3. **Pendiente:** AUD-43/44 (restore/rollback remoto y B2 lifecycle/checksum/restore/rotación) con ensayos autorizados + runbooks validados; AUD-47 ya corregido en código.
 4. **Pendiente:** AUD-50/51/52 (brecha, reembolso/contracargo, continuidad/bus factor) con asesor/decisiones del fundador.
@@ -73,10 +73,10 @@ Todas las tareas requieren tests adversariales normales (los 22 `it.fails` de `t
 ## 7. Criterios para cerrar Gate F7
 
 - [ ] Fundador acepta plazos/dueños y este plan; firma informe ejecutivo/técnico.
-- [ ] Los 2 Altos abiertos vigentes (AUD-43/45) tienen corrección + retest o **aceptación temporal escrita** (ninguno aceptado aún; AUD-45 mitigado en CI con residual de logs históricos). AUD-23 y AUD-35 ya están corregidos en el árbol de trabajo (AUD-35 con residual de autorización por job/rate limit).
+- [ ] Los 2 Altos abiertos vigentes (AUD-43/45) tienen corrección + retest o **aceptación temporal escrita** (ninguno aceptado aún; AUD-45 mitigado en CI con residual de logs históricos). AUD-23 y AUD-35 ya están corregidos en `5c81bb8`/`bb385d4` (AUD-35 con residual de autorización por job/rate limit).
 - [ ] Los 36 hallazgos corregidos técnicamente/documentalmente (AUD-01..21, 23..26, 28..35, 42, 47 y 48) tienen cierre formal y, donde aplique, evidencia de producción no destructiva.
 - [x] Todos los `it.fails` de F5/F6 convertidos en tests normales (22 + 2; suite 57 archivos/526 tests, 0 expected fail el 2026-12-31).
 - [ ] Runbooks de brecha/rotación/reembolso/continuidad validados y fechas/RTO-RPO aprobados.
 - [ ] Controles continuos activados: monitor externo, backup semanal verificado, restore/rollback probados, protección de rama/CI, calendario de retest.
-- [x] Documentación F6/F7 commiteada (`776636c`) y estado de P9–P13 sin contradicciones; pendiente commit de los cambios de código de F5/F6 en árbol de trabajo + `7fe1c88`.
+- [x] Documentación F6/F7 commiteada (`776636c`) y estado de P9–P13 sin contradicciones; cambios de código de F5/F6 commiteados en `5c81bb8`/`bb385d4`/`7fe1c88`, sin deploy.
 - [ ] Ningún secreto/PII/dump en repo, logs o informes.

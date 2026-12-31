@@ -35,7 +35,7 @@ Sin embargo, **el programa de auditoría NO está cerrado**. Al corte del 2026-1
 
 - **52 entradas de hallazgo** (AUD-01..52): **7 Alto** (3 corregidos técnicamente; 4 abiertos, 1 precondicional), **30 Medio**, **11 Bajo**, **4 Informativa** (incluye control positivo AUD-37 y decisión de producto AUD-38).
 - **Al corte (2026-12-30):** 18 corregidos técnicamente/documentalmente (AUD-01..18), 32 riesgos abiertos (4 Alto, 22 Medio, 6 Bajo), 1 decisión de producto abierta (AUD-38), 1 control positivo (AUD-37) y 0 riesgos aceptados formalmente.
-- **Actualización 2026-12-31 (árbol de trabajo + `776636c`/`7fe1c88`, sin deploy):** **36 corregidos técnicamente/documentalmente** (AUD-01..21, 23..26, 28..35, 42, 47 y 48), **14 riesgos abiertos/parciales** (2 Alto: AUD-43/45; 9 Medio: AUD-22/36/39/40/44/49/50/51/52; 3 Bajo: AUD-27/41/46), **1 decisión de producto abierta** (AUD-38), **1 control positivo** (AUD-37) y **0 riesgos aceptados formalmente**.
+- **Actualización 2026-12-31 (commits `5c81bb8`/`bb385d4`/`776636c`/`7fe1c88`, sin deploy):** **36 corregidos técnicamente/documentalmente** (AUD-01..21, 23..26, 28..35, 42, 47 y 48), **14 riesgos abiertos/parciales** (2 Alto: AUD-43/45; 9 Medio: AUD-22/36/39/40/44/49/50/51/52; 3 Bajo: AUD-27/41/46), **1 decisión de producto abierta** (AUD-38), **1 control positivo** (AUD-37) y **0 riesgos aceptados formalmente**.
 - **Retest F7 (snapshot limpio `761b5f2` + test F6):** suite Workers 57 archivos/555 tests (531 passed + 24 expected fail: 22 F5 + 2 F6), Node/axe/contrato 5 archivos/29 tests passed, Rust 6 passed/1 ignored y `npm run audit:local` en worktree temporal limpio (13/13 controles `exit=0`). **Suite actual del árbol de trabajo (2026-12-31):** 57 archivos/526 tests passed, 0 expected fail. No sustituye firma ni revisión independiente.
 - **Fases:** F1–F6 ejecutadas; F7 ejecutada en lo técnico/documental; **Gate F7 no aprobado**.
 
@@ -50,7 +50,7 @@ Sin embargo, **el programa de auditoría NO está cerrado**. Al corte del 2026-1
 
 ## 5. Dictamen
 
-- **Gate F7:** parcialmente cumplido; **no firmado**. El informe ejecutivo/técnico, registro de riesgos, plan de remediación y aseguramiento continuo están elaborados y la remediación de código F5/F6 está aplicada en el árbol de trabajo + `7fe1c88` (sin commit ni deploy); faltan firma, commit/deploy autorizado, retest independiente, cierre de los 14 riesgos abiertos/parciales, activación de controles y verificaciones externas.
+- **Gate F7:** parcialmente cumplido; **no firmado**. El informe ejecutivo/técnico, registro de riesgos, plan de remediación y aseguramiento continuo están elaborados y la remediación de código F5/F6 está aplicada en los commits `5c81bb8`/`bb385d4`/`7fe1c88` (sin deploy); faltan firma, push/deploy autorizado, retest independiente, cierre de los 14 riesgos abiertos/parciales, activación de controles y verificaciones externas.
 - **Recomendación de riesgo:** **no aceptar** AUD-43/45 ni los residuales de AUD-20/35 sin corrección o aceptación temporal escrita con mitigaciones; **no ampliar** beta ni activar MCP/agente/WBA-updater hasta cerrar precondiciones; mantener P9 diferida con su trigger y P10–P13 abiertos con fechas aprobadas.
 - **Próximo hito propuesto:** revisión de avance el **2027-01-08** (Ola 0: AUD-42/45/49/46/48 + monitor externo), luego **2027-01-15** (brecha/rotación, reembolso, backup/CI/paygate health), **2027-01-29** (restore/rollback real, RTO/RPO/BIA, Ola 2 y continuidad). Fechas pendientes de tu aprobación.
 

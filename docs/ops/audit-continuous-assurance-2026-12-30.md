@@ -4,7 +4,7 @@
 **Objetivo:** mantener en el tiempo los controles verificados, detectar regresiones y cerrar brechas sin esperar a una nueva auditoría completa.  
 **Base:** [plan de auditoría integral](../plans/alertlark-enterprise-audit-plan-2026-12-30.md) §11, [audit-risk-register-2026-12-30.md](audit-risk-register-2026-12-30.md), [audit-remediation-plan-2026-12-30.md](audit-remediation-plan-2026-12-30.md).
 
-> **Actualización 2026-12-31:** la remediación en árbol de trabajo + `776636c`/`7fe1c88` deja 36 hallazgos corregidos técnicamente/documentalmente y **14 riesgos abiertos/parciales** (AUD-43/45 Altos), con 57 archivos/526 tests passed y 0 `it.fails`. Las métricas de línea base de abajo son del corte 2026-12-30; el estado vigente está en [audit-findings §3.10](audit-findings-2026-12-30.md#310-remediación-en-árbol-de-trabajo-2026-12-31).
+> **Actualización 2026-12-31:** la remediación en commits `5c81bb8`/`bb385d4`/`776636c`/`7fe1c88` deja 36 hallazgos corregidos técnicamente/documentalmente y **14 riesgos abiertos/parciales** (AUD-43/45 Altos), con 57 archivos/526 tests passed y 0 `it.fails`. Las métricas de línea base de abajo son del corte 2026-12-30; el estado vigente está en [audit-findings §3.10](audit-findings-2026-12-30.md#310-remediación-en-árbol-de-trabajo-2026-12-31).
 
 ## 1. Calendario de controles
 
