@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       simulate_failure:
-        description: Send a test alert to verify the Telegram alert path (no production change)
+        description: Send a test alert to verify the alert channels (no production change)
         required: false
         type: boolean
         default: false
@@ -19,6 +19,7 @@ jobs:
     steps:
       - name: Check /health endpoints and alert on failure
         env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
@@ -26,14 +27,33 @@ jobs:
           set -u
           send_alert() {
             local text="$1"
+            local sent=0
             echo "$text"
+            if [ -n "${NTFY_TOPIC:-}" ]; then
+              if curl -fsS --max-time 10 -X POST \
+                -H "Title: AlertLark uptime" \
+                -H "Priority: high" \
+                -d "$text" "https://ntfy.sh/${NTFY_TOPIC}" >/dev/null; then
+                sent=1
+                echo "ntfy alert accepted."
+              else
+                echo "ntfy alert failed." >&2
+              fi
+            fi
             if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-              curl -sS --max-time 10 -X POST \
+              if curl -fsS --max-time 10 -X POST \
                 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
                 --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-                --data-urlencode "text=${text}" >/dev/null || true
-            else
-              echo "Telegram secrets are not configured; alert was not sent." >&2
+                --data-urlencode "text=${text}" >/dev/null; then
+                sent=1
+                echo "Telegram alert accepted."
+              else
+                echo "Telegram alert failed." >&2
+              fi
+            fi
+            if [ "$sent" -ne 1 ]; then
+              echo "No alert channel accepted the message." >&2
+              return 1
             fi
           }
 
@@ -51,7 +71,7 @@ jobs:
             echo "$url -> HTTP $code $body"
             if [ "$code" != "200" ]; then
               failed=1
-              send_alert "AlertLark uptime check failed: $url returned HTTP $code"
+              send_alert "AlertLark uptime check failed: $url returned HTTP $code" || true
             fi
           done
           exit "$failed"
