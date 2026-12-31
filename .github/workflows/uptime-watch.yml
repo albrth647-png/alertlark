@@ -1,0 +1,57 @@
+name: Uptime watch
+
+on:
+  schedule:
+    # External health check for both Workers every 10 minutes (GitHub-hosted).
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: Send a test alert to verify the Telegram alert path (no production change)
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  uptime-watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check /health endpoints and alert on failure
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
+        run: |
+          set -u
+          send_alert() {
+            local text="$1"
+            echo "$text"
+            if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+              curl -sS --max-time 10 -X POST \
+                "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+                --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+                --data-urlencode "text=${text}" >/dev/null || true
+            else
+              echo "Telegram secrets are not configured; alert was not sent." >&2
+            fi
+          }
+
+          if [ "${SIMULATE_FAILURE:-false}" = "true" ]; then
+            send_alert "AlertLark uptime alert test (simulated failure; production is not affected)."
+            exit 0
+          fi
+
+          failed=0
+          for url in \
+            "https://alertlark.relvidra.workers.dev/health" \
+            "https://alertlark-paygate.relvidra.workers.dev/health"; do
+            code="$(curl -sS -o /tmp/health-body -w '%{http_code}' --max-time 15 "$url" || echo 000)"
+            body="$(head -c 200 /tmp/health-body 2>/dev/null || true)"
+            echo "$url -> HTTP $code $body"
+            if [ "$code" != "200" ]; then
+              failed=1
+              send_alert "AlertLark uptime check failed: $url returned HTTP $code"
+            fi
+          done
+          exit "$failed"

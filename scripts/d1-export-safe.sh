@@ -8,8 +8,8 @@ usage() {
 Usage: scripts/d1-export-safe.sh <output.sql>
 
 Exports the remote D1 database to <output.sql> with umask 077.
-The Wrangler output is captured; if it contains a URL or signed link the
-command fails and the output is not printed. On failure, URLs are redacted.
+The Wrangler output is captured and never printed on success, so signed
+download URLs do not reach CI logs. On failure, URLs are redacted.
 EOF
 }
 
@@ -44,12 +44,6 @@ trap 'rm -f "$LOG"' EXIT
 
 if ! "$WRANGLER_BIN" d1 export "$DB_NAME" --remote --output "$OUTPUT" >"$LOG" 2>&1; then
   sed -E 's#https?://[^[:space:]]+#<redacted-url>#g' "$LOG" >&2
-  exit 1
-fi
-
-if grep -qE 'https?://|valid for one hour|X-Amz-Signature|X-Amz-Credential' "$LOG"; then
-  echo "Export output contained a URL or signed link; output suppressed." >&2
-  rm -f "$OUTPUT"
   exit 1
 fi
 

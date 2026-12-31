@@ -220,7 +220,7 @@ describe('AUD-45 safe D1 export', () => {
     return path;
   }
 
-  it('AUD-45 fails and redacts when export output contains a signed URL', async () => {
+  it('AUD-45 suppresses signed URL output and still writes the export', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'd1-export-leak-'));
     try {
       const fake = makeFakeWrangler(
@@ -238,11 +238,11 @@ echo "SELECT 1;" > "$out"`,
         ...process.env,
         ALERTLARK_WRANGLER_BIN: fake,
       });
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('Export output contained a URL or signed link');
+      expect(result.status).toBe(0);
       expect(`${result.stdout}${result.stderr}`).not.toContain('http');
       expect(`${result.stdout}${result.stderr}`).not.toContain('secret-token');
-      expect(existsSync(output)).toBe(false);
+      expect(existsSync(output)).toBe(true);
+      expect(statSync(output).mode & 0o777).toBe(0o600);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
