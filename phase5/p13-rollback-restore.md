@@ -20,7 +20,9 @@ Resultado (2026-12-30):
 - Restore: 5967–6967 ms. Total: 10871 ms.
 - `--local` únicamente, sin contacto con producción.
 - Backup usado: `backups/alertlark-pre-backfill-20261230T151341Z.sql` (13 backups locales, 347.184 bytes en
-  total, permisos 0644, directorio 0755, ignorados por Git; contienen PII y no están cifrados; AUD-46).
+  total, ignorados por Git; contienen PII y no están cifrados). **Fase 1 (2026-12-31):** `backups/` quedó en
+  `0700` y los `.sql` en `0600`; `scripts/backup-hygiene.sh` aplica retención de 30 días (dry-run por defecto;
+  `--apply` con `shred -u` si existe y conserva el más nuevo; dry-run `would remove=0 kept=13`); AUD-46 parcial.
 
 Resultado anterior (2026-12-29): `backups/d1-backup-pre-connectors-20261229T231006Z.sql` → 39 tablas y
 6 hashes OK, restore 6.743 ms, total 11.304 ms.
@@ -50,7 +52,7 @@ paygate...`; pendiente deploy y verificación post-deploy.
 **No ejecutado.** Según el alcance aprobado, la ejecución real de `wrangler rollback` es decisión del
 fundador. Procedimiento (cuando se apruebe):
 
-1. Backup D1 previo (si el incidente lo permite), sin publicar la URL firmada del export (AUD-45; `7fe1c88` ya redirige stdout a `/dev/null`; revisar logs históricos pendiente).
+1. Backup D1 previo (si el incidente lo permite), sin publicar la URL firmada del export: usar `scripts/d1-export-safe.sh backups/<file>.sql` (Fase 1; bloquea y redacta URLs; AUD-45 mitigado, pendiente borrar el log histórico de `52768789672`).
 2. `npx wrangler deployments list` (principal y `--config paygate-worker/wrangler.toml`) → anotar
    deployment id anterior y actual.
 3. `ALERTLARK_ALLOW_NETWORK=1 scripts/worker-rollback.sh --rollback <version-id>` (pide confirmación;
@@ -76,8 +78,11 @@ descartado por la PK duplicada de `d1_migrations`. Opciones documentadas en `pha
    conteos/hashes y cambiar binding tras aprobación; no ejecutado.
 3. **Backup en B2:** el pre-deploy del 2026-12-30 (41.695 bytes) se subió a
    `d1-pre-deploy/alertlark-pre-deploy-20261230T142604Z.sql`; el job semanal `d1-backup` usa environment
-   `production` con revisor obligatorio, no hay ejecución semanal verificada ni restore/checksum desde B2
-   (AUD-44). No se descargó ni restauró el objeto B2 en esta auditoría.
+   `production` con revisor obligatorio y no hay ejecución semanal verificada (AUD-44). **Fase 1 (2026-12-31):**
+   los nuevos uploads guardan sidecar `.sha256` y `scripts/b2-restore-backup.mjs` descarga, verifica el checksum
+   y escribe en `0600` (4 tests en `test/backup-scripts.test.ts`); el objeto antiguo no tiene sidecar y exige
+   `--allow-missing-checksum` explícito. No se descargó ni restauró el objeto B2 en esta pasada (requiere
+   credenciales y autorización).
 
 No ejecutar a ciegas sobre producción. Cualquier restore requiere backup previo, autorización explícita y
 verificación posterior de `/health`, conteos y hashes críticos.
@@ -89,7 +94,7 @@ verificación posterior de `/health`, conteos y hashes críticos.
 - [x] Consulta de solo lectura de Time Travel info (2026-12-30; bookmarks desde 24 dic 2026).
 - [ ] Rollback real de Worker ejecutado y registrado (decisión del fundador; no ejecutado).
 - [ ] Restore remoto/Time Travel o en base nueva ejecutado en aislado y registrado (no ejecutado).
-- [ ] Restore verificado desde backup B2 y medición de RTO/RPO (no ejecutado; RTO/RPO propuestos sin aprobar).
+- [ ] Restore verificado desde backup B2 y medición de RTO/RPO (no ejecutado; RTO/RPO propuestos sin aprobar; descarga/verificación de checksum ya implementada en `scripts/b2-restore-backup.mjs` con tests).
 - [ ] Confirmación `/health` 200 y smoke funcional (incluido proxy) tras rollback/restore.
 
 ## 6. Notas

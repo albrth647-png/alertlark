@@ -4,6 +4,8 @@
 **Base:** [audit-findings-2026-12-30.md](audit-findings-2026-12-30.md), [audit-risk-register-2026-12-30.md](audit-risk-register-2026-12-30.md) y [tabletop-2026-12-30.md](tabletop-2026-12-30.md).  
 **Regla:** ningún hallazgo pasa a `cerrado` sin corrección, prueba/evidencia y retest; los `it.fails` no cuentan como control cumplido. Los plazos son propuestas pendientes de aceptación del fundador. Ningún cambio de código, flag, migración, deploy, pago real ni escritura en producción está autorizado por este documento.
 
+> **Actualización 2026-12-31 (Fase 1 local, sin deploy):** AUD-46 avanzó a permisos `0700`/`0600` en `backups/` y `scripts/backup-hygiene.sh` (retención 30 días, dry-run; 2 tests); AUD-45 pasó a `scripts/d1-export-safe.sh` (captura, bloqueo y redacción de URLs; 2 tests) y se revisaron 16 runs (solo `52768789672` con URL ya expirada; falta borrar su log o repo privado); AUD-44 añadió sidecar `.sha256` en `scripts/b2-upload-backup.mjs` y `scripts/b2-restore-backup.mjs` con verificación (4 tests), pendientes lifecycle/retención B2, ensayo restore desde B2, rotación y semanal aprobado; AUD-43/49 siguen bloqueados por autorización/decisión del fundador. Detalle en [audit-findings §3.11](audit-findings-2026-12-30.md#311-remediación-fase-1-2026-12-31-local-sin-deploy).
+>
 > **Actualización 2026-12-31 (commits `5c81bb8`/`bb385d4`/`776636c`/`7fe1c88`, sin deploy):** el plan ya se ejecutó parcialmente: **Ola 0** 0.1 (documentación F6/F7 en `776636c` y AUD-48), 0.2 (AUD-42 en `7fe1c88`), 0.3 AUD-45 mitigado en CI (`>/dev/null`; residual logs históricos), 0.5 AUD-46 parcial (`umask 077`); **Ola 1** 1.3 (AUD-47 en `7fe1c88`); **Ola 2** AUD-19/21/23..26/28..34/35 corregidos en los commits `5c81bb8`/`bb385d4` (20 parcial; 22/27/36 parciales; 38/39/40/41 abiertos/parciales). Suite actual: **57 archivos / 526 tests passed, 0 expected fail**. Quedan **14 riesgos abiertos/parciales** (AUD-43/45 Altos) + AUD-38 y las verificaciones externas/ensayos. Estado detallado: [audit-findings §3.10](audit-findings-2026-12-30.md#310-remediación-en-árbol-de-trabajo-2026-12-31).
 
 ## 1. Criterios de priorización
@@ -64,9 +66,9 @@ Todas las tareas requieren tests adversariales normales (los 22 `it.fails` de `t
 
 ## 6. Secuencia recomendada y quick wins
 
-1. **Hecho/parcial (2026-12-31):** commit de documentación F6/F7 (`776636c`), AUD-42 y AUD-47 (`7fe1c88`), AUD-48 documental; AUD-45 mitigado en CI y AUD-46 parcial; AUD-19/21/23..26/28..34/35 en `5c81bb8`/`bb385d4`. Falta push/deploy de los cambios de código y retest formal.
-2. **Pendiente:** AUD-49 (monitor externo/error budget), revisión de logs históricos de AUD-45 y backups locales existentes de AUD-46.
-3. **Pendiente:** AUD-43/44 (restore/rollback remoto y B2 lifecycle/checksum/restore/rotación) con ensayos autorizados + runbooks validados; AUD-47 ya corregido en código.
+1. **Hecho/parcial (2026-12-31):** commit de documentación F6/F7 (`776636c`), AUD-42 y AUD-47 (`7fe1c88`), AUD-48 documental; AUD-45 mitigado en CI con `scripts/d1-export-safe.sh` y AUD-46 con permisos `0700`/`0600` + `scripts/backup-hygiene.sh` (Fase 1 local, tests en verde); AUD-44 con sidecar `.sha256` y `scripts/b2-restore-backup.mjs`; AUD-19/21/23..26/28..34/35 en `5c81bb8`/`bb385d4`. Falta push/deploy de los cambios de código y retest formal.
+2. **Pendiente (decisión/acción del fundador):** AUD-49 (monitor externo/error budget), borrado del log histórico de `52768789672` de AUD-45 o repo privado, y aplicar retención/cifrado local de AUD-46 cuando venza algún backup.
+3. **Pendiente (requiere credenciales/autorización):** AUD-43 (restore/rollback remoto y RTO/RPO/BIA) y AUD-44 (lifecycle/retención B2, ensayo restore desde B2, rotación de application key y política del backup semanal); AUD-47 ya corregido en código.
 4. **Pendiente:** AUD-50/51/52 (brecha, reembolso/contracargo, continuidad/bus factor) con asesor/decisiones del fundador.
 5. **Pendiente:** residuales de AUD-20 (4 colecciones de agente y P10), AUD-35 (autorización por job/rate limit/`agent_keys`), AUD-22 (shop en callback), AUD-27 (`providerEnabled`), AUD-36 (adaptador MCP/JWT), AUD-38 (decisión), AUD-39 (Rust), AUD-40 (updater) y AUD-41 (manual P12).
 

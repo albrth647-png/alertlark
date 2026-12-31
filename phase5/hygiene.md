@@ -6,7 +6,7 @@
 pre-deploy se suben a B2 privado. La revisión F6 abrió AUD-42..52; ver
 [audit-findings-2026-12-30.md](../docs/ops/audit-findings-2026-12-30.md) y
 [tabletop-2026-12-30.md](../docs/ops/tabletop-2026-12-30.md).
-**Actualización 2026-12-31:** en los commits `5c81bb8`/`bb385d4`/`776636c`/`7fe1c88` (sin deploy) quedan 36 hallazgos corregidos técnicamente/documentalmente y 14 abiertos/parciales (AUD-43/45 Altos); AUD-42 y AUD-47 están corregidos en `7fe1c88`, AUD-45 mitigado en CI (`>/dev/null`), AUD-46 parcial (`umask 077`) y AUD-48 corregido documentalmente; suite 57 archivos/526 tests, 0 expected fail. Detalle en [audit-findings §3.10](../docs/ops/audit-findings-2026-12-30.md#310-remediación-en-árbol-de-trabajo-2026-12-31).
+**Actualización 2026-12-31 (incluida Fase 1 local, sin deploy):** en los commits `5c81bb8`/`bb385d4`/`776636c`/`7fe1c88` y la Fase 1 quedan 36 hallazgos corregidos técnicamente/documentalmente y 14 abiertos/parciales (AUD-43/45 Altos); AUD-42 y AUD-47 están corregidos en `7fe1c88`, AUD-45 mitigado en CI con `scripts/d1-export-safe.sh` (residual: log histórico de `52768789672`), AUD-44 con sidecar SHA-256 y `scripts/b2-restore-backup.mjs`, AUD-46 con `backups/` en `0700`/`0600` y `scripts/backup-hygiene.sh`, y AUD-48 corregido documentalmente; suite 57 archivos/526 tests Workers + 6 archivos/36 tests Node, 0 expected fail. Detalle en [audit-findings §3.10](../docs/ops/audit-findings-2026-12-30.md#310-remediación-en-árbol-de-trabajo-2026-12-31) y [§3.11](../docs/ops/audit-findings-2026-12-30.md#311-remediación-fase-1-2026-12-31-local-sin-deploy).
 
 ## 1. Backups D1
 
@@ -33,17 +33,24 @@ pre-deploy se suben a B2 privado. La revisión F6 abrió AUD-42..52; ver
   - El job `d1-backup` usa `environment: production`, que tiene revisor obligatorio; sin aprobación humana
     el backup semanal queda pendiente. No hay evidencia de ejecución semanal exitosa (solo el backup
     pre-deploy del run manual del 2026-12-30) (AUD-44).
-  - No hay lifecycle/retención en B2, verificación de integridad/checksum ni restore automatizado desde
-    B2; queda pendiente revisar/rotar la application key de B2 (AUD-44).
+  - **Fase 1 (2026-12-31):** `scripts/b2-upload-backup.mjs` sube un sidecar `<key>.sha256` con SHA-256 y
+    `scripts/b2-restore-backup.mjs` descarga el objeto, verifica el sidecar (falla si falta salvo
+    `--allow-missing-checksum`) y escribe el SQL en `0600`; 4 tests en `test/backup-scripts.test.ts` en verde.
+    Siguen pendientes lifecycle/retención en B2, ensayo de restore desde B2, rotación de la application key
+    de B2 y la ejecución semanal aprobada (AUD-44). El backup pre-deploy antiguo no tiene sidecar: el
+    restore debe usar `--allow-missing-checksum` de forma explícita o volver a subirse con sidecar.
   - `wrangler d1 export` imprime en la salida una URL firmada de descarga válida 1 h; el run público
     `52768789672` la muestra en los logs del paso `Backup D1 before deploy` del repo público (valor no
-    reproducido aquí). **Actualización 2026-12-31 (`7fe1c88`):** los jobs `d1-backup` y `deploy` redirigen
-    `wrangler d1 export ... >/dev/null`; residual: revisar logs históricos y confirmar que stderr no imprime
-    URL (AUD-45 mitigado con residual).
-  - Los 13 backups locales de `backups/` (347.184 bytes) están en 0644 en un directorio 0755, contienen PII
-    sin cifrar, no tienen retención y están ignorados por Git (AUD-46). **Actualización 2026-12-31:** CI y
-    `scripts/d1-restore-drill.sh` usan `umask 077`; los backups existentes siguen 0644 (AUD-46 parcial).
-    No publicarlos ni versionarlos.
+    reproducido aquí). **Fase 1 (2026-12-31):** `scripts/d1-export-safe.sh` se usa en `d1-backup` y `deploy`;
+    captura stdout/stderr, falla si hay URL/enlace firmado, redacta URLs en errores y fija `0600` (2 tests en
+    verde). Revisión de los últimos 16 runs de CI: solo `52768789672` contiene la línea de URL firmada
+    (1 línea, ya expirada); residual: borrar ese log histórico (requiere autorización) o hacer privado el
+    repo (AUD-45 mitigado con residual).
+  - **Fase 1 (2026-12-31):** `backups/` quedó en `0700` y los 13 `.sql` en `0600`; `scripts/backup-hygiene.sh`
+    fija permisos y aplica retención de 30 días (dry-run por defecto; `--apply` usa `shred -u` si existe y
+    conserva siempre el backup más nuevo); 2 tests en `test/backup-scripts.test.ts` en verde. Dry-run del
+    2026-12-31: `would remove=0 kept=13`; no se borró ningún backup. Pendiente: cifrado local y aplicar la
+    retención cuando venza algún backup (AUD-46 parcial). No publicarlos ni versionarlos.
 
 ## 2. Tokens en logs
 
@@ -77,9 +84,10 @@ npm audit (producción), validación de scripts (`bash -n` incluido `scripts/aud
 (`deploy=true`) desde `master` (AUD-01) y smoke `/health`. Los backups van a B2 privado; no
 se suben artefactos. **Gaps F6 al corte:** el smoke solo probaba `/health` del Worker principal y no el proxy
 PayGate (AUD-47); `d1-backup` queda pendiente de revisor por `environment: production` (AUD-44); la
-URL firmada del export se imprimía en los logs públicos (AUD-45). **Actualización 2026-12-31 (`7fe1c88`):**
-el smoke comprueba ambos `/health`, PayGate sirve `/health` (AUD-47) y el export redirige stdout a `/dev/null`
-(AUD-45 mitigado; queda revisar logs históricos); AUD-44 sigue abierto.
+URL firmada del export se imprimía en los logs públicos (AUD-45). **Actualización 2026-12-31 (Fase 1):**
+el smoke comprueba ambos `/health`, PayGate sirve `/health` (AUD-47) y los exports usan `scripts/d1-export-safe.sh`
+(AUD-45 mitigado, con residual de borrar el log histórico de `52768789672`); AUD-44 sigue parcial
+(checksum/restore implementados; faltan lifecycle, ensayo de restore desde B2, rotación y semanal aprobado).
 
 Job `static-audit` (AUD-07): instala herramientas fijadas (gitleaks 8.30.1, actionlint
 1.7.12, semgrep 1.190.0 con pipx; madge 8.0.0 con npx; shellcheck del runner) y ejecuta
@@ -113,8 +121,8 @@ obligatorio `albrth647-png` y solo ramas protegidas.
 - [ ] Deploy solo manual (`workflow_dispatch` con `deploy=true` desde `master`).
 - [ ] `/health` 200 tras deploy manual y comprobación del proxy PayGate (el smoke de CI ya comprueba el
       `/health` del proxy en `7fe1c88`; pendiente deploy y verificación post-deploy).
-- [x] Salida de `wrangler d1 export --remote` suprimida en CI (`>/dev/null` en `7fe1c88`; AUD-45 mitigado,
-      queda revisar logs históricos).
+- [x] Salida de `wrangler d1 export --remote` suprimida y protegida en CI (`scripts/d1-export-safe.sh` desde
+      Fase 1; AUD-45 mitigado, queda borrar el log histórico de `52768789672` o hacer privado el repo).
 
 ## 6. Notas de auditoría Fase 5 (2026-12-30)
 
@@ -128,9 +136,9 @@ obligatorio `albrth647-png` y solo ramas protegidas.
 
 - **AUD-42 (Medio):** al corte, fuga de tokens de `/feeds/` y `/exports/` en `http.unhandled_error`. **Actualización 2026-12-31 (`7fe1c88`):** `onError` usa `safeLogPath`; 2 tests normales en verde (pendiente deploy).
 - **AUD-43 (Alto):** restore remoto documentado inviable (`d1 execute --remote --file` → PK duplicada en `d1_migrations`) y sin restore/Time Travel probado; corregir runbooks y ensayar en aislado con autorización.
-- **AUD-44 (Medio):** backup semanal bloqueado por environment/revisor, sin lifecycle/retención/checksum/restore desde B2 ni rotación de application key.
-- **AUD-45 (Alto):** URL firmada de export D1 en logs públicos de GitHub Actions (run `52768789672`; válida 1 h). **Actualización 2026-12-31 (`7fe1c88`):** stdout del export redirigido a `/dev/null`; residual: revisar logs históricos y confirmar stderr.
-- **AUD-46 (Bajo):** backups locales 0644/0755 con PII sin cifrar y sin retención. **Actualización 2026-12-31:** `umask 077` en CI y drill local; los 13 backups existentes siguen 0644 y sin retención (parcial).
+- **AUD-44 (Medio):** backup semanal bloqueado por environment/revisor, sin lifecycle/retención/checksum/restore desde B2 ni rotación de application key. **Fase 1 (2026-12-31):** sidecar SHA-256 en upload y `scripts/b2-restore-backup.mjs` con verificación y escritura `0600` (4 tests); siguen pendientes lifecycle/retención B2, ensayo de restore desde B2, rotación y semanal aprobado.
+- **AUD-45 (Alto):** URL firmada de export D1 en logs públicos de GitHub Actions (run `52768789672`; válida 1 h). **Fase 1 (2026-12-31):** `scripts/d1-export-safe.sh` bloquea y redacta URLs (2 tests); revisados 16 runs y solo `52768789672` contiene la URL (ya expirada); pendiente borrar su log (requiere autorización) o repo privado.
+- **AUD-46 (Bajo):** backups locales 0644/0755 con PII sin cifrar y sin retención. **Fase 1 (2026-12-31):** `backups/` en `0700` y 13 `.sql` en `0600`; `scripts/backup-hygiene.sh` con retención 30 días (dry-run por defecto) y 2 tests; dry-run `would remove=0 kept=13`; pendiente cifrado local y aplicar retención cuando venza algún backup.
 - **AUD-47 (Medio):** proxy PayGate sin `/health` y smoke/rollback sin verificación del proxy. **Actualización 2026-12-31 (`7fe1c88`):** PayGate sirve `/health`, `worker-rollback.sh` usa la URL del proxy con `--config paygate...` y el smoke de CI comprueba ambos `/health` (pendiente deploy).
 - **AUD-48 (Medio):** documentación de estado desactualizada respecto de producción. **Actualización 2026-12-31:** corregida documentalmente (versiones `11af101c`/`f6a991fe`, deploy `52768789672`, `2fa5759`); pendiente commit de esta actualización.
 - **AUD-49 (Medio):** observabilidad/SLO no cerrados: sin monitor externo UptimeRobot verificado, logs sin retención configurada en el repo, error budget sin medir y alertas automáticas de pagos/incidentes inexistentes (H14 confirmada).

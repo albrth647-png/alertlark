@@ -11,10 +11,13 @@ Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo
 
 ## Backups D1 y Backblaze B2
 
-- Backup pre-deploy: `wrangler d1 export alertlark-db --remote --output <file>` con `umask 077`; subir a B2 privado con `scripts/b2-upload-backup.mjs`.
+- Export seguro (Fase 1, 2026-12-31): `scripts/d1-export-safe.sh <file>` sustituye al export directo; captura la salida de Wrangler, falla y redacta si contiene URL firmada, y escribe el `.sql` en `0600`. Se usa en los jobs `d1-backup` y `deploy`.
+- Backup pre-deploy: `scripts/d1-export-safe.sh backups/<file>.sql` y subida a B2 privado con `scripts/b2-upload-backup.mjs` (guarda también `<key>.sha256`).
 - Backup semanal: job `schedule` en CI (domingos). Requiere aprobación de revisor en environment `production` (AUD-44).
-- Lifecycle B2: retención 90 días para backups pre-deploy, 30 días para semanales; verificar checksum SHA-256 al subir y al restaurar.
-- Rotación de application key de B2: cada 90 días o tras incidente; guardar la nueva clave en GitHub Secrets y revocar la anterior.
+- Lifecycle B2 (pendiente de configurar con credenciales): retención 90 días para backups pre-deploy y 30 días para semanales; el checksum SHA-256 ya se guarda al subir y se verifica al restaurar.
+- Restore desde B2 (el ensayo requiere credenciales y autorización): `node scripts/b2-restore-backup.mjs <prefix/file.sql> <output.sql>` descarga, verifica el sidecar `.sha256` (falla si falta salvo `--allow-missing-checksum`) y escribe en `0600`.
+- Rotación de application key de B2: cada 90 días o tras incidente; guardar la nueva clave en GitHub Secrets y revocar la anterior (pendiente de ensayo).
+- Higiene local (Fase 1): `scripts/backup-hygiene.sh` fija `backups/` en `0700` y los `.sql` en `0600`, y aplica retención de 30 días (dry-run por defecto; `--apply` usa `shred -u` si existe y conserva el backup más nuevo); `backups/` ya está en `0700`/`0600` y `would remove=0 kept=13`.
 - Restore: nunca ejecutar `d1 execute --file` sobre una base existente (PK duplicada en `d1_migrations`). Usar base nueva o Time Travel restore aislado, verificar tablas/hashes y medir tiempos.
 
 ## Rotación de secretos (matriz)
@@ -41,4 +44,4 @@ Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo
 
 ## Estado
 
-Todos los valores anteriores son propuestos y pendientes de aprobación del fundador. No se ha ejecutado ningún ensayo remoto ni se ha configurado monitor externo. Ver `audit-remediation-plan-2026-12-30.md` para fechas y dueños.
+Todos los valores anteriores son propuestos y pendientes de aprobación del fundador. No se ha ejecutado ningún ensayo remoto ni se ha configurado monitor externo. **Fase 1 (2026-12-31):** queda hecha la parte local (AUD-44 checksum/restore desde B2 con 4 tests, AUD-45 export seguro con 2 tests, AUD-46 permisos y retención con 2 tests); siguen pendientes de decisión/autorización el borrado del log histórico de `52768789672` o repo privado (AUD-45), lifecycle/retención B2, ensayo de restore desde B2, rotación de application key y política del backup semanal (AUD-44), restore/rollback remoto y RTO/RPO/BIA (AUD-43), y monitor externo (AUD-49). Ver `audit-remediation-plan-2026-12-30.md` para fechas y dueños.

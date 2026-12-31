@@ -70,9 +70,12 @@ Ver la matriz completa en `phase3/incident-response.md` §2 (incluye `ADMIN_TOKE
 - Backup pre-migración y semanal: CI job `d1-backup` (domingos 03:00 UTC) + pre-deploy. **Aviso AUD-44:**
   `d1-backup` usa `environment: production` con revisor obligatorio, por lo que no corre sin aprobación
   humana; no hay ejecución semanal verificada. **Aviso AUD-45:** `wrangler d1 export` imprime una URL
-  firmada válida 1 h en los logs públicos de CI; el run `52768789672` la expuso. **Actualización
-  2026-12-31:** `7fe1c88` redirige stdout del export a `/dev/null` en `d1-backup` y `deploy`; queda revisar
-  logs históricos y confirmar stderr.
+  firmada válida 1 h en los logs públicos de CI; el run `52768789672` la expuso. **Fase 1 (2026-12-31):**
+  `scripts/d1-export-safe.sh` sustituye al redirect simple en `d1-backup` y `deploy` (captura la salida, falla
+  y redacta si hay URL; 2 tests). Revisados 16 runs: solo `52768789672` contiene la URL (ya expirada); queda
+  borrar su log o hacer privado el repo. **AUD-44:** los uploads a B2 guardan sidecar `.sha256` y
+  `scripts/b2-restore-backup.mjs` verifica y escribe en `0600`; faltan lifecycle/retención B2, ensayo de restore
+  desde B2, rotación y política del backup semanal.
 - Restore local: `scripts/d1-restore-drill.sh` (sin producción); último resultado 2026-12-30: 39 tablas y
   6 hashes OK, restore ~6 s. Reaplicar el mismo export sobre una base ya poblada falla por PK duplicada de
   `d1_migrations`.
