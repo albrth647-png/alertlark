@@ -33,7 +33,7 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Validate operational scripts
-        run: bash -n scripts/audit-local.sh scripts/d1-restore-drill.sh scripts/worker-rollback.sh scripts/lightpanda-nav-check.sh && node --check scripts/lightpanda-click-nav.mjs && node --check scripts/b2-upload-backup.mjs
+        run: bash -n scripts/audit-local.sh scripts/backup-hygiene.sh scripts/d1-export-safe.sh scripts/d1-restore-drill.sh scripts/worker-rollback.sh scripts/lightpanda-nav-check.sh && node --check scripts/lightpanda-click-nav.mjs && node --check scripts/b2-upload-backup.mjs && node --check scripts/b2-restore-backup.mjs
       - run: npx wrangler deploy --dry-run
       - run: npx wrangler deploy --dry-run --config paygate-worker/wrangler.toml
 
@@ -73,10 +73,9 @@ jobs:
       - run: npm ci
       - name: Export D1 backup
         run: |
-          umask 077
           mkdir -p backups
           file="backups/alertlark-$(date -u +%Y%m%dT%H%M%SZ).sql"
-          npx wrangler d1 export alertlark-db --remote --output "$file" >/dev/null
+          scripts/d1-export-safe.sh "$file"
           echo "BACKUP_FILE=$file" >> "$GITHUB_ENV"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -104,10 +103,9 @@ jobs:
       - run: npm ci
       - name: Backup D1 before deploy
         run: |
-          umask 077
           mkdir -p backups
           file="backups/alertlark-pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).sql"
-          npx wrangler d1 export alertlark-db --remote --output "$file" >/dev/null
+          scripts/d1-export-safe.sh "$file"
           echo "BACKUP_FILE=$file" >> "$GITHUB_ENV"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

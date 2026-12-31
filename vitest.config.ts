@@ -26,6 +26,7 @@ export default defineConfig(async () => {
         'test/a11y/**',
         'test/route-contract.test.ts',
         'test/audit-local.test.ts',
+        'test/backup-scripts.test.ts',
         'test/config-hygiene.test.ts',
       ],
       setupFiles: ['./test/apply-migrations.ts'],

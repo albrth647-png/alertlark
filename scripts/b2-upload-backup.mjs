@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Uploads a D1 SQL export to a private Backblaze B2 bucket using S3 SigV4.
 // Credentials come from B2_* environment variables (never printed).
+// Writes a SHA-256 sidecar next to the backup object for later verification.
 //
 // Usage:
 //   node scripts/b2-upload-backup.mjs backups/alertlark-20261230T030000Z.sql d1-backups
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { b2PutObject, getB2Config } from '../src/modules/agent/b2.ts';
+import { b2PutObject, getB2Config, sha256Hex } from '../src/modules/agent/b2.ts';
 
 function fail(message) {
   console.error(message);
@@ -53,10 +54,12 @@ if (!cfg) {
   );
 }
 
+const hash = await sha256Hex(body);
 const key = `${prefix}/${basename(filePath)}`;
 try {
   await b2PutObject(cfg, key, body);
-  console.log(`Uploaded ${info.size} bytes to private B2 key ${key}.`);
+  await b2PutObject(cfg, `${key}.sha256`, `${hash}  ${basename(filePath)}\n`);
+  console.log(`Uploaded ${info.size} bytes to private B2 key ${key} (sha256 ${hash}).`);
 } catch (error) {
   fail(`B2 upload failed: ${error instanceof Error ? error.message : 'unknown_error'}`);
 }
