@@ -133,10 +133,15 @@ export async function handlePayGateProxy(
   env: PayGateProxyEnv,
   fetcher: ProxyFetcher = fetch,
 ): Promise<Response> {
+  const incoming = new URL(request.url);
+  if (incoming.pathname === '/health') {
+    return new Response(JSON.stringify({ ok: true, app: 'alertlark-paygate' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    });
+  }
   const target = normalizeEndpoint(env.PAYGATE_API_ENDPOINT);
   if (!target) return errorResponse(503, 'Payment page unavailable');
-
-  const incoming = new URL(request.url);
   const allowedMethods = ALLOWED_ROUTES[incoming.pathname];
   if (!allowedMethods) return errorResponse(404, 'Payment page unavailable');
   const method = request.method.toUpperCase();

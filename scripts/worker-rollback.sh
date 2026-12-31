@@ -7,6 +7,7 @@ set -euo pipefail
 
 WORKER_URL="${ALERTLARK_URL:-https://alertlark.relvidra.workers.dev}"
 CONFIG="${ALERTLARK_WRANGLER_CONFIG:-wrangler.toml}"
+PAYGATE_URL="${ALERTLARK_PAYGATE_URL:-https://alertlark-paygate.relvidra.workers.dev}"
 
 usage() {
   cat <<'EOF'
@@ -81,6 +82,12 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# When targeting the PayGate proxy, default the health URL to the proxy host
+# instead of the principal Worker (avoids false positives / 404s).
+if [[ "$CONFIG" == *paygate* ]] && [[ "$WORKER_URL" == "https://alertlark.relvidra.workers.dev" ]]; then
+  WORKER_URL="$PAYGATE_URL"
+fi
 
 if [[ "${ALERTLARK_ALLOW_NETWORK:-0}" != "1" ]]; then
   echo "Network access is disabled. Set ALERTLARK_ALLOW_NETWORK=1 to run this online operational script." >&2

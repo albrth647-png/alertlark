@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppEnv } from './modules/shared/env';
-import { jsonError, csrfProtection, securityHeaders } from './modules/shared/http';
+import { jsonError, csrfProtection, securityHeaders, safeLogPath } from './modules/shared/http';
 import { log } from './modules/shared/log';
 import { cronStaleAfterSeconds, loadCronHealth } from './modules/shared/cron-heartbeat';
 import { realGitHubClient, type GitHubClient } from './modules/auth/github';
@@ -456,7 +456,7 @@ export function createApp(dependencies: AppDependencies = {}) {
     log('error', 'http.unhandled_error', {
       request_id: c.get('requestId'),
       error: error instanceof Error ? error.name : 'unknown',
-      path: c.req.path.startsWith('/r/') ? '/r/[redacted]' : c.req.path,
+      path: safeLogPath(c.req.path),
     });
     if (c.req.path.startsWith('/api/')) {
       return jsonError(c, 500, 'internal_error', 'Something went wrong.');
