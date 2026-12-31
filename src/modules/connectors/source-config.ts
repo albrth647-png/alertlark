@@ -94,6 +94,12 @@ export function validateSourceConfig(provider: string, raw: string): void {
       if (!validation.ok) {
         throw new DomainError(400, 'invalid_monitor', 'source_config.url is invalid.');
       }
+      if (config.method !== undefined) {
+        const m = String(config.method).toUpperCase();
+        if (m !== 'GET' && m !== 'HEAD') {
+          throw new DomainError(400, 'invalid_monitor', 'source_config.method is invalid.');
+        }
+      }
       break;
     }
     case 'mcp':

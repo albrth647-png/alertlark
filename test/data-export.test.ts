@@ -754,6 +754,9 @@ describe('C18 data export', () => {
       webhook_deliveries: [],
       cluster_suppressions: [],
       waitlist: [],
+      agent_devices: [],
+      agent_jobs: [],
+      agent_snapshots: [],
     };
     expect(() => serializeDataExport(base)).toThrowError(DomainError);
     try {

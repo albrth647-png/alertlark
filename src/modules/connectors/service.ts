@@ -300,7 +300,11 @@ export async function updateConnectionTokens(
   if (env && !connectorsEnabled(env)) return null;
   const existing = await getConnection(db, userId, connectionId, env);
   if (!existing) return null;
-  const version = existing.token_key_version;
+  if (existing.status === 'revoked') return null;
+  const version =
+    Object.keys(keyring)
+      .map(Number)
+      .sort((a, b) => b - a)[0] ?? existing.token_key_version;
   let accessEnc: string | null = existing.access_token_enc;
   if (input.accessToken !== undefined) {
     accessEnc = input.accessToken
@@ -332,7 +336,7 @@ export async function updateConnectionTokens(
          access_expires_at = COALESCE(?, access_expires_at),
          refresh_expires_at = COALESCE(?, refresh_expires_at),
          last_refreshed_at = COALESCE(?, last_refreshed_at),
-         status = ?, revoked_at = NULL, updated_at = ?
+         status = ?, token_key_version = ?, updated_at = ?
        WHERE id = ? AND user_id = ?`,
     )
     .bind(
@@ -345,6 +349,7 @@ export async function updateConnectionTokens(
       input.refreshExpiresAt ?? null,
       input.lastRefreshedAt ?? null,
       input.status ?? 'active',
+      version,
       now,
       connectionId,
       userId,
@@ -576,12 +581,13 @@ export async function consumeOAuthState(
   if (!row) return null;
   if (row.used_at !== null) return null;
   if (row.expires_at < now) return null;
-  await db
+  const updated = await db
     .prepare(
       'UPDATE oauth_connection_states SET used_at = ? WHERE state_hash = ? AND used_at IS NULL',
     )
     .bind(now, stateHash)
     .run();
+  if ((updated.meta?.changes ?? 0) === 0) return null;
   return row;
 }
 

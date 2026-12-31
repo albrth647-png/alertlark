@@ -155,7 +155,7 @@ function termsBody(support: string): string {
 
       <section class="report-window" aria-labelledby="terms-privacy">
         <h2 id="terms-privacy">6. Privacy and data</h2>
-        <p>Our <a href="/privacy">Privacy Policy</a> explains what data we collect, how long we keep it, and how to delete your account. By using AlertLark you acknowledge that processing described there, including the use of GitHub, Cloudflare, and PayGate.to as service providers.</p>
+        <p>Our <a href="/privacy">Privacy Policy</a> explains what data we collect, how long we keep it, and how to delete your account. By using AlertLark you acknowledge that processing described there, including the use of GitHub, Cloudflare, PayGate.to, connectors, Backblaze B2, and ntfy as service providers.</p>
       </section>
 
       <section class="report-window" aria-labelledby="terms-liability">
@@ -200,6 +200,9 @@ function privacyBody(support: string): string {
           <li><strong>GitHub</strong> for OAuth sign-in and your verified email.</li>
           <li><strong>Cloudflare Workers and D1</strong> for application hosting, scheduled checks, and database storage.</li>
           <li><strong>PayGate.to</strong> for hosted card checkout and payment processing. PayGate.to receives the payment details you enter there; AlertLark only receives order status information and payment addresses/transaction references.</li>
+          <li><strong>Connectors:</strong> when you connect third-party services (OAuth or API tokens), their tokens are stored encrypted and used only to fetch the data you configure.</li>
+          <li><strong>Backblaze B2</strong> for encrypted agent vault backups and D1 backups.</li>
+          <li><strong>ntfy</strong> for optional, opt-in approval notifications (generic, no PII or page content).</li>
         </ul>
         <p>These providers process data on our behalf or as independent controllers for their own services. We do not share monitored content with them except as needed to host and operate AlertLark.</p>
       </section>

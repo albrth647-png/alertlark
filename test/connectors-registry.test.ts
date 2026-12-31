@@ -21,7 +21,7 @@ describe('connectors registry (CONN-REG)', () => {
   });
 
   it('CONN-REG-02 enables when CONNECTORS_ENABLED=true', () => {
-    const e = makeEnv({ CONNECTORS_ENABLED: 'true' });
+    const e = makeEnv({ CONNECTORS_ENABLED: 'true', CONNECTORS_PROVIDERS: 'notion' });
     expect(connectorsEnabled(e)).toBe(true);
     expect(listEnabledProviders(e).length).toBeGreaterThan(0);
   });

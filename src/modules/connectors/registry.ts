@@ -154,7 +154,7 @@ export function connectorsBetaUsers(env: Env): string[] {
 export function connectorsBetaAllowed(env: Env, userId?: string): boolean {
   if (!connectorsEnabled(env)) return false;
   const allowlist = connectorsBetaUsers(env);
-  if (allowlist.length === 0) return true;
+  if (allowlist.length === 0) return false;
   if (!userId) return false;
   return allowlist.includes(userId);
 }
@@ -171,7 +171,7 @@ export function customConnectorsEnabled(env: Env): boolean {
 
 export function providerAllowedByAllowlist(env: Env, providerId: string): boolean {
   const allowlist = connectorsProvidersAllowlist(env);
-  if (allowlist.length === 0) return true;
+  if (allowlist.length === 0) return false;
   return allowlist.includes(providerId);
 }
 

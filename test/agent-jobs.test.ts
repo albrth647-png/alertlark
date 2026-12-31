@@ -15,6 +15,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     APP_URL: 'https://alertlark.test',
     BETA_MODE: 'false',
     AGENT_READER_ENABLED: 'true',
+    AGENT_READER_BETA_USER_IDS: '*',
     ...overrides,
   };
 }

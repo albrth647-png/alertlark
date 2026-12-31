@@ -46,6 +46,15 @@ export async function deleteAccount(
 
   // Collect agent B2 references before D1 rows are removed.
   const agentRefs = await collectAgentStructuredRefs(db, userId);
+  const vaultRefs = await db
+    .prepare(
+      'SELECT backup_ref FROM agent_vault_metadata WHERE user_id = ? AND backup_ref IS NOT NULL',
+    )
+    .bind(userId)
+    .all<{ backup_ref: string }>();
+  for (const row of vaultRefs.results) {
+    agentRefs.push(row.backup_ref);
+  }
   const agentSnapshotsCount = await db
     .prepare('SELECT COUNT(*) AS count FROM agent_snapshots WHERE user_id = ?')
     .bind(userId)
@@ -68,6 +77,13 @@ export async function deleteAccount(
       .bind(now, userId),
     db.prepare('DELETE FROM evidence_reports WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM export_tokens WHERE user_id = ?').bind(userId),
+    db
+      .prepare(
+        'DELETE FROM connector_usage_daily WHERE connection_id IN (SELECT id FROM connections WHERE user_id = ?)',
+      )
+      .bind(userId),
+    db.prepare('DELETE FROM oauth_connection_states WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM connections WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM monitors WHERE user_id = ?').bind(userId),
     db
       .prepare('UPDATE orders SET checkout_url = NULL, ipn_token = NULL WHERE user_id = ?')

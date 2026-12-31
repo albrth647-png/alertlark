@@ -135,7 +135,10 @@ function isReDoSSafe(pattern: string): boolean {
   if (pattern.length > MAX_REGEX_PATTERN) return false;
   // Reject nested quantifiers: ( ... +/* ) +/*  and similar catastrophic patterns.
   if (/\([^)]*[+*][^)]*\)[+*?]/.test(pattern)) return false;
-  if (/\([^)]*\|[^)]*\)\*/.test(pattern)) return false;
+  // Reject alternation groups that are quantified (any quantifier).
+  if (/\([^)]*\|[^)]*\)[+*?]/.test(pattern)) return false;
+  // Reject nested groups that contain a quantifier and are themselves quantified.
+  if (/\([^()]*\([^()]*[+*][^()]*\)[^()]*\)[+*?]/.test(pattern)) return false;
   // Reject extremely long repetition counts.
   if (/\{[0-9]{4,}\}/.test(pattern)) return false;
   return true;

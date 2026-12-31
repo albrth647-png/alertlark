@@ -92,11 +92,16 @@ export const customOauthAdapter: ConnectorAdapter = {
     const token = await readAccessToken(connection, keyring);
     if (!token) throw new Error('missing_access_token');
 
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    const sensitive = new Set(['authorization', 'cookie', 'host', 'content-length']);
+    const headers: Record<string, string> = {};
     const configHeaders = (config.headers ?? {}) as Record<string, unknown>;
     for (const [key, value] of Object.entries(configHeaders)) {
+      if (sensitive.has(key.toLowerCase())) {
+        throw new Error('forbidden_header');
+      }
       headers[key] = String(value);
     }
+    headers.Authorization = `Bearer ${token}`;
 
     const { response } = await fetchWithValidatedRedirects(fetcher, validation.url, { headers });
     if (response.status === 401) throw new Error('custom_oauth_unauthorized');

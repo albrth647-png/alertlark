@@ -90,19 +90,26 @@ export const customApiAdapter: ConnectorAdapter = {
     if (!validation.ok) throw new Error('invalid_url');
 
     const method = String(config.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      throw new Error('method_not_allowed');
+    }
+    const sensitive = new Set(['authorization', 'cookie', 'host', 'content-length']);
     const headers: Record<string, string> = {};
     const configHeaders = (config.headers ?? {}) as Record<string, unknown>;
     for (const [key, value] of Object.entries(configHeaders)) {
+      if (sensitive.has(key.toLowerCase())) {
+        throw new Error('forbidden_header');
+      }
       headers[key] = String(value);
     }
 
     const token = await readAccessToken(connection, keyring);
-    if (token && !Object.keys(headers).some((k) => k.toLowerCase() === 'authorization')) {
+    if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
 
     const init: RequestInit = { method, headers };
-    if (config.body !== undefined && method !== 'GET') {
+    if (config.body !== undefined && method !== 'GET' && method !== 'HEAD') {
       init.body = typeof config.body === 'string' ? config.body : JSON.stringify(config.body);
       if (!headers['content-type'] && !headers['Content-Type']) {
         headers['content-type'] = 'application/json';

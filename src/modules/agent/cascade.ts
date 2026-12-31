@@ -18,7 +18,15 @@ export async function collectAgentStructuredRefs(
     )
     .bind(userId)
     .all<{ structured_ref: string }>();
-  return rows.results.map((row) => row.structured_ref);
+  const refs = rows.results.map((row) => row.structured_ref);
+  const vaultRows = await db
+    .prepare(
+      'SELECT backup_ref FROM agent_vault_metadata WHERE user_id = ? AND backup_ref IS NOT NULL',
+    )
+    .bind(userId)
+    .all<{ backup_ref: string }>();
+  for (const row of vaultRows.results) refs.push(row.backup_ref);
+  return refs;
 }
 
 export async function deleteAgentObjects(

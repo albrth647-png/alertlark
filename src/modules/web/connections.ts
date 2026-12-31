@@ -253,6 +253,12 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
   const returnToRaw = form?.return_to?.trim() ?? '/app/connections';
   const returnTo = ALLOWED_RETURN_TO.has(returnToRaw) ? returnToRaw : '/app/connections';
   const reconnectId = form?.connection_id?.trim() || null;
+  if (reconnectId) {
+    const existing = await getConnection(c.env.DB, user.id, reconnectId, c.env);
+    if (!existing || existing.provider !== provider) {
+      return c.redirect('/app/connections?error=invalid_connection', 303);
+    }
+  }
   const keyring = parseKeyringFromEnv(
     c.env.CONNECTOR_TOKEN_KEY,
     c.env.CONNECTOR_TOKEN_KEY_PREVIOUS,
@@ -335,6 +341,13 @@ export async function handleOAuthCallback(
   }
   if (row.expires_at < Date.now()) {
     return c.redirect('/app/connections?error=expired_state', 303);
+  }
+  if (row.connection_id) {
+    const existing = await getConnection(c.env.DB, user.id, row.connection_id, c.env);
+    if (!existing || existing.provider !== provider) {
+      await clearOAuthStateVerifier(c.env.DB, hashed);
+      return c.redirect('/app/connections?error=invalid_connection', 303);
+    }
   }
   const keyring = parseKeyringFromEnv(
     c.env.CONNECTOR_TOKEN_KEY,
@@ -427,6 +440,8 @@ export async function handleOAuthCallback(
           accessToken: tokenResponse.access_token,
           refreshToken: tokenResponse.refresh_token ?? null,
           accessExpiresAt,
+          configJson:
+            provider === 'mcp' && row.server_url ? JSON.stringify({ url: row.server_url }) : null,
         },
         keyring,
         plan,
@@ -446,6 +461,9 @@ export async function handleOAuthCallback(
 export async function handleRevokeConnectionWeb(c: Context<AppEnv>): Promise<Response> {
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
+  if (!connectorsBetaAllowed(c.env, user.id)) {
+    return c.redirect('/app/connections?error=connectors_disabled', 303);
+  }
   const id = c.req.param('id') ?? '';
   const conn = await getConnection(c.env.DB, user.id, id, c.env);
   if (conn) {

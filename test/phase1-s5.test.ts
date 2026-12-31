@@ -30,6 +30,7 @@ function makeKeyring(): Keyring {
 function makeFlags(): Record<string, string> {
   return {
     CONNECTORS_ENABLED: 'true',
+    CONNECTORS_PROVIDERS: 'mcp,webmcp,custom_api,custom_oauth',
     CONNECTORS_CUSTOM_ENABLED: 'true',
     CONNECTORS_MCP_ENABLED: 'true',
   };
@@ -211,7 +212,7 @@ describe('S5 connector source gating', () => {
           }),
         ),
       },
-      makeEnv(makeFlags()),
+      makeEnv({ ...makeFlags(), CONNECTORS_BETA_USER_IDS: user.userId }),
     );
     expect(response.status).toBe(201);
     const body = (await response.json()) as {
@@ -242,7 +243,7 @@ describe('S5 connector source gating', () => {
     const enabled = await app.request(
       'https://alertlark.test/app/monitors/new',
       { headers: { cookie: user.cookie } },
-      makeEnv(makeFlags()),
+      makeEnv({ ...makeFlags(), CONNECTORS_BETA_USER_IDS: user.userId }),
     );
     expect(enabled.status).toBe(200);
     const enabledHtml = await enabled.text();
@@ -404,13 +405,14 @@ describe('S5 connector source gating', () => {
 
     const customEnabled = makeEnv({
       CONNECTORS_ENABLED: 'true',
+      CONNECTORS_PROVIDERS: 'webmcp',
       CONNECTORS_CUSTOM_ENABLED: 'true',
       CONNECTORS_WEBMCP_ENABLED: 'true',
     });
     expect(providerEnabled(customEnabled, 'webmcp')).toBe(true);
     expect(monitorSourceTypeEnabled(customEnabled, 'webmcp', 'usr_1')).toBe(false);
 
-    const mcpEnabled = makeEnv(makeFlags());
+    const mcpEnabled = makeEnv({ ...makeFlags(), CONNECTORS_BETA_USER_IDS: 'usr_1' });
     expect(monitorSourceTypeEnabled(mcpEnabled, 'mcp', 'usr_1')).toBe(true);
     expect(monitorSourceTypeEnabled(makeEnv(), 'mcp', 'usr_1')).toBe(false);
     expect(monitorSourceTypeEnabled(undefined, 'mcp', 'usr_1')).toBe(false);
@@ -419,7 +421,7 @@ describe('S5 connector source gating', () => {
   it('S5-07 validates and hashes config on mcp create and update', async () => {
     const user = await seedUser();
     const keyring = makeKeyring();
-    const envWithFlags = makeEnv(makeFlags());
+    const envWithFlags = makeEnv({ ...makeFlags(), CONNECTORS_BETA_USER_IDS: user.userId });
     const conn = await createConnection(
       env.DB,
       user.userId,

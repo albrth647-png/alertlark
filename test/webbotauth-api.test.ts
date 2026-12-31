@@ -16,6 +16,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     DB: env.DB,
     APP_URL: 'https://alertlark.relvidra.workers.dev',
     WEB_BOT_AUTH_ENABLED: 'true',
+    WEB_BOT_AUTH_SIGNING_ENABLED: 'true',
     WEB_BOT_AUTH_PRIVATE_KEY: privateKeyBase64,
     WEB_BOT_AUTH_KEY_ID: keyId,
     ...overrides,
