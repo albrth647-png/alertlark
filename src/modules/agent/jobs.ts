@@ -42,7 +42,18 @@ export async function leaseAgentJob(
     throw new DomainError(409, 'job_not_leasable', `Job is ${job.status}.`);
   }
   if (job.device_id && job.device_id !== deviceId) {
-    throw new DomainError(409, 'job_assigned_other_device', 'Job is assigned to another device.');
+    const activeLease = await db
+      .prepare(
+        `SELECT id FROM agent_leases
+          WHERE job_id = ? AND device_id = ? AND released_at IS NULL AND expires_at > ?
+          LIMIT 1`,
+      )
+      .bind(jobId, job.device_id, now)
+      .first<{ id: string }>();
+    if (activeLease) {
+      throw new DomainError(409, 'job_assigned_other_device', 'Job is assigned to another device.');
+    }
+    // Lease expired/released: allow reassignment to the new device.
   }
   const activeDeviceLease = await db
     .prepare(
@@ -117,11 +128,12 @@ export async function releaseAgentJobLease(
       `SELECT id
          FROM agent_leases
         WHERE job_id = ? AND device_id = ? AND released_at IS NULL
+          AND expires_at > ?
           AND (? IS NULL OR id = ?)
         ORDER BY expires_at DESC
         LIMIT 1`,
     )
-    .bind(jobId, deviceId, leaseId ?? null, leaseId ?? null)
+    .bind(jobId, deviceId, now, leaseId ?? null, leaseId ?? null)
     .first<{ id: string }>();
   if (!lease) return false;
   await db.batch([
@@ -175,10 +187,16 @@ export async function completeAgentJob(
   if (job.status === 'done' || job.status === 'failed') {
     throw new DomainError(409, 'job_already_completed', 'Job is already completed.');
   }
+  if (job.status === 'paused') {
+    throw new DomainError(409, 'job_not_completable', 'Job is paused.');
+  }
   if (job.device_id && job.device_id !== input.deviceId) {
     throw new DomainError(409, 'job_assigned_other_device', 'Job is assigned to another device.');
   }
-  if (input.leaseId) {
+  if (!input.leaseId) {
+    throw new DomainError(409, 'lease_required', 'An active lease is required to complete a job.');
+  }
+  {
     const lease = await db
       .prepare(
         `SELECT id
@@ -200,6 +218,12 @@ export async function completeAgentJob(
     if (!/^[0-9a-f]{64}$/.test(contentHash)) {
       throw new DomainError(400, 'invalid_content_hash', 'content_hash must be SHA-256 hex.');
     }
+    // Derive baseline server-side: only the first snapshot for a monitor is baseline.
+    const existingBaseline = await db
+      .prepare('SELECT COUNT(*) AS c FROM agent_snapshots WHERE monitor_id = ? AND is_baseline = 1')
+      .bind(job.monitor_id)
+      .first<{ c: number }>();
+    const isBaseline = (existingBaseline?.c ?? 0) === 0;
     snapshotId = `asnap_${crypto.randomUUID()}`;
     const stored = await storeAgentSnapshot(
       db,
@@ -211,8 +235,8 @@ export async function completeAgentJob(
         jobId,
         structured: input.structured,
         contentHash,
-        isBaseline: input.isBaseline === true,
-        capturedAt: input.capturedAt ?? now,
+        isBaseline,
+        capturedAt: now,
         now,
       },
       fetcher,

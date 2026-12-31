@@ -1,4 +1,5 @@
 import type { Env } from '../shared/env';
+import { validatePublicUrl } from '../shared/url';
 import { discoverMcpOAuth } from './mcp-oauth';
 import type { Fetcher } from './mcp-oauth';
 
@@ -86,6 +87,7 @@ export function getOAuthConfig(
   if (provider === 'shopify') {
     if (!shop) return null;
     const domain = shop.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) return null;
     authorizationEndpoint = `https://${domain}/admin/oauth/authorize`;
     tokenEndpoint = `https://${domain}/admin/oauth/access_token`;
   }
@@ -109,6 +111,10 @@ export async function getMcpOAuthConfig(
   try {
     const discovery = await discoverMcpOAuth(serverUrl, fetcher);
     if (!discovery.authorizationEndpoint || !discovery.tokenEndpoint) return null;
+    if (!validatePublicUrl(discovery.authorizationEndpoint).ok) return null;
+    if (!validatePublicUrl(discovery.tokenEndpoint).ok) return null;
+    if (discovery.revocationEndpoint && !validatePublicUrl(discovery.revocationEndpoint).ok)
+      return null;
     return {
       authorizationEndpoint: discovery.authorizationEndpoint,
       tokenEndpoint: discovery.tokenEndpoint,

@@ -51,6 +51,21 @@ export async function uploadAgentVaultBackup(
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new DomainError(400, 'invalid_encrypted_vault', 'encrypted_vault must be an object.');
   }
+  const obj = parsed as Record<string, unknown>;
+  if (typeof obj.version !== 'number' || !Number.isFinite(obj.version)) {
+    throw new DomainError(
+      400,
+      'invalid_encrypted_vault',
+      'encrypted_vault must include a numeric version.',
+    );
+  }
+  if (typeof obj.envelope !== 'object' || obj.envelope === null || Array.isArray(obj.envelope)) {
+    throw new DomainError(
+      400,
+      'invalid_encrypted_vault',
+      'encrypted_vault must include an envelope object.',
+    );
+  }
   const cfg = getB2Config(env);
   if (!cfg) throw new DomainError(503, 'b2_not_configured', 'Backup storage is not configured.');
   const ref = vaultBackupObjectKey(input.userId, input.deviceId, input.backupId);

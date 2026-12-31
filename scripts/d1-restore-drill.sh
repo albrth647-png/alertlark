@@ -6,6 +6,7 @@
 # It never calls Cloudflare and never touches the production database.
 set -euo pipefail
 
+umask 077
 export DO_NOT_TRACK=1
 export WRANGLER_SEND_METRICS=false
 

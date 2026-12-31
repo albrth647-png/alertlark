@@ -148,7 +148,7 @@ async function seedJob(
 }
 
 function agentEnabledEnv(overrides: Partial<Env> = {}): Env {
-  return makeEnv({ AGENT_READER_ENABLED: 'true', ...overrides });
+  return makeEnv({ AGENT_READER_ENABLED: 'true', AGENT_READER_BETA_USER_IDS: '*', ...overrides });
 }
 
 async function agentKey(): Promise<{ userId: string; cookie: string; key: string }> {
@@ -211,7 +211,7 @@ describe('E1 agent reader gate', () => {
     expect(agentReaderEnabled(makeEnv())).toBe(false);
     expect(agentReaderEnabled(makeEnv({ AGENT_READER_ENABLED: 'false' }))).toBe(false);
     expect(agentReaderEnabled(makeEnv({ AGENT_READER_ENABLED: 'true' }))).toBe(true);
-    expect(agentReaderBetaAllowed(makeEnv({ AGENT_READER_ENABLED: 'true' }), 'usr_1')).toBe(true);
+    expect(agentReaderBetaAllowed(makeEnv({ AGENT_READER_ENABLED: 'true' }), 'usr_1')).toBe(false);
     expect(
       agentReaderBetaAllowed(
         makeEnv({ AGENT_READER_ENABLED: 'true', AGENT_READER_BETA_USER_IDS: 'usr_2' }),
@@ -638,7 +638,7 @@ describe('E8-06 vault metadata API', () => {
           device_id: deviceId,
           kdf: 'argon2id',
           kdf_params: { memory_kib: 65536, iterations: 3, parallelism: 1 },
-          backup_ref: 'vault-backups/u/v.json',
+          backup_ref: `agent-vault-backups/${userId}/v.json`,
         }),
       },
       agentEnabledEnv(),
@@ -651,7 +651,7 @@ describe('E8-06 vault metadata API', () => {
       .first<{ kdf: string; kdf_params_json: string; backup_ref: string }>();
     expect(row?.kdf).toBe('argon2id');
     expect(row?.kdf_params_json).toContain('"memory_kib":65536');
-    expect(row?.backup_ref).toBe('vault-backups/u/v.json');
+    expect(row?.backup_ref).toBe(`agent-vault-backups/${userId}/v.json`);
 
     const withSecret = await app.request(
       'https://alertlark.test/api/v1/agent/vault',

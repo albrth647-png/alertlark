@@ -53,6 +53,9 @@ export function isValidNtfyTopic(topic: string): boolean {
   if (!/^[A-Za-z0-9_-]+$/.test(topic)) return false;
   // Topics must not look like an email or contain account identifiers.
   if (topic.includes('@') || topic.includes('.')) return false;
+  // Reject low-entropy topics (e.g. all identical characters).
+  const distinct = new Set(topic.split(''));
+  if (distinct.size < 4) return false;
   return true;
 }
 
@@ -121,6 +124,8 @@ export async function saveNtfySettings(
     );
   }
   const fallbackToNtfy = input.fallbackToNtfy === true ? 1 : 0;
+  const existing = await getNtfySettings(db, userId);
+  const consentAt = existing.consentAt ?? now;
   await db
     .prepare(
       `INSERT INTO agent_ntfy_settings (user_id, enabled, topic, consent_at, fallback_to_ntfy, updated_at)
@@ -132,14 +137,10 @@ export async function saveNtfySettings(
          fallback_to_ntfy = excluded.fallback_to_ntfy,
          updated_at = excluded.updated_at`,
     )
-    .bind(userId, topic, now, fallbackToNtfy, now)
+    .bind(userId, topic, consentAt, fallbackToNtfy, now)
     .run();
-  return {
-    enabled: true,
-    topic,
-    consentAt: now,
-    fallbackToNtfy: fallbackToNtfy === 1,
-  };
+  const stored = await getNtfySettings(db, userId);
+  return stored;
 }
 
 export function canUseNtfyFallback(settings: NtfySettings): boolean {
@@ -155,16 +156,23 @@ export async function sendNtfyNotice(topic: string, fetcher: PushFetcher = fetch
   if (!isValidNtfyTopic(topic)) {
     throw new DomainError(400, 'invalid_ntfy_topic', 'Invalid ntfy topic.');
   }
-  const response = await fetcher(`${NTFY_BASE_URL}/${encodeURIComponent(topic)}`, {
-    method: 'POST',
-    headers: {
-      Title: NTFY_NOTICE.title,
-      Tags: NTFY_NOTICE.tags,
-      'Content-Type': 'text/plain; charset=utf-8',
-    },
-    body: NTFY_NOTICE.message,
-  });
-  return response.status;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await fetcher(`${NTFY_BASE_URL}/${encodeURIComponent(topic)}`, {
+      method: 'POST',
+      headers: {
+        Title: NTFY_NOTICE.title,
+        Tags: NTFY_NOTICE.tags,
+        'Content-Type': 'text/plain; charset=utf-8',
+      },
+      body: NTFY_NOTICE.message,
+      signal: controller.signal,
+    });
+    return response.status;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface DeliverAgentNotificationInput {

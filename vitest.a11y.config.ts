@@ -8,6 +8,7 @@ export default defineConfig({
       'test/a11y/**/*.test.ts',
       'test/route-contract.test.ts',
       'test/audit-local.test.ts',
+      'test/backup-scripts.test.ts',
       'test/config-hygiene.test.ts',
     ],
   },

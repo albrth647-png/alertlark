@@ -31,6 +31,12 @@ export async function handleWebBotAuthSignApi(c: Context<AppEnv>): Promise<Respo
   if (!webBotAuthEnabled(c.env)) {
     return jsonError(c, 404, 'not_found', 'Resource not found.');
   }
+  // Operator authorization is required to sign; general API keys are not allowed.
+  const signingEnabled = (c.env as unknown as Record<string, string | undefined>)
+    .WEB_BOT_AUTH_SIGNING_ENABLED;
+  if (signingEnabled !== 'true') {
+    return jsonError(c, 403, 'forbidden', 'Operator authorization is required to sign.');
+  }
 
   let body: unknown;
   try {

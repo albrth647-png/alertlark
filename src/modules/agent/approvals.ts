@@ -48,8 +48,8 @@ export function generateApprovalCode(digits = AGENT_APPROVAL_DEFAULT_DIGITS): st
 }
 
 export function normalizeApprovalCode(raw: string): string | null {
-  if (!/^\d+$/.test(raw)) return null;
   const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
   if (trimmed.length < AGENT_APPROVAL_MIN_DIGITS || trimmed.length > AGENT_APPROVAL_MAX_DIGITS) {
     return null;
   }
@@ -134,6 +134,8 @@ export interface VerifyAgentApprovalInput {
   id: string;
   userId: string;
   code: string;
+  deviceId?: string | null;
+  direction?: AgentApprovalDirection;
   now?: number;
 }
 
@@ -148,7 +150,8 @@ export async function verifyAgentApproval(
   }
   const row = await db
     .prepare(
-      `SELECT id, job_id, code_hash, expires_at, attempts, max_attempts, used_at
+      `SELECT id, job_id, code_hash, expires_at, attempts, max_attempts, used_at,
+              device_id, direction
          FROM agent_approvals
         WHERE id = ? AND user_id = ?`,
     )
@@ -161,9 +164,17 @@ export async function verifyAgentApproval(
       attempts: number;
       max_attempts: number;
       used_at: number | null;
+      device_id: string | null;
+      direction: string;
     }>();
   if (!row) {
     throw new DomainError(404, 'approval_not_found', 'Approval request not found.');
+  }
+  if (input.deviceId !== undefined && input.deviceId !== null && row.device_id !== input.deviceId) {
+    throw new DomainError(403, 'approval_context_mismatch', 'Approval device does not match.');
+  }
+  if (input.direction !== undefined && row.direction !== input.direction) {
+    throw new DomainError(403, 'approval_context_mismatch', 'Approval direction does not match.');
   }
   if (row.used_at !== null) {
     throw new DomainError(409, 'approval_used', 'This approval was already used.');
@@ -193,7 +204,7 @@ export async function verifyAgentApproval(
     .prepare(
       `UPDATE agent_approvals
           SET used_at = ?, attempts = MIN(attempts + 1, max_attempts)
-        WHERE id = ? AND used_at IS NULL AND expires_at > ?`,
+        WHERE id = ? AND used_at IS NULL AND expires_at > ? AND attempts < max_attempts`,
     )
     .bind(now, row.id, now)
     .run();

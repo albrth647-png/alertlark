@@ -88,6 +88,9 @@ export interface DataExportResult {
   webhook_deliveries: Record<string, unknown>[];
   cluster_suppressions: Record<string, unknown>[];
   waitlist: Record<string, unknown>[];
+  agent_devices: Record<string, unknown>[];
+  agent_jobs: Record<string, unknown>[];
+  agent_snapshots: Record<string, unknown>[];
 }
 
 function parseJsonField(raw: string | null): unknown {
@@ -455,6 +458,41 @@ export async function buildDataExport(
     () => markTruncated('cluster_suppressions'),
   );
 
+  const agentDevices = await fetchCapped<Record<string, unknown>>(
+    db,
+    `SELECT id, platform, label, last_seen_at, created_at, updated_at
+       FROM agent_devices
+      WHERE user_id = ?
+      ORDER BY created_at ASC
+      LIMIT ?`,
+    [userId, COLLECTION_LIMIT],
+    () => markTruncated('agent_devices'),
+  );
+
+  const agentJobs = await fetchCapped<Record<string, unknown>>(
+    db,
+    `SELECT id, monitor_id, device_id, status, scheduled_for, attempts, last_error,
+            created_at, updated_at
+       FROM agent_jobs
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+      LIMIT ?`,
+    [userId, COLLECTION_LIMIT],
+    () => markTruncated('agent_jobs'),
+  );
+
+  const agentSnapshots = await fetchCapped<Record<string, unknown>>(
+    db,
+    `SELECT id, monitor_id, job_id, content_hash, is_baseline, captured_at, structured_ref,
+            created_at
+       FROM agent_snapshots
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+      LIMIT ?`,
+    [userId, COLLECTION_LIMIT],
+    () => markTruncated('agent_snapshots'),
+  );
+
   let waitlist: Record<string, unknown>[] = [];
   if (profile.email) {
     waitlist = await fetchCapped<Record<string, unknown>>(
@@ -528,6 +566,9 @@ export async function buildDataExport(
     webhook_deliveries: webhookDeliveries,
     cluster_suppressions: clusterSuppressions,
     waitlist,
+    agent_devices: agentDevices,
+    agent_jobs: agentJobs,
+    agent_snapshots: agentSnapshots,
   };
 }
 

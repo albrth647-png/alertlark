@@ -1,4 +1,5 @@
 import { buildAuthorizeUrl } from './oauth';
+import { validatePublicUrl } from '../shared/url';
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -32,15 +33,36 @@ export interface McpOAuthDiscovery {
   revocationEndpoint: string | null;
 }
 
+const MCP_FETCH_TIMEOUT_MS = 10_000;
+const MCP_MAX_RESPONSE_BYTES = 256 * 1024;
+
 async function fetchJson(url: string, fetcher: Fetcher): Promise<unknown> {
-  const response = await fetcher(url, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-  });
+  const validation = validatePublicUrl(url);
+  if (!validation.ok) throw new Error('mcp_oauth_invalid_url');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MCP_FETCH_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetcher(validation.url.toString(), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error('mcp_oauth_redirect_not_allowed');
+  }
   if (!response.ok) {
     throw new Error(`mcp_oauth_http_${response.status}`);
   }
-  return response.json();
+  const text = await response.text();
+  if (new TextEncoder().encode(text).length > MCP_MAX_RESPONSE_BYTES) {
+    throw new Error('mcp_oauth_response_too_large');
+  }
+  return JSON.parse(text);
 }
 
 export async function discoverProtectedResource(
@@ -106,6 +128,10 @@ export async function discoverMcpOAuth(
   if (!issuer) {
     throw new Error('mcp_oauth_no_authorization_server');
   }
+  const issuerValidation = validatePublicUrl(issuer);
+  if (!issuerValidation.ok) {
+    throw new Error('mcp_oauth_invalid_authorization_server');
+  }
   const authorizationServer = await discoverAuthorizationServer(issuer, fetcher);
   return {
     protectedResource,
@@ -154,7 +180,7 @@ export function validateMcpAudience(
   tokenAudience: string | string[] | null | undefined,
   expectedResource: string,
 ): boolean {
-  if (!tokenAudience) return true; // no aud claim => not enforceable, allow
+  if (!tokenAudience) return false; // no aud claim => reject (fail closed)
   if (Array.isArray(tokenAudience)) {
     return tokenAudience.includes(expectedResource);
   }

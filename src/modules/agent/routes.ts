@@ -310,6 +310,31 @@ export async function handleAgentVaultMetadataApi(c: Context<AppEnv>): Promise<R
     if (Object.keys(params).some((key) => !allowedParams.has(key))) {
       return jsonError(c, 400, 'invalid_kdf_params', 'kdf_params contains unsupported fields.');
     }
+    // Range validation for KDF parameters.
+    if (params.memory_kib !== undefined) {
+      const v = params.memory_kib;
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 1024 || v > 1048576) {
+        return jsonError(c, 400, 'invalid_kdf_params', 'memory_kib out of range.');
+      }
+    }
+    if (params.iterations !== undefined) {
+      const v = params.iterations;
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 1 || v > 100) {
+        return jsonError(c, 400, 'invalid_kdf_params', 'iterations out of range.');
+      }
+    }
+    if (params.parallelism !== undefined) {
+      const v = params.parallelism;
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 1 || v > 64) {
+        return jsonError(c, 400, 'invalid_kdf_params', 'parallelism out of range.');
+      }
+    }
+    if (params.version !== undefined) {
+      const v = params.version;
+      if (v !== 19) {
+        return jsonError(c, 400, 'invalid_kdf_params', 'version must be 19 (Argon2id v0x13).');
+      }
+    }
     kdfParamsJson = JSON.stringify(params);
     if (kdfParamsJson.length > 2000) {
       return jsonError(c, 400, 'invalid_kdf_params', 'kdf_params is too large.');
@@ -319,6 +344,9 @@ export async function handleAgentVaultMetadataApi(c: Context<AppEnv>): Promise<R
   if (body.backup_ref !== undefined && body.backup_ref !== null) {
     if (typeof body.backup_ref !== 'string' || !/^[A-Za-z0-9._/-]{1,500}$/.test(body.backup_ref)) {
       return jsonError(c, 400, 'invalid_backup_ref', 'backup_ref is invalid.');
+    }
+    if (!body.backup_ref.startsWith(`agent-vault-backups/${userId}/`)) {
+      return jsonError(c, 400, 'invalid_backup_ref', 'backup_ref does not belong to this user.');
     }
     backupRef = body.backup_ref;
   }

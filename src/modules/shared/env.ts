@@ -51,6 +51,7 @@ export interface Env {
   AGENT_READER_ENABLED?: string;
   AGENT_READER_BETA_USER_IDS?: string;
   WEB_BOT_AUTH_ENABLED?: string;
+  WEB_BOT_AUTH_SIGNING_ENABLED?: string;
   WEB_BOT_AUTH_PRIVATE_KEY?: string;
   WEB_BOT_AUTH_KEY_ID?: string;
   WEB_BOT_AUTH_PRIVATE_KEY_PREVIOUS?: string;

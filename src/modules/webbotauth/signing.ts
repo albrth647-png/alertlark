@@ -33,6 +33,7 @@ export async function signRequest(
 
   const url = new URL(targetUrl);
   const authority = url.host;
+  const path = url.pathname + url.search;
 
   const created = Math.floor(now / 1000);
   const expires = created + 60; // 1 min window (Cloudflare recommendation)
@@ -43,12 +44,13 @@ export async function signRequest(
   const signatureAgentValue = `"${signatureAgentUrl}"`;
 
   // Build signature base per RFC 9421
-  // Covered components: @authority, signature-agent
+  // Covered components: @authority, @path, signature-agent
   const lines: string[] = [];
   lines.push(`"@authority": ${authority}`);
+  lines.push(`"@path": ${path}`);
   lines.push(`"signature-agent": ${signatureAgentValue}`);
   lines.push(
-    `"@signature-params": ("@authority" "signature-agent");created=${created};expires=${expires};keyid="${keyId}";alg="ed25519";tag="web-bot-auth"`,
+    `"@signature-params": ("@authority" "@path" "signature-agent");created=${created};expires=${expires};keyid="${keyId}";alg="ed25519";tag="web-bot-auth"`,
   );
 
   const signatureBase = lines.join('\n');
@@ -60,7 +62,7 @@ export async function signRequest(
   );
   const signatureB64 = base64Url(new Uint8Array(signatureBytes));
 
-  const signatureInput = `${label}=("@authority" "signature-agent");created=${created};expires=${expires};keyid="${keyId}";alg="ed25519";tag="web-bot-auth"`;
+  const signatureInput = `${label}=("@authority" "@path" "signature-agent");created=${created};expires=${expires};keyid="${keyId}";alg="ed25519";tag="web-bot-auth"`;
 
   return {
     Signature: `${label}=:${signatureB64}:`,
@@ -91,24 +93,35 @@ export async function verifySignature(
 
     // Parse Signature-Input to extract params
     const inputMatch = headers['Signature-Input'].match(
-      /sig1=\("@authority" "signature-agent"\);created=(\d+);expires=(\d+);keyid="([^"]+)";alg="([^"]+)";tag="([^"]+)"/,
+      /sig1=\("@authority" "@path" "signature-agent"\);created=(\d+);expires=(\d+);keyid="([^"]+)";alg="([^"]+)";tag="([^"]+)"/,
     );
     if (!inputMatch) return false;
 
     const created = parseInt(inputMatch[1]!, 10);
     const expires = parseInt(inputMatch[2]!, 10);
+    const alg = inputMatch[4]!;
+    const tag = inputMatch[5]!;
+    if (alg !== 'ed25519') return false;
+    if (tag !== 'web-bot-auth') return false;
     const nowSec = Math.floor(now / 1000);
     if (nowSec < created || nowSec > expires) return false;
 
+    // Signature-Agent header must match the expected agent URL.
+    const headerAgent = headers['Signature-Agent'];
+    const expectedAgentValue = `"${signatureAgentUrl}"`;
+    if (headerAgent !== expectedAgentValue) return false;
+
     const url = new URL(targetUrl);
     const authority = url.host;
-    const signatureAgentValue = `"${signatureAgentUrl}"`;
+    const path = url.pathname + url.search;
+    const signatureAgentValue = headerAgent;
 
     const lines: string[] = [];
     lines.push(`"@authority": ${authority}`);
+    lines.push(`"@path": ${path}`);
     lines.push(`"signature-agent": ${signatureAgentValue}`);
     lines.push(
-      `"@signature-params": ("@authority" "signature-agent");created=${created};expires=${expires};keyid="${inputMatch[3]}";alg="${inputMatch[4]}";tag="${inputMatch[5]}"`,
+      `"@signature-params": ("@authority" "@path" "signature-agent");created=${created};expires=${expires};keyid="${inputMatch[3]}";alg="${inputMatch[4]}";tag="${inputMatch[5]}"`,
     );
 
     const signatureBase = lines.join('\n');

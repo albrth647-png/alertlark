@@ -27,7 +27,8 @@ export function agentReaderBetaUsers(env: Env): string[] {
 export function agentReaderBetaAllowed(env: Env, userId?: string): boolean {
   if (!agentReaderEnabled(env)) return false;
   const allowlist = agentReaderBetaUsers(env);
-  if (allowlist.length === 0) return true;
+  if (allowlist.length === 0) return false;
   if (!userId) return false;
+  if (allowlist.includes('*')) return true;
   return allowlist.includes(userId);
 }

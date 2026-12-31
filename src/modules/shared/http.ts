@@ -15,7 +15,7 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-function safeLogPath(path: string): string {
+export function safeLogPath(path: string): string {
   // Evidence Report, Change Feed and WACZ export tokens are credentials and must never be written to logs.
   if (path.startsWith('/r/')) return '/r/[redacted]';
   if (path.startsWith('/feeds/')) return '/feeds/[redacted]';
