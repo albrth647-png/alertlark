@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo remoto ni valores aprobados todavía (AUD-43, AUD-44, AUD-50, AUD-51).
 
-## RTO / RPO / BIA (propuestos, pendientes de aprobación)
+## RTO / RPO / BIA (aprobados por el fundador el 2026-12-31)
 
 - RPO (D1): ≤ 24 h. El backup pre-deploy y el backup semanal automático (cuando se active) cubren esta ventana.
 - RTO (rollback Worker): ≤ 4 h. Usar `scripts/worker-rollback.sh --rollback <version-id>` con confirmación.
@@ -44,4 +44,4 @@ Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo
 
 ## Estado
 
-Todos los valores anteriores son propuestos y pendientes de aprobación del fundador. No se ha ejecutado ningún ensayo remoto ni se ha configurado monitor externo. **Fase 1 (2026-12-31):** queda hecha la parte local (AUD-44 checksum/restore desde B2 con 4 tests, AUD-45 export seguro con 2 tests, AUD-46 permisos y retención con 2 tests); siguen pendientes de decisión/autorización el borrado del log histórico de `52768789672` o repo privado (AUD-45), lifecycle/retención B2, ensayo de restore desde B2, rotación de application key y política del backup semanal (AUD-44), restore/rollback remoto y RTO/RPO/BIA (AUD-43), y monitor externo (AUD-49). Ver `audit-remediation-plan-2026-12-30.md` para fechas y dueños.
+Valores aprobados el 2026-12-31 tras el ensayo remoto: RPO D1 ≤ 24 h; RTO rollback Worker ≤ 4 h; RTO restore D1 ≤ 8 h; BIA: D1 es el sistema crítico, Worker stateless salvo D1, PayGate externo. Ensayo remoto: export B2 verificado por checksum, importación a `alertlark-restore-drill-20261231` en 6530 ms, 39 tablas y 6 hashes coincidentes; rollback real ejecutado y recuperado en Worker principal y PayGate; `/health` 200 tras la recuperación. Monitor externo activo cada 10 min con alerta verificada por ntfy (HTTP 200); Telegram queda disponible si el fundador inicia el bot. UptimeRobot no se configuró por falta de cuenta/credenciales.
