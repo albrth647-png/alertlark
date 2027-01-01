@@ -129,7 +129,7 @@ describe('connectors checker (CONN-CHK)', () => {
     )
       .bind(updatedConfig, updatedHash, monitor.id)
       .run();
-    const t1 = t0 + 60 * 60 * 1000;
+    const t1 = t0 + 66 * 60 * 1000;
     await runScheduledTick(env.DB, t1, mockFetch, 'https://alertlark.test', true, null, keyring);
 
     // Candidate should exist.

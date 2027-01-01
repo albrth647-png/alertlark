@@ -868,6 +868,228 @@ describe('E10 number matching, push and ntfy', () => {
     expect(forbidden.status).toBe(404);
   });
 
+  it('E10-06 pending approval list and verify context binding (AUD-34)', async () => {
+    const owner = await seedUser();
+    const ownerKey = await createApiKey(owner.cookie);
+    const desktopId = await seedDevice(
+      owner.userId,
+      `dev_${crypto.randomUUID()}`,
+      'linux',
+      Date.now(),
+    );
+    const mobileId = await seedDevice(owner.userId, `dev_${crypto.randomUUID()}`, 'android');
+    const monitorId = await seedMonitor(owner.userId);
+    const job = await seedJob(owner.userId, { deviceId: desktopId, monitorId });
+    const otherJob = await seedJob(owner.userId, { deviceId: desktopId, monitorId });
+    const mobileJob = await seedJob(owner.userId, { deviceId: desktopId, monitorId });
+    const code = '135790';
+    const created = await createAgentApproval(env.DB, {
+      userId: owner.userId,
+      jobId: job.id,
+      deviceId: desktopId,
+      direction: 'desktop_to_mobile',
+      code,
+      now: Date.now(),
+    });
+    const unbound = await createAgentApproval(env.DB, {
+      userId: owner.userId,
+      jobId: otherJob.id,
+      direction: 'desktop_to_mobile',
+      code: '246802',
+      now: Date.now(),
+    });
+    const mobileApproval = await createAgentApproval(env.DB, {
+      userId: owner.userId,
+      jobId: mobileJob.id,
+      deviceId: desktopId,
+      direction: 'mobile_to_desktop',
+      code: '975310',
+      now: Date.now(),
+    });
+    const other = await seedUser();
+    const otherKey = await createApiKey(other.cookie);
+    const otherDevice = await seedDevice(other.userId);
+    const otherJobRow = await seedJob(other.userId, { deviceId: otherDevice });
+    await createAgentApproval(env.DB, {
+      userId: other.userId,
+      jobId: otherJobRow.id,
+      deviceId: otherDevice,
+      direction: 'desktop_to_mobile',
+      code: '111222',
+      now: Date.now(),
+    });
+
+    const list = await app.request(
+      'https://alertlark.test/api/v1/agent/approvals',
+      { headers: { authorization: `Bearer ${ownerKey}` } },
+      agentEnabledEnv(),
+    );
+    expect(list.status).toBe(200);
+    expect(list.headers.get('cache-control')).toBe('no-store');
+    const listBody = (await list.json()) as {
+      data: {
+        approvals: Array<{
+          id: string;
+          job_id: string;
+          device_id: string | null;
+          direction: string;
+          expires_at: number;
+          monitor_id: string | null;
+          monitor_name: string | null;
+          monitor_url: string | null;
+        }>;
+        server_time: number;
+      };
+    };
+    const ids = listBody.data.approvals.map((approval) => approval.id);
+    expect(ids).toContain(created.id);
+    expect(ids).toContain(unbound.id);
+    expect(ids).toContain(mobileApproval.id);
+    expect(ids).toHaveLength(3);
+    const listed = listBody.data.approvals.find((approval) => approval.id === created.id);
+    expect(listed).toMatchObject({
+      job_id: job.id,
+      device_id: desktopId,
+      direction: 'desktop_to_mobile',
+      monitor_id: monitorId,
+      monitor_name: 'Agent monitor',
+      monitor_url: 'https://example.com/agent',
+    });
+    const serialized = JSON.stringify(listBody);
+    expect(serialized).not.toContain(code);
+    expect(serialized).not.toContain('code_hash');
+
+    // A desktop device only sees approvals it can type (mobile_to_desktop).
+    const forDesktop = await app.request(
+      `https://alertlark.test/api/v1/agent/approvals?device_id=${desktopId}`,
+      { headers: { authorization: `Bearer ${ownerKey}` } },
+      agentEnabledEnv(),
+    );
+    expect(forDesktop.status).toBe(200);
+    const desktopIds = ((await forDesktop.json()) as typeof listBody).data.approvals.map(
+      (approval) => approval.id,
+    );
+    expect(desktopIds).toEqual([mobileApproval.id]);
+
+    // An android device only sees approvals it can type (desktop_to_mobile).
+    const forMobile = await app.request(
+      `https://alertlark.test/api/v1/agent/approvals?device_id=${mobileId}`,
+      { headers: { authorization: `Bearer ${ownerKey}` } },
+      agentEnabledEnv(),
+    );
+    expect(forMobile.status).toBe(200);
+    const mobileIds = ((await forMobile.json()) as typeof listBody).data.approvals.map(
+      (approval) => approval.id,
+    );
+    expect(mobileIds).toContain(created.id);
+    expect(mobileIds).toContain(unbound.id);
+    expect(mobileIds).not.toContain(mobileApproval.id);
+
+    const foreignDevice = await app.request(
+      `https://alertlark.test/api/v1/agent/approvals?device_id=${otherDevice}`,
+      { headers: { authorization: `Bearer ${ownerKey}` } },
+      agentEnabledEnv(),
+    );
+    expect(foreignDevice.status).toBe(404);
+
+    const otherList = await app.request(
+      'https://alertlark.test/api/v1/agent/approvals',
+      { headers: { authorization: `Bearer ${otherKey}` } },
+      agentEnabledEnv(),
+    );
+    const otherIds = ((await otherList.json()) as typeof listBody).data.approvals.map(
+      (approval) => approval.id,
+    );
+    expect(otherIds).toHaveLength(1);
+    expect(otherIds).not.toContain(created.id);
+
+    const verifyUrl = `https://alertlark.test/api/v1/agent/approvals/${created.id}/verify`;
+    const postVerify = (id: string, body: Record<string, unknown>) =>
+      app.request(
+        `https://alertlark.test/api/v1/agent/approvals/${id}/verify`,
+        {
+          method: 'POST',
+          headers: { authorization: `Bearer ${ownerKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        agentEnabledEnv(),
+      );
+
+    // The showing device cannot verify its own desktop_to_mobile code.
+    const sameDevice = await postVerify(created.id, { code, device_id: desktopId });
+    expect(sameDevice.status).toBe(403);
+    expect(((await sameDevice.json()) as { error: { code: string } }).error.code).toBe(
+      'approval_context_mismatch',
+    );
+
+    // A mobile device cannot verify a mobile_to_desktop approval.
+    const wrongPlatform = await postVerify(mobileApproval.id, {
+      code: '975310',
+      device_id: mobileId,
+      direction: 'mobile_to_desktop',
+    });
+    expect(wrongPlatform.status).toBe(403);
+    expect(((await wrongPlatform.json()) as { error: { code: string } }).error.code).toBe(
+      'approval_context_mismatch',
+    );
+
+    const wrongDirection = await postVerify(created.id, {
+      code,
+      device_id: mobileId,
+      direction: 'mobile_to_desktop',
+    });
+    expect(wrongDirection.status).toBe(403);
+    expect(((await wrongDirection.json()) as { error: { code: string } }).error.code).toBe(
+      'approval_context_mismatch',
+    );
+
+    const unknownDevice = await postVerify(created.id, {
+      code,
+      device_id: `dev_${crypto.randomUUID()}`,
+    });
+    expect(unknownDevice.status).toBe(404);
+
+    const invalidDirection = await postVerify(created.id, {
+      code,
+      device_id: mobileId,
+      direction: 'sideways',
+    });
+    expect(invalidDirection.status).toBe(400);
+    expect(((await invalidDirection.json()) as { error: { code: string } }).error.code).toBe(
+      'invalid_direction',
+    );
+
+    // A mobile device verifies desktop_to_mobile with its own device context.
+    const verified = await postVerify(created.id, {
+      code,
+      device_id: mobileId,
+      direction: 'desktop_to_mobile',
+    });
+    expect(verified.status).toBe(200);
+    const verifiedBody = (await verified.json()) as { data: { approved: boolean; job_id: string } };
+    expect(verifiedBody.data.approved).toBe(true);
+    expect(verifiedBody.data.job_id).toBe(job.id);
+
+    const after = await app.request(
+      'https://alertlark.test/api/v1/agent/approvals',
+      { headers: { authorization: `Bearer ${ownerKey}` } },
+      agentEnabledEnv(),
+    );
+    const afterIds = ((await after.json()) as typeof listBody).data.approvals.map(
+      (approval) => approval.id,
+    );
+    expect(afterIds).not.toContain(created.id);
+    expect(afterIds).toContain(unbound.id);
+
+    const disabled = await app.request(
+      'https://alertlark.test/api/v1/agent/approvals',
+      { headers: { authorization: `Bearer ${ownerKey}` } },
+      makeEnv({ AGENT_READER_ENABLED: 'false' }),
+    );
+    expect(disabled.status).toBe(404);
+    expect(verifyUrl).toContain(created.id);
+  });
+
   it('E10-03 VAPID ES256 push sends only a wake-up signal', async () => {
     const pair = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
       'sign',

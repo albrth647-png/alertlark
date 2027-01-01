@@ -4,7 +4,11 @@ import { createApp } from '../src/app';
 import { createApiKey } from '../src/modules/auth/api-keys';
 import { SESSION_COOKIE } from '../src/modules/auth/session';
 import { sha256Hex } from '../src/modules/shared/tokens';
-import { serializeDataExport, type DataExportResult } from '../src/modules/account/data-export';
+import {
+  buildDataExport,
+  serializeDataExport,
+  type DataExportResult,
+} from '../src/modules/account/data-export';
 import { DomainError } from '../src/modules/shared/errors';
 import type { Env } from '../src/modules/shared/env';
 
@@ -757,6 +761,10 @@ describe('C18 data export', () => {
       agent_devices: [],
       agent_jobs: [],
       agent_snapshots: [],
+      agent_vault_metadata: [],
+      agent_approvals: [],
+      agent_push_subscriptions: [],
+      agent_ntfy_settings: [],
     };
     expect(() => serializeDataExport(base)).toThrowError(DomainError);
     try {
@@ -766,5 +774,75 @@ describe('C18 data export', () => {
       expect((error as DomainError).status).toBe(413);
       expect((error as DomainError).code).toBe('export_too_large');
     }
+  });
+
+  it('AUD-20 exports agent approvals, vault metadata, push and ntfy settings without secrets', async () => {
+    const user = await seedUser('starter');
+    const now = Date.now();
+    const deviceId = `dev_${crypto.randomUUID()}`;
+    const jobId = `job_${crypto.randomUUID()}`;
+    const vaultId = `vault_${crypto.randomUUID()}`;
+    const approvalId = `appr_${crypto.randomUUID()}`;
+    const pushId = `push_${crypto.randomUUID()}`;
+    const codeHash = 'a'.repeat(64);
+    await env.DB.prepare(
+      'INSERT INTO agent_devices (id, user_id, platform, label, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+      .bind(deviceId, user.userId, 'linux', 'Desktop', now, now)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO agent_jobs (id, user_id, monitor_id, device_id, status, scheduled_for, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, 'pending', ?, ?, ?)`,
+    )
+      .bind(jobId, user.userId, deviceId, now, now, now)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO agent_vault_metadata (id, user_id, device_id, kdf, kdf_params_json, backup_ref, created_at, updated_at)
+       VALUES (?, ?, ?, 'keychain', ?, NULL, ?, ?)`,
+    )
+      .bind(vaultId, user.userId, deviceId, JSON.stringify({ memory_kib: 65536 }), now, now)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO agent_approvals (id, user_id, job_id, device_id, direction, code_hash, expires_at, attempts, max_attempts, used_at, created_at)
+       VALUES (?, ?, ?, ?, 'desktop_to_mobile', ?, ?, 0, 5, NULL, ?)`,
+    )
+      .bind(approvalId, user.userId, jobId, deviceId, codeHash, now + 300_000, now)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO agent_push_subscriptions (id, user_id, device_id, endpoint, p256dh, auth_secret, active, created_at, updated_at)
+       VALUES (?, ?, ?, 'https://push.example/abc', 'p256dh-key', 'auth-secret-value', 1, ?, ?)`,
+    )
+      .bind(pushId, user.userId, deviceId, now, now)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO agent_ntfy_settings (user_id, enabled, topic, consent_at, fallback_to_ntfy, updated_at)
+       VALUES (?, 1, 'alertlark-0123456789abcdef0123456789abcdef', ?, 1, ?)`,
+    )
+      .bind(user.userId, now, now)
+      .run();
+
+    const exported = await buildDataExport(env.DB, user.userId, { now });
+    expect(exported.agent_vault_metadata).toHaveLength(1);
+    expect(exported.agent_vault_metadata[0]).toMatchObject({ id: vaultId, kdf: 'keychain' });
+    expect(exported.agent_approvals).toHaveLength(1);
+    expect(exported.agent_approvals[0]).toMatchObject({
+      id: approvalId,
+      job_id: jobId,
+      direction: 'desktop_to_mobile',
+    });
+    expect(exported.agent_approvals[0]).not.toHaveProperty('code_hash');
+    expect(exported.agent_push_subscriptions).toHaveLength(1);
+    expect(exported.agent_push_subscriptions[0]).toMatchObject({
+      id: pushId,
+      endpoint: 'https://push.example/abc',
+      active: 1,
+    });
+    expect(exported.agent_push_subscriptions[0]).not.toHaveProperty('p256dh');
+    expect(exported.agent_push_subscriptions[0]).not.toHaveProperty('auth_secret');
+    expect(exported.agent_ntfy_settings).toHaveLength(1);
+    expect(exported.agent_ntfy_settings[0]).toMatchObject({ enabled: 1, fallback_to_ntfy: 1 });
+    const serialized = serializeDataExport(exported);
+    expect(serialized).not.toContain('auth-secret-value');
+    expect(serialized).not.toContain(codeHash);
   });
 });

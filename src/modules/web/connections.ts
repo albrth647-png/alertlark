@@ -69,6 +69,35 @@ async function parseFormBody(c: Context<AppEnv>): Promise<Record<string, string>
 const BRAND_MARK =
   '<svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><rect x="0.75" y="0.75" width="30.5" height="30.5" rx="8" fill="#0e1223" stroke="#334155" stroke-width="1.5"/><path d="M8 11h16" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round"/><path d="M8 16h16" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/><path d="M16 21h8" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/><path d="M11 19v4M9 21h4" stroke="#22c55e" stroke-width="2.4" stroke-linecap="round"/></svg>';
 
+const CONNECTION_NOTICE_MESSAGES: Record<string, string> = {
+  connected: 'Connection saved successfully.',
+  revoked: 'Connection revoked.',
+};
+
+const CONNECTION_ERROR_MESSAGES: Record<string, string> = {
+  connectors_disabled: 'Connectors are disabled.',
+  provider_disabled: 'This provider is not enabled.',
+  missing_fields: 'Please fill in all required fields.',
+  oauth_not_supported: 'This provider does not support OAuth yet; use an access token.',
+  missing_server_url: 'A server URL is required for this provider.',
+  invalid_server_url: 'The server URL is not valid.',
+  provider_not_configured: 'This provider is not configured by the operator yet.',
+  invalid_connection: 'The connection is not valid.',
+  keyring_not_configured: 'The connector keyring is not configured.',
+  missing_code: 'Missing authorization code.',
+  invalid_state: 'The connection attempt expired or is invalid. Try again.',
+  expired_state: 'The connection attempt expired. Try again.',
+  token_exchange_failed: 'Token exchange failed. Try again.',
+};
+
+function connectionNoticeText(code: string): string {
+  return CONNECTION_NOTICE_MESSAGES[code] ?? code;
+}
+
+function connectionErrorText(code: string): string {
+  return CONNECTION_ERROR_MESSAGES[code] ?? code;
+}
+
 export async function handleConnectionsPage(c: Context<AppEnv>): Promise<Response> {
   const user = await getRequestUser(c);
   if (!user) return c.redirect('/', 302);
@@ -96,6 +125,25 @@ export async function handleConnectionsPage(c: Context<AppEnv>): Promise<Respons
   const providerOptions = providers
     .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.displayName)}</option>`)
     .join('');
+
+  const oauthProviders = providers.filter(
+    (p) => p.authType === 'oauth' || p.authType === 'custom_oauth' || p.authType === 'mcp',
+  );
+  const oauthForms = oauthProviders
+    .map((p) => {
+      const fields =
+        p.id === 'shopify'
+          ? `<label class="field"><span>Shop domain (.myshopify.com)</span><input name="shop" type="text" required maxlength="255" placeholder="example.myshopify.com" /></label>`
+          : p.authType === 'mcp'
+            ? `<label class="field"><span>Server URL</span><input name="server_url" type="url" required maxlength="2048" placeholder="https://mcp.example.com" /></label>`
+            : '';
+      return `<form method="post" action="/app/connections/${encodeURIComponent(p.id)}/start" class="stack-form">
+        <input type="hidden" name="return_to" value="/app/connections" />
+        ${fields}
+        <button class="btn btn-secondary" type="submit">Connect with ${escapeHtml(p.displayName)}</button>
+      </form>`;
+    })
+    .join('\n');
 
   c.header('Cache-Control', 'no-store');
   return c.html(`<!doctype html>
@@ -127,8 +175,8 @@ export async function handleConnectionsPage(c: Context<AppEnv>): Promise<Respons
       <p class="eyebrow">Connections</p>
       <h1>Connected apps</h1>
       <p class="section-lead">Connect the apps where your clients work. AlertLark only reads; it never writes.</p>
-      ${notice ? `<p class="sample-banner" role="status">${escapeHtml(notice)}</p>` : ''}
-      ${error ? `<p class="sample-banner" role="alert">${escapeHtml(error)}</p>` : ''}
+      ${notice ? `<p class="sample-banner" role="status">${escapeHtml(connectionNoticeText(notice))}</p>` : ''}
+      ${error ? `<p class="sample-banner" role="alert">${escapeHtml(connectionErrorText(error))}</p>` : ''}
       ${!enabled ? '<p class="report-meta">Connectors are disabled (CONNECTORS_ENABLED=false).</p>' : ''}
       <section class="report-window" aria-labelledby="list-title">
         <h2 id="list-title">Your connections</h2>
@@ -146,11 +194,20 @@ export async function handleConnectionsPage(c: Context<AppEnv>): Promise<Respons
             <input name="display_name" type="text" required maxlength="120" />
           </label>
           <label class="field"><span>Access token (optional for OAuth providers)</span>
-            <input name="access_token" type="text" maxlength="4096" />
+            <input name="access_token" type="password" maxlength="4096" autocomplete="off" />
           </label>
           <button class="btn btn-primary" type="submit">Connect</button>
         </form>
       </section>
+      ${
+        oauthProviders.length > 0
+          ? `<section class="report-window" aria-labelledby="oauth-title">
+        <h2 id="oauth-title">Connect with OAuth</h2>
+        <p class="report-meta">Start the OAuth flow for providers that support it.</p>
+        ${oauthForms}
+      </section>`
+          : ''
+      }
       <p><a href="/app">Back to dashboard</a></p>
     </main>
   </body>
@@ -229,9 +286,13 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
     return c.redirect('/app/connections?error=oauth_not_supported', 303);
   }
   const form = await parseFormBody(c);
-  const shop = form?.shop?.trim();
+  const shop = form?.shop?.trim().toLowerCase();
+  const shopDomain =
+    provider === 'shopify' && shop
+      ? shop.replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+      : undefined;
   let serverUrl = form?.server_url?.trim();
-  let config = getOAuthConfig(provider, c.env, shop);
+  let config = getOAuthConfig(provider, c.env, shopDomain);
   if (provider === 'mcp') {
     if (!serverUrl) {
       return c.redirect('/app/connections?error=missing_server_url', 303);
@@ -280,7 +341,12 @@ export async function handleStartConnectionWeb(c: Context<AppEnv>): Promise<Resp
     codeVerifier: pkce?.verifier ?? null,
     keyring,
     connectionId: reconnectId,
-    serverUrl: provider === 'mcp' ? (serverUrl ?? null) : null,
+    serverUrl:
+      provider === 'mcp'
+        ? (serverUrl ?? null)
+        : provider === 'shopify'
+          ? (shopDomain ?? null)
+          : null,
     returnTo,
     expiresAt,
     now,
@@ -367,7 +433,10 @@ export async function handleOAuthCallback(
       return c.redirect('/app/connections?error=invalid_state', 303);
     }
   }
-  let config = getOAuthConfig(provider, c.env);
+  let config =
+    provider === 'shopify'
+      ? getOAuthConfig(provider, c.env, row.server_url ?? undefined)
+      : getOAuthConfig(provider, c.env);
   if (provider === 'mcp') {
     if (!row.server_url) {
       await clearOAuthStateVerifier(c.env.DB, row.state_hash);
@@ -441,7 +510,11 @@ export async function handleOAuthCallback(
           refreshToken: tokenResponse.refresh_token ?? null,
           accessExpiresAt,
           configJson:
-            provider === 'mcp' && row.server_url ? JSON.stringify({ url: row.server_url }) : null,
+            provider === 'mcp' && row.server_url
+              ? JSON.stringify({ url: row.server_url })
+              : provider === 'shopify' && row.server_url
+                ? JSON.stringify({ shop: row.server_url })
+                : null,
         },
         keyring,
         plan,
@@ -466,6 +539,9 @@ export async function handleRevokeConnectionWeb(c: Context<AppEnv>): Promise<Res
   }
   const id = c.req.param('id') ?? '';
   const conn = await getConnection(c.env.DB, user.id, id, c.env);
+  if (conn && !providerEnabled(c.env, conn.provider)) {
+    return c.redirect('/app/connections?error=provider_disabled', 303);
+  }
   if (conn) {
     let config = getOAuthConfig(conn.provider, c.env);
     if (!config && conn.provider === 'mcp') {

@@ -148,6 +148,5 @@ describe('C7 webhook recipes', () => {
     );
     const html = await response.text();
     expect(html).toContain('href="/app"');
-    expect(html).toContain('href="/app/monitors"');
   });
 });

@@ -70,6 +70,10 @@ describe('landing page', () => {
     expect(html).toContain("What AlertLark is (and isn't) today.");
     expect(html).toContain('$19');
     expect(html).toContain('$49');
+    expect(html).toContain('Checks every hour');
+    expect(html).toContain('Checks every 30 minutes');
+    expect(html).toContain('Checks every 15 minutes');
+    expect(html).not.toContain('Checks every 6 hours');
     expect(html).toContain('Evidence Reports');
     expect(html).toContain('No credits');
     expect(html).toContain('Private beta');

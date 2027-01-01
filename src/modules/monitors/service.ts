@@ -279,6 +279,17 @@ export async function updateMonitor(
   if (patch.url !== undefined) validateUrlField(patch.url, 'URL');
   if (patch.webhook_url !== undefined) validateUrlField(patch.webhook_url, 'Webhook URL');
 
+  if (patch.source_type !== undefined && patch.source_type !== existing.source_type) {
+    throw new DomainError(
+      400,
+      'monitor_source_immutable',
+      'Monitor source type cannot be changed.',
+    );
+  }
+  if (patch.connection_id !== undefined && patch.connection_id !== existing.connection_id) {
+    throw new DomainError(400, 'monitor_source_immutable', 'Monitor connection cannot be changed.');
+  }
+
   const nextSourceType = patch.source_type ?? existing.source_type;
   const nextConnectionId =
     patch.connection_id !== undefined ? patch.connection_id : existing.connection_id;
@@ -409,19 +420,28 @@ export async function updateMonitor(
       userId,
     );
 
-  if (resetBaseline) {
-    const resetStatement = db
-      .prepare(
-        `UPDATE monitors
-            SET last_hash = NULL, last_raw_hash = NULL, baseline_snapshot_id = NULL,
-                health_status = 'healthy', health_reason = NULL, degraded_at = NULL,
-                consecutive_failures = 0, last_error = NULL, next_check_at = ?
-          WHERE id = ? AND user_id = ?`,
-      )
-      .bind(now, monitorId, userId);
-    await db.batch([updateStatement, resetStatement]);
-  } else {
-    await updateStatement.run();
+  try {
+    if (resetBaseline) {
+      const resetStatement = db
+        .prepare(
+          `UPDATE monitors
+              SET last_hash = NULL, last_raw_hash = NULL, baseline_snapshot_id = NULL,
+                  health_status = 'healthy', health_reason = NULL, degraded_at = NULL,
+                  consecutive_failures = 0, last_error = NULL, next_check_at = ?
+            WHERE id = ? AND user_id = ?`,
+        )
+        .bind(now, monitorId, userId);
+      await db.batch([updateStatement, resetStatement]);
+    } else {
+      await updateStatement.run();
+    }
+  } catch (error) {
+    if (error instanceof DomainError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    if (/immutable|trigger|constraint|RAISE|CHECK/i.test(message)) {
+      throw new DomainError(400, 'invalid_monitor', `Monitor update rejected: ${message}`);
+    }
+    throw error;
   }
 
   const updated = await getMonitor(db, userId, monitorId);

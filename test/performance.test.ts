@@ -197,7 +197,9 @@ describe('LOAD-01 batch with candidates', () => {
     };
     const baseNow = Date.UTC(2026, 11, 24, 12, 0, 0);
     await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
-    await runScheduledTick(env.DB, baseNow, fetcher);
+    for (const now of [baseNow, baseNow + 1000, baseNow + 2000]) {
+      await runScheduledTick(env.DB, now, fetcher);
+    }
     const bases = await env.DB.prepare(
       "SELECT COUNT(*) AS total FROM snapshots WHERE kind = 'baseline'",
     ).first<{ total: number }>();
@@ -205,7 +207,9 @@ describe('LOAD-01 batch with candidates', () => {
 
     html = '<html><body><p>Changed content</p></body></html>';
     await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
-    await runScheduledTick(env.DB, baseNow + 1000, fetcher);
+    for (const now of [baseNow + 10_000, baseNow + 11_000, baseNow + 12_000]) {
+      await runScheduledTick(env.DB, now, fetcher);
+    }
     const pending = await env.DB.prepare(
       "SELECT COUNT(*) AS total FROM change_candidates WHERE status = 'pending'",
     ).first<{ total: number }>();
@@ -215,8 +219,9 @@ describe('LOAD-01 batch with candidates', () => {
     }>();
     expect(noEvents?.total).toBe(0);
 
-    await env.DB.prepare('UPDATE monitors SET next_check_at = 0').run();
-    await runScheduledTick(env.DB, baseNow + 40_000, fetcher);
+    for (const now of [baseNow + 45_000, baseNow + 46_000, baseNow + 47_000]) {
+      await runScheduledTick(env.DB, now, fetcher);
+    }
     const confirmed = await env.DB.prepare(
       "SELECT COUNT(*) AS total FROM change_candidates WHERE status = 'confirmed'",
     ).first<{ total: number }>();

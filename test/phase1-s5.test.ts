@@ -483,7 +483,7 @@ describe('S5 connector source gating', () => {
         Date.now(),
         envWithFlags,
       ),
-    ).rejects.toMatchObject({ status: 403, code: 'source_type_disabled' });
+    ).rejects.toMatchObject({ status: 400, code: 'monitor_source_immutable' });
   });
 
   it('S5-08 runtime parses config without connectionId and uses monitor.connection_id', async () => {

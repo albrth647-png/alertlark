@@ -12,6 +12,20 @@ Todo el código de criptografía vive en `vault-core/` (Rust) y se compila con
 - `mobile/` — shell Android experimental (PWA de Chrome).
 - `android/` — límites y distribución experimental (E11).
 
+## Cableado de la UI (WIR-01)
+
+- `ui/app.js` y `mobile/mobile.js` registran el dispositivo (`POST /api/v1/agent/devices`),
+  envían heartbeat y cargan aprobaciones pendientes (`GET /api/v1/agent/approvals`), y envían
+  su propio `device_id`/`direction` al verificar el código. Todo sigue detrás de
+  `AGENT_READER_ENABLED`.
+- La bóveda local (crear, desbloquear y sellar) solo invoca comandos si existe
+  `window.__TAURI__.core.invoke` (habilitado con `withGlobalTauri` en `tauri.conf.json`); fuera
+  de Tauri, la UI muestra un aviso.
+- Notificaciones: la UI guarda los ajustes ntfy (`PUT /api/v1/agent/ntfy`) con consentimiento
+  explícito y suscribe push (`POST /api/v1/agent/push-subscriptions`) con la clave pública VAPID
+  del meta `alertlark-vapid-public-key`; si el meta está vacío, la UI avisa de que no está
+  configurado.
+
 ## Bóveda (E8)
 
 - `DEK` aleatorio de 256 bits; los datos se cifran con AES-256-GCM y nonce de 12 bytes.
@@ -70,6 +84,9 @@ object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'
 - `pubkey` del updater es un marcador: la clave pública real se inyecta desde
   fuera del repositorio al compilar (`tauri build --config <archivo-fuera-del-repo>`).
   La clave privada del updater se respalda fuera del repo y nunca se versiona.
+- El endpoint configurado `GET /agent-updater/:target/:arch/:current_version` existe en el
+  Worker: devuelve 204 (sin actualización) hasta definir `AGENT_UPDATER_MANIFEST` con el JSON
+  del manifiesto firmado, y 404 para target/arch/versión inválidos.
 - Permisos mínimos en `src-tauri/capabilities/default.json`.
 
 ## Compilar

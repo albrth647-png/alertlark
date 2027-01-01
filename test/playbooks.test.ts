@@ -100,7 +100,7 @@ describe('PB-02 playbook prefill', () => {
     for (const item of pricing.checklist) expect(freeHtml).toContain(item);
     expect(freeHtml).toContain(`value="${pricing.suggestedName}"`);
     expect(freeHtml).toContain(`value="${pricing.suggestedSelector}"`);
-    expect(freeHtml).toContain('value="360"');
+    expect(freeHtml).toContain('value="60"');
     expect(freeHtml).not.toContain('readonly');
     for (const rule of pricing.suggestedRules) {
       expect(freeHtml).toContain(`name="rule" value="${rule}"`);

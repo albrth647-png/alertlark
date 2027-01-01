@@ -52,6 +52,11 @@ const mobileHtml = readFileSync(
   'utf8',
 );
 const serviceWorker = readFileSync(new URL('../../agent-app/ui/sw.js', import.meta.url), 'utf8');
+const desktopScript = readFileSync(new URL('../../agent-app/ui/app.js', import.meta.url), 'utf8');
+const mobileScript = readFileSync(
+  new URL('../../agent-app/mobile/mobile.js', import.meta.url),
+  'utf8',
+);
 const tauriConfig = JSON.parse(
   readFileSync(new URL('../../agent-app/src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
 ) as {
@@ -88,6 +93,12 @@ describe('E10/E11 agent app shells', () => {
       dom.window.close();
     }
     expect(serviceWorker).toContain("self.addEventListener('push'");
+    for (const script of [desktopScript, mobileScript]) {
+      expect(script).toContain('serviceWorker');
+      expect(script).toContain('resolveApprovalId');
+      expect(script).toContain('messageForStatus');
+      expect(script).toContain('alertlark-api-base');
+    }
     expect(serviceWorker).not.toMatch(/password|cookie|token|secret|approval code/i);
   });
 

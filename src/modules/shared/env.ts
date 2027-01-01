@@ -23,6 +23,7 @@ export interface Env {
   EVIDENCE_REPORTS_ENABLED?: string;
   SUPPORT_EMAIL?: string;
   SLO_CRON_STALE_SECONDS?: string;
+  CHECK_BATCH_LIMIT?: string;
   CONNECTORS_ENABLED?: string;
   CONNECTORS_PROVIDERS?: string;
   CONNECTORS_BETA_ALLOWLIST?: string;
@@ -50,6 +51,8 @@ export interface Env {
   CONNECTOR_MCP_CLIENT_SECRET?: string;
   AGENT_READER_ENABLED?: string;
   AGENT_READER_BETA_USER_IDS?: string;
+  AGENT_CORS_ORIGINS?: string;
+  AGENT_UPDATER_MANIFEST?: string;
   WEB_BOT_AUTH_ENABLED?: string;
   WEB_BOT_AUTH_SIGNING_ENABLED?: string;
   WEB_BOT_AUTH_PRIVATE_KEY?: string;

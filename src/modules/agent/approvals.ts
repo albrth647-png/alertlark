@@ -135,6 +135,7 @@ export interface VerifyAgentApprovalInput {
   userId: string;
   code: string;
   deviceId?: string | null;
+  devicePlatform?: string | null;
   direction?: AgentApprovalDirection;
   now?: number;
 }
@@ -170,11 +171,24 @@ export async function verifyAgentApproval(
   if (!row) {
     throw new DomainError(404, 'approval_not_found', 'Approval request not found.');
   }
-  if (input.deviceId !== undefined && input.deviceId !== null && row.device_id !== input.deviceId) {
-    throw new DomainError(403, 'approval_context_mismatch', 'Approval device does not match.');
-  }
   if (input.direction !== undefined && row.direction !== input.direction) {
     throw new DomainError(403, 'approval_context_mismatch', 'Approval direction does not match.');
+  }
+  if (input.deviceId !== undefined && input.deviceId !== null) {
+    if (row.direction === 'desktop_to_mobile' && row.device_id === input.deviceId) {
+      throw new DomainError(
+        403,
+        'approval_context_mismatch',
+        'Approval must be verified on the other device.',
+      );
+    }
+    if (input.devicePlatform !== undefined && input.devicePlatform !== null) {
+      const wantsMobile = row.direction === 'desktop_to_mobile';
+      const isMobile = input.devicePlatform === 'android';
+      if (wantsMobile !== isMobile) {
+        throw new DomainError(403, 'approval_context_mismatch', 'Approval device does not match.');
+      }
+    }
   }
   if (row.used_at !== null) {
     throw new DomainError(409, 'approval_used', 'This approval was already used.');
@@ -212,6 +226,80 @@ export async function verifyAgentApproval(
     throw new DomainError(409, 'approval_used', 'This approval was already used.');
   }
   return { approvalId: row.id, jobId: row.job_id, approvedAt: now };
+}
+
+export interface PendingAgentApproval {
+  id: string;
+  jobId: string;
+  deviceId: string | null;
+  direction: AgentApprovalDirection;
+  expiresAt: number;
+  createdAt: number;
+  monitorId: string | null;
+  monitorName: string | null;
+  monitorUrl: string | null;
+}
+
+export interface ListPendingAgentApprovalsInput {
+  userId: string;
+  devicePlatform?: string | null;
+  limit?: number;
+  now?: number;
+}
+
+// Lists pending approvals for a user without exposing the code hash or code.
+// When a device platform is given, only approvals that this kind of device can
+// verify are returned: desktop_to_mobile is typed on mobile (android) and
+// mobile_to_desktop is typed on a desktop device.
+export async function listPendingAgentApprovals(
+  db: D1Database,
+  input: ListPendingAgentApprovalsInput,
+): Promise<PendingAgentApproval[]> {
+  const now = input.now ?? Date.now();
+  const limit = Math.min(Math.max(Math.trunc(input.limit ?? 20), 1), 50);
+  const params: (string | number)[] = [input.userId, now];
+  let deviceClause = '';
+  if (input.devicePlatform) {
+    deviceClause = 'AND a.direction = ?';
+    params.push(input.devicePlatform === 'android' ? 'desktop_to_mobile' : 'mobile_to_desktop');
+  }
+  params.push(limit);
+  const rows = await db
+    .prepare(
+      `SELECT a.id, a.job_id, a.device_id, a.direction, a.expires_at, a.created_at,
+              j.monitor_id, m.name AS monitor_name, m.url AS monitor_url
+         FROM agent_approvals a
+         JOIN agent_jobs j ON j.id = a.job_id AND j.user_id = a.user_id
+         LEFT JOIN monitors m ON m.id = j.monitor_id
+        WHERE a.user_id = ? AND a.used_at IS NULL AND a.expires_at > ?
+          AND a.attempts < a.max_attempts
+          ${deviceClause}
+        ORDER BY a.created_at DESC
+        LIMIT ?`,
+    )
+    .bind(...params)
+    .all<{
+      id: string;
+      job_id: string;
+      device_id: string | null;
+      direction: string;
+      expires_at: number;
+      created_at: number;
+      monitor_id: string | null;
+      monitor_name: string | null;
+      monitor_url: string | null;
+    }>();
+  return rows.results.map((row) => ({
+    id: row.id,
+    jobId: row.job_id,
+    deviceId: row.device_id,
+    direction: row.direction as AgentApprovalDirection,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+    monitorId: row.monitor_id,
+    monitorName: row.monitor_name,
+    monitorUrl: row.monitor_url,
+  }));
 }
 
 export async function resolveApprovalDirection(

@@ -112,6 +112,56 @@ export const csrfProtection: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+const DEFAULT_AGENT_CORS_ORIGINS = new Set([
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'tauri://localhost',
+]);
+
+function agentCorsOrigins(c: Context<AppEnv>): Set<string> {
+  const origins = new Set(DEFAULT_AGENT_CORS_ORIGINS);
+  const configured = c.env.AGENT_CORS_ORIGINS;
+  if (configured) {
+    for (const origin of configured.split(',')) {
+      const trimmed = origin.trim();
+      if (trimmed) origins.add(trimmed);
+    }
+  }
+  return origins;
+}
+
+export const agentCors: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!c.req.path.startsWith('/api/v1/agent/')) {
+    await next();
+    return;
+  }
+  const origin = c.req.header('origin');
+  const allowed = Boolean(origin && agentCorsOrigins(c).has(origin));
+  const allowMethods = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
+  const allowHeaders = 'authorization, content-type';
+
+  if (c.req.method.toUpperCase() === 'OPTIONS') {
+    c.header('Cache-Control', 'no-store');
+    if (!origin || !allowed) {
+      return c.text('Forbidden', 403);
+    }
+    c.header('Access-Control-Allow-Origin', origin);
+    c.header('Access-Control-Allow-Methods', allowMethods);
+    c.header('Access-Control-Allow-Headers', allowHeaders);
+    c.header('Access-Control-Max-Age', '600');
+    c.header('Vary', 'Origin');
+    return c.body(null, 204);
+  }
+
+  await next();
+  if (origin && allowed) {
+    c.header('Access-Control-Allow-Origin', origin);
+    c.header('Access-Control-Allow-Methods', allowMethods);
+    c.header('Access-Control-Allow-Headers', allowHeaders);
+    c.header('Vary', 'Origin');
+  }
+};
+
 export function jsonError(
   c: Context<AppEnv>,
   status: ErrorStatus,
