@@ -10,7 +10,7 @@
 - **ICP secundario:** freelancers y developers que quieren monitores con API/webhooks predecibles y salud visible.
 - **Trabajo a resolver:** reducir el ruido antes de alertar, detectar monitores que dejaron de vigilar y producir una prueba compartible del trabajo hecho, incluso en meses sin cambios.
 - **Oferta de entrada:** sample gratuito de **Evidence Report** para una página pública + waitlist calificada; el producto completo no se construye hasta validar demanda en Fase 0.
-- **Promesa comercial:** monitores e intervalo, **sin créditos ni cargos por check**; Evidence Reports incluidos desde Starter ($19/mes); Pro ($49/mes) para agencias con más páginas y necesidad de 10 minutos de frecuencia.
+- **Promesa comercial:** monitores e intervalo, **sin créditos ni cargos por check**; Evidence Reports incluidos desde Starter ($19/mes); Pro ($49/mes) para agencias con más páginas y necesidad de 15 minutos de frecuencia (10 minutos quedan diferidos hasta contar con presupuesto para Workers Paid).
 - **Mercado inicial:** inglés. Documentación interna y soporte pueden ser en inglés y español.
 
 ## Hipótesis a validar en Fase 0

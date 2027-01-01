@@ -795,11 +795,11 @@ sequenceDiagram
 
 ### 10.1 Límites de planes (propuesta sujeta a decisión)
 
-- Los monitores conectados **cuentan contra `maxMonitors`** del plan y respetan `minIntervalMinutes` (Free 1 monitor activo total/60 min — el límite de 1 monitor se actualizó el 2026-12-28, antes 2 monitores; los intervalos se actualizaron el 2027-01-01: Starter 15/30 min; Pro 60/10 min) — no crear un sistema paralelo de cuotas salvo decisión. El tope `maxConnectedChecksPerDay = 48` por conexión/día se mantiene sin cambios y limita de facto los conectores a ~30 min por monitor conectado.
+- Los monitores conectados **cuentan contra `maxMonitors`** del plan y respetan `minIntervalMinutes` (Free 1 monitor activo total/60 min — el límite de 1 monitor se actualizó el 2026-12-28, antes 2 monitores; los intervalos se actualizaron el 2027-01-01: Starter 15/30 min; Pro 60/15 min, con Pro 10 min diferido) — no crear un sistema paralelo de cuotas salvo decisión. El tope `maxConnectedChecksPerDay = 48` por conexión/día se mantiene sin cambios y limita de facto los conectores a ~30 min por monitor conectado (Pro 15 min serían 96 checks/día si no aplicara el tope; Pro 10 min serían 144/día).
 - El intervalo efectivo es `max(intervalo elegido, mínimo del plan, mínimo del proveedor)`. Cada adaptador declara su mínimo recomendado por cuota/costo (p. ej. YouTube search o X con límites más estrictos; si no se puede cumplir, el proveedor no se ofrece en ese plan).
 - Límite de conexiones propuesto: `maxConnections = max(1, maxMonitors del plan)` por defecto, configurable; Free puede conectar (para probar el wedge) o solo Starter/Pro (decisión pendiente).
 - `connector_usage_daily` permite cortar o degradar checks si una conexión/proveedor supera un presupuesto diario configurable (`CONNECTOR_DAILY_CALL_BUDGET` opcional); por defecto sin tope adicional hasta medir.
-- No se requiere Workers Paid/Queues para los conectores en sí; si la carga supera el límite del plan gratuito, se pausa la habilitación y se pide decisión de presupuesto (enlaza con #12). El plan Pro a 10 min sí tiene Workers Paid ($5/mes) como prerrequisito operativo antes de producción (2027-01-01).
+- No se requiere Workers Paid/Queues para los conectores en sí; si la carga supera el límite del plan gratuito, se pausa la habilitación y se pide decisión de presupuesto (enlaza con #12). La escalera vigente (Free 1 h / Starter 30 min / Pro 15 min) no tiene Workers Paid como prerrequisito; Pro 10 min queda diferido hasta contar con Workers Paid ($5/mes) y subir `CHECK_BATCH_LIMIT` con margen (2027-01-01).
 
 ### 10.2 Fórmula de presupuesto de llamadas
 

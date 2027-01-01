@@ -188,7 +188,7 @@ export async function handleRecipesPage(c: Context<AppEnv>): Promise<Response> {
         <p class="report-meta">This is the JSON body for a <code>change.detected</code> event.</p>
         <pre class="diff-snippet diff">${escapeHtml(PAYLOAD_EXAMPLE)}</pre>
       </section>
-      <p><a href="/app">Back to dashboard</a> · <a href="/app/monitors">Monitors</a> · <a href="/app/feeds">Feeds</a> · <a href="/app/playbooks">Playbooks</a></p>
+      <p><a href="/app">Back to dashboard</a> · <a href="/app">Monitors</a> · <a href="/app/feeds">Feeds</a> · <a href="/app/playbooks">Playbooks</a></p>
     </main>
   </body>
 </html>`);

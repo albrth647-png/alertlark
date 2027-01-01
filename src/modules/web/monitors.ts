@@ -74,7 +74,8 @@ async function parseFormBody(c: Context<AppEnv>): Promise<Record<string, string>
   const params = new URLSearchParams(raw);
   const data: Record<string, string> = {};
   for (const [key, value] of params) {
-    if (!(key in data)) data[key] = value;
+    // Last value wins: a checked checkbox must override the hidden review_required=0 field.
+    data[key] = value;
   }
   return data;
 }
@@ -89,7 +90,8 @@ async function parseCreateFormBody(
   const params = new URLSearchParams(raw);
   const data: Record<string, string> = {};
   for (const [key, value] of params) {
-    if (!(key in data)) data[key] = value;
+    // Last value wins: a checked checkbox must override the hidden review_required=0 field.
+    data[key] = value;
   }
   const rules = params
     .getAll('rule')
@@ -116,10 +118,15 @@ export function renderMonitorForm(options: {
     review_required?: number;
     monitor_kind?: 'page' | 'radar';
     radar_mode?: 'auto' | 'sitemap' | 'feed';
+    source_type?: string;
+    connection_id?: string | null;
+    source_config?: string | null;
+    source_label?: string | null;
   };
   suggestedRules?: string[];
   connections?: Array<{ id: string; display_name: string; provider: string; status: string }>;
   mcpEnabled?: boolean;
+  readOnlySource?: boolean;
 }): string {
   const { values } = options;
   const suggestedRules = options.suggestedRules ?? [];
@@ -138,6 +145,54 @@ export function renderMonitorForm(options: {
         .join('\n      ')}
     </fieldset>`
       : '';
+  const connectionDisplayName =
+    (options.connections ?? []).find((conn) => conn.id === values.connection_id)?.display_name ??
+    (values.connection_id ? values.connection_id : 'None');
+  const sourceFieldset = options.readOnlySource
+    ? `<fieldset class="form-field">
+      <legend>Source (read-only)</legend>
+      <p class="report-meta">Source type: ${escapeHtml(values.source_type ?? 'web_html')}</p>
+      <p class="report-meta">Connection: ${escapeHtml(connectionDisplayName)}</p>
+      <p class="report-meta">Source config: ${escapeHtml((values.source_config ?? '').slice(0, 200))}${(values.source_config ?? '').length > 200 ? '…' : ''}</p>
+      <input type="hidden" name="source_type" value="${escapeHtml(values.source_type ?? 'web_html')}" />
+      <input type="hidden" name="connection_id" value="${escapeHtml(values.connection_id ?? '')}" />
+      <input type="hidden" name="source_config" value="${escapeHtml(values.source_config ?? '')}" />
+      <div class="form-field">
+        <label for="monitor-source-label">Source label</label>
+        <input id="monitor-source-label" name="source_label" type="text" maxlength="120" value="${escapeHtml(values.source_label ?? '')}" />
+      </div>
+    </fieldset>`
+    : `<fieldset class="form-field">
+      <legend>Source (optional)</legend>
+      <div class="form-field">
+        <label for="monitor-source-type">Source type</label>
+        <select id="monitor-source-type" name="source_type">
+          <option value="web_html"${(values.source_type ?? 'web_html') === 'web_html' ? ' selected' : ''}>Public web page</option>
+          <option value="connected_app"${values.source_type === 'connected_app' ? ' selected' : ''}>Connected app</option>
+          ${options.mcpEnabled ? `<option value="mcp"${values.source_type === 'mcp' ? ' selected' : ''}>MCP server</option>` : ''}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="monitor-connection-id">Connection</label>
+        <select id="monitor-connection-id" name="connection_id">
+          <option value="">None</option>
+          ${(options.connections ?? [])
+            .map(
+              (conn) =>
+                `<option value="${escapeHtml(conn.id)}"${conn.id === values.connection_id ? ' selected' : ''}>${escapeHtml(conn.display_name)} (${escapeHtml(conn.provider)})</option>`,
+            )
+            .join('')}
+        </select>
+      </div>
+      <div class="form-field">
+        <label for="monitor-source-config">Source config (JSON)</label>
+        <textarea id="monitor-source-config" name="source_config" rows="4" maxlength="8192" placeholder='{"version":1,...}'>${escapeHtml(values.source_config ?? '')}</textarea>
+      </div>
+      <div class="form-field">
+        <label for="monitor-source-label">Source label</label>
+        <input id="monitor-source-label" name="source_label" type="text" maxlength="120" value="${escapeHtml(values.source_label ?? '')}" />
+      </div>
+    </fieldset>`;
   return `<form method="post" action="${escapeHtml(options.action)}" class="waitlist-form">
     <div class="form-field">
       <label for="monitor-name">Name <span aria-hidden="true">*</span></label>
@@ -179,6 +234,7 @@ export function renderMonitorForm(options: {
       </select>
     </div>
     <div class="form-field">
+      <input type="hidden" name="review_required" value="0" />
       <label for="monitor-review-required"><input id="monitor-review-required" name="review_required" type="checkbox" value="1"${values.review_required === 1 ? ' checked' : ''} /> Require human review before alerting</label>
       <p class="form-hint">When enabled, verified changes wait in the review queue for acknowledge or dismiss. Default off.</p>
     </div>
@@ -213,37 +269,7 @@ export function renderMonitorForm(options: {
         </select>
       </div>
     </fieldset>
-    <fieldset class="form-field">
-      <legend>Source (optional)</legend>
-      <div class="form-field">
-        <label for="monitor-source-type">Source type</label>
-        <select id="monitor-source-type" name="source_type">
-          <option value="web_html">Public web page</option>
-          <option value="connected_app">Connected app</option>
-          ${options.mcpEnabled ? '<option value="mcp">MCP server</option>' : ''}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="monitor-connection-id">Connection</label>
-        <select id="monitor-connection-id" name="connection_id">
-          <option value="">None</option>
-          ${(options.connections ?? [])
-            .map(
-              (conn) =>
-                `<option value="${escapeHtml(conn.id)}">${escapeHtml(conn.display_name)} (${escapeHtml(conn.provider)})</option>`,
-            )
-            .join('')}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="monitor-source-config">Source config (JSON)</label>
-        <textarea id="monitor-source-config" name="source_config" rows="4" maxlength="8192" placeholder='{"version":1,...}'></textarea>
-      </div>
-      <div class="form-field">
-        <label for="monitor-source-label">Source label</label>
-        <input id="monitor-source-label" name="source_label" type="text" maxlength="120" />
-      </div>
-    </fieldset>
+    ${sourceFieldset}
     ${rulesFieldset}
     <button class="btn btn-primary" type="submit">${escapeHtml(options.submitLabel)}</button>
   </form>`;
@@ -624,6 +650,7 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
         <h2 id="pending-title">Pending candidate</h2>
         <p class="report-meta">Detected ${formatUtc(pendingRow.detected_at)}. Verification due ${formatUtc(pendingRow.verify_after)}. Attempts: ${pendingRow.verify_attempts}/3${pendingRow.last_verify_error ? ` (${escapeHtml(pendingRow.last_verify_error)})` : ''}.</p>
         <pre class="diff-snippet diff">${escapeHtml(pendingRow.diff)}</pre>
+        <p class="report-meta"><a href="/app/review">Open review queue</a></p>
         <div class="ignore-change" role="group" aria-labelledby="ignore-change-title">
           <h3 id="ignore-change-title">Ignore this change</h3>
           <p class="form-hint" id="ignore-text-hint">Enter literal text from the diff (without the +/- prefix). Lines containing it will be ignored. Preview the filtered candidate before saving.</p>
@@ -893,8 +920,17 @@ export async function handleMonitorDetail(c: Context<AppEnv>): Promise<Response>
             review_required: monitor.review_required,
             monitor_kind: monitor.monitor_kind,
             radar_mode: monitor.radar_mode ?? 'auto',
+            source_type: monitor.source_type,
+            connection_id: monitor.connection_id,
+            source_config: monitor.source_config,
+            source_label: monitor.source_label,
           },
+          connections:
+            connectorsEnabled(c.env) && connectorsBetaAllowed(c.env, user.id)
+              ? await listConnections(c.env.DB, user.id, c.env)
+              : [],
           mcpEnabled: monitorSourceTypeEnabled(c.env, 'mcp', user.id),
+          readOnlySource: true,
         })}
       </section>
       <section class="report-window">

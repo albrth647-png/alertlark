@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>AlertLark Agent</title>
+    <meta name="alertlark-api-base" content="https://alertlark.relvidra.workers.dev" />
+    <meta name="alertlark-vapid-public-key" content="" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
     <script src="app.js" defer></script>
@@ -46,6 +48,9 @@
           There is no pending approval. When a monitor needs your review, the origin, page section
           and changed fields appear here.
         </p>
+        <button id="approval-refresh" type="button">Refresh pending approvals</button>
+        <p id="approval-list-status" class="status" role="status" aria-live="polite"></p>
+        <ul id="approval-list" class="approval-list" hidden></ul>
         <dl class="facts" id="approval-facts">
           <div>
             <dt>Origin</dt>
@@ -107,6 +112,26 @@
           Site credentials stay encrypted on this device with AES-256-GCM. The recovery code is
           shown once when you create the vault; store it offline. AlertLark never stores it.
         </p>
+        <div class="field">
+          <label for="vault-passphrase">Vault passphrase</label>
+          <p id="vault-passphrase-hint" class="hint">
+            Use at least 12 characters. The passphrase encrypts the vault on this device and is
+            never sent to AlertLark.
+          </p>
+          <input
+            id="vault-passphrase"
+            name="vault_passphrase"
+            type="password"
+            autocomplete="off"
+            minlength="12"
+            aria-describedby="vault-passphrase-hint"
+          />
+        </div>
+        <button id="vault-create" type="button">Create local vault</button>
+        <button id="vault-unlock" type="button">Unlock local vault</button>
+        <button id="vault-seal" type="button">Seal local vault</button>
+        <p id="vault-message" class="status" role="status" aria-live="polite"></p>
+        <p class="note">Vault actions work only in the desktop app.</p>
       </section>
 
       <section aria-labelledby="notify-heading">
@@ -116,6 +141,38 @@
           so you can open AlertLark and check the alert. ntfy is optional, off by default and not
           end-to-end encrypted.
         </p>
+        <button id="push-enable" type="button">Enable push notifications</button>
+        <p id="push-message" class="status" role="status" aria-live="polite"></p>
+        <form id="ntfy-form" novalidate>
+          <label class="check">
+            <input id="ntfy-enabled" name="ntfy_enabled" type="checkbox" />
+            Enable ntfy notifications
+          </label>
+          <label class="check">
+            <input id="ntfy-consent" name="ntfy_consent" type="checkbox" />
+            I understand ntfy is not end-to-end encrypted and only carries a generic wake-up message
+          </label>
+          <div class="field">
+            <label for="ntfy-topic">ntfy topic (optional)</label>
+            <p id="ntfy-topic-hint" class="hint">
+              Leave empty to let AlertLark generate a random high-entropy topic.
+            </p>
+            <input
+              id="ntfy-topic"
+              name="ntfy_topic"
+              type="text"
+              maxlength="64"
+              autocomplete="off"
+              aria-describedby="ntfy-topic-hint"
+            />
+          </div>
+          <label class="check">
+            <input id="ntfy-fallback" name="ntfy_fallback" type="checkbox" />
+            Use ntfy when push is unavailable
+          </label>
+          <button type="submit">Save notification settings</button>
+          <p id="ntfy-message" class="status" role="status" aria-live="polite"></p>
+        </form>
       </section>
     </main>
     <footer class="app-footer">

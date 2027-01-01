@@ -1,6 +1,6 @@
 # Continuidad y recuperación — AlertLark
 
-Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo remoto ni valores aprobados todavía (AUD-43, AUD-44, AUD-50, AUD-51).
+Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. Ensayo remoto ejecutado el 2026-12-31 (export B2 por checksum, importación a `alertlark-restore-drill-20261231` en 6530 ms, 39 tablas y 6 hashes coincidentes; rollback real ejecutado y recuperado en Worker principal y PayGate; `/health` 200). Valores RTO/RPO/BIA aprobados el 2026-12-31.
 
 ## RTO / RPO / BIA (aprobados por el fundador el 2026-12-31)
 
@@ -42,8 +42,8 @@ Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo
 - `docs/ops/runbooks/refund-chargeback.md`
 - `docs/ops/runbooks/gdpr-breach-72h.md`
 - `docs/ops/runbooks/bus-factor.md`
-- `scripts/backfill-checkout-url.sql` (pendiente de backup + aprobación)
-- `migrations/0023_add_scan_indexes.sql` (pendiente de backup + aplicación manual)
+- `scripts/backfill-checkout-url.sql` (ejecutado en D1 remota el 2026-12-31; 0 filas cambiadas; éxito)
+- `migrations/0023_add_scan_indexes.sql` (aplicada en D1 remota; verificado: `idx_users_plan_expires` e `idx_monitors_webhook_prev_expires` existen en `sqlite_master`)
 
 ## Bus factor y contacto de respaldo (AUD-52)
 

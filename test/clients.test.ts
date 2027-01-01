@@ -182,6 +182,5 @@ describe('C10 client view', () => {
     );
     const html = await response.text();
     expect(html).toContain('href="/app"');
-    expect(html).toContain('href="/app/monitors"');
   });
 });

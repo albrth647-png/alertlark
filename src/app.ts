@@ -1,6 +1,12 @@
 import { Hono } from 'hono';
 import type { AppEnv } from './modules/shared/env';
-import { jsonError, csrfProtection, securityHeaders, safeLogPath } from './modules/shared/http';
+import {
+  jsonError,
+  csrfProtection,
+  securityHeaders,
+  safeLogPath,
+  agentCors,
+} from './modules/shared/http';
 import { log } from './modules/shared/log';
 import { cronStaleAfterSeconds, loadCronHealth } from './modules/shared/cron-heartbeat';
 import { realGitHubClient, type GitHubClient } from './modules/auth/github';
@@ -146,6 +152,7 @@ import {
   handleAgentCreateApprovalApi,
   handleAgentHeartbeatApi,
   handleAgentJobsApi,
+  handleAgentListApprovalsApi,
   handleAgentLeaseJobApi,
   handleAgentNtfySettingsApi,
   handleAgentPushSubscribeApi,
@@ -156,6 +163,7 @@ import {
   handleAgentVerifyApprovalApi,
   requireAgentReader,
 } from './modules/agent/routes';
+import { handleAgentUpdaterManifest } from './modules/agent/updater';
 
 export interface AppDependencies {
   github?: GitHubClient;
@@ -177,6 +185,7 @@ export function createApp(dependencies: AppDependencies = {}) {
 
   app.use('*', securityHeaders);
   app.use('*', csrfProtection);
+  app.use('/api/v1/agent/*', agentCors);
 
   app.get('/', (c) => {
     const waitlistState = c.req.query('waitlist');
@@ -351,6 +360,12 @@ export function createApp(dependencies: AppDependencies = {}) {
     requireAgentReader,
     handleAgentVaultBackupApi,
   );
+  app.get(
+    '/api/v1/agent/approvals',
+    requireApiKey,
+    requireAgentReader,
+    handleAgentListApprovalsApi,
+  );
   app.post(
     '/api/v1/agent/approvals',
     requireApiKey,
@@ -376,6 +391,7 @@ export function createApp(dependencies: AppDependencies = {}) {
     requireAgentReader,
     handleAgentCaptchaApi,
   );
+  app.get('/agent-updater/:target/:arch/:current_version', handleAgentUpdaterManifest);
   app.get('/api/v1/reports', requireApiKey, handleListReportsApi);
   app.post('/api/v1/reports', requireApiKey, handleCreateReportApi);
   app.post('/api/v1/reports/:id/revoke', requireApiKey, handleRevokeReportApi);

@@ -43,7 +43,7 @@ export const PLANS: Readonly<Record<PlanId, PlanLimits>> = {
     name: 'Pro',
     priceUsd: 49,
     maxMonitors: 60,
-    minIntervalMinutes: 10,
+    minIntervalMinutes: 15,
     retentionDays: 365,
     evidenceReportsPerMonth: 50,
     maxConnectedMonitors: 30,

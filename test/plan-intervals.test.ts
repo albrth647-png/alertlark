@@ -51,10 +51,10 @@ beforeEach(async () => {
 });
 
 describe('Plan interval ladder 2027-01-01', () => {
-  it('sets Free 60, Starter 30 and Pro 10 minutes without changing other limits', () => {
+  it('sets Free 60, Starter 30 and Pro 15 minutes without changing other limits', () => {
     expect(PLANS.free.minIntervalMinutes).toBe(60);
     expect(PLANS.starter.minIntervalMinutes).toBe(30);
-    expect(PLANS.pro.minIntervalMinutes).toBe(10);
+    expect(PLANS.pro.minIntervalMinutes).toBe(15);
     expect(PLANS.free.maxMonitors).toBe(1);
     expect(PLANS.starter.maxMonitors).toBe(15);
     expect(PLANS.pro.maxMonitors).toBe(60);
@@ -65,14 +65,14 @@ describe('Plan interval ladder 2027-01-01', () => {
     expect(PLANS.pro.maxConnectedChecksPerDay).toBe(48);
     expect(formatInterval(PLANS.free.minIntervalMinutes)).toBe('every hour');
     expect(formatInterval(PLANS.starter.minIntervalMinutes)).toBe('every 30 minutes');
-    expect(formatInterval(PLANS.pro.minIntervalMinutes)).toBe('every 10 minutes');
+    expect(formatInterval(PLANS.pro.minIntervalMinutes)).toBe('every 15 minutes');
   });
 });
 
 describe('Cron scheduling jitter and batch limit', () => {
   it('schedules each monitor within the interval plus up to 10% deterministic jitter', () => {
     const now = 1_800_000_000_000;
-    for (const minutes of [60, 30, 10]) {
+    for (const minutes of [60, 30, 15]) {
       const intervalMs = minutes * 60 * 1000;
       const maxJitter = Math.floor(intervalMs * 0.1) - 1;
       const seen = new Set<number>();

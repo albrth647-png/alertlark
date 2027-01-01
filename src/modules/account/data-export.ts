@@ -91,6 +91,10 @@ export interface DataExportResult {
   agent_devices: Record<string, unknown>[];
   agent_jobs: Record<string, unknown>[];
   agent_snapshots: Record<string, unknown>[];
+  agent_vault_metadata: Record<string, unknown>[];
+  agent_approvals: Record<string, unknown>[];
+  agent_push_subscriptions: Record<string, unknown>[];
+  agent_ntfy_settings: Record<string, unknown>[];
 }
 
 function parseJsonField(raw: string | null): unknown {
@@ -493,6 +497,51 @@ export async function buildDataExport(
     () => markTruncated('agent_snapshots'),
   );
 
+  const agentVaultMetadata = await fetchCapped<Record<string, unknown>>(
+    db,
+    `SELECT id, device_id, kdf, kdf_params_json, backup_ref, created_at, updated_at
+       FROM agent_vault_metadata
+      WHERE user_id = ?
+      ORDER BY created_at ASC
+      LIMIT ?`,
+    [userId, COLLECTION_LIMIT],
+    () => markTruncated('agent_vault_metadata'),
+  );
+
+  // Code hashes and push key material are excluded from the export.
+  const agentApprovals = await fetchCapped<Record<string, unknown>>(
+    db,
+    `SELECT id, job_id, device_id, direction, expires_at, attempts, max_attempts, used_at,
+            created_at
+       FROM agent_approvals
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+      LIMIT ?`,
+    [userId, COLLECTION_LIMIT],
+    () => markTruncated('agent_approvals'),
+  );
+
+  const agentPushSubscriptions = await fetchCapped<Record<string, unknown>>(
+    db,
+    `SELECT id, device_id, endpoint, active, created_at, updated_at
+       FROM agent_push_subscriptions
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+      LIMIT ?`,
+    [userId, COLLECTION_LIMIT],
+    () => markTruncated('agent_push_subscriptions'),
+  );
+
+  const agentNtfySettings = await fetchCapped<Record<string, unknown>>(
+    db,
+    `SELECT user_id, enabled, topic, consent_at, fallback_to_ntfy, updated_at
+       FROM agent_ntfy_settings
+      WHERE user_id = ?
+      LIMIT ?`,
+    [userId, COLLECTION_LIMIT],
+    () => markTruncated('agent_ntfy_settings'),
+  );
+
   let waitlist: Record<string, unknown>[] = [];
   if (profile.email) {
     waitlist = await fetchCapped<Record<string, unknown>>(
@@ -569,6 +618,10 @@ export async function buildDataExport(
     agent_devices: agentDevices,
     agent_jobs: agentJobs,
     agent_snapshots: agentSnapshots,
+    agent_vault_metadata: agentVaultMetadata,
+    agent_approvals: agentApprovals,
+    agent_push_subscriptions: agentPushSubscriptions,
+    agent_ntfy_settings: agentNtfySettings,
   };
 }
 

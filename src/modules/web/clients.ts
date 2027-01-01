@@ -166,7 +166,7 @@ export async function handleClientsPage(c: Context<AppEnv>): Promise<Response> {
       <h1>Client view</h1>
       <p class="section-lead">Monitors grouped by client label. Plan: ${escapeHtml(limits.name)}.</p>
       ${groupHtml || '<p class="report-meta">No clients yet. Add a client_label to a monitor to group it here.</p>'}
-      <p><a href="/app">Back to dashboard</a> · <a href="/app/monitors">Monitors</a> · <a href="/app/reports">Reports</a></p>
+      <p><a href="/app">Back to dashboard</a> · <a href="/app">Monitors</a> · <a href="/app/reports">Reports</a></p>
     </main>
   </body>
 </html>`);

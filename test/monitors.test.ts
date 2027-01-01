@@ -264,12 +264,12 @@ describe('MON-03 field validation and plan minimums', () => {
     const pro = await seedUser('pro');
     const tooFastPro = await postForm(app, '/app/monitors', pro.cookie, {
       ...baseForm,
-      interval_minutes: '9',
+      interval_minutes: '14',
     });
     expect(tooFastPro.status).toBe(400);
     const okPro = await postForm(app, '/app/monitors', pro.cookie, {
       ...baseForm,
-      interval_minutes: '10',
+      interval_minutes: '15',
     });
     expect(okPro.status).toBe(303);
   });
@@ -733,5 +733,163 @@ describe('MON-11 webhook secret handling', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+async function seedConnectedMonitor(userId: string): Promise<string> {
+  const id = `mon_${crypto.randomUUID()}`;
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO connections (id, user_id, provider, auth_type, display_name, status, token_key_version, created_at, updated_at)
+     VALUES (?, ?, 'fake', 'api_key', 'Fake conn', 'active', 1, ?, ?)`,
+  )
+    .bind('conn_test', userId, now, now)
+    .run();
+  const hash = await sha256Hex('{"v":1}');
+  await env.DB.prepare(
+    `INSERT INTO monitors (id, user_id, name, url, selector, client_label, interval_minutes, verify_enabled, verify_delay_seconds, webhook_max_attempts, webhook_retry_base_seconds, review_required, webhook_url, webhook_secret, active, health_status, consecutive_failures, source_type, connection_id, source_config, source_config_hash, source_label, created_at, updated_at, next_check_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      userId,
+      'Connected monitor',
+      'https://client.example/pricing',
+      null,
+      'Acme',
+      360,
+      1,
+      60,
+      3,
+      60,
+      0,
+      'https://hooks.example/alertlark',
+      'secret123',
+      1,
+      'healthy',
+      0,
+      'connected_app',
+      'conn_test',
+      '{"v":1}',
+      hash,
+      'Shop',
+      now,
+      now,
+      now,
+    )
+    .run();
+  return id;
+}
+
+describe('WIR-03 connected monitor edit', () => {
+  it('edits name and source_label while preserving source fields', async () => {
+    const user = await seedUser('free');
+    const id = await seedConnectedMonitor(user.userId);
+    const response = await postForm(app, `/app/monitors/${id}`, user.cookie, {
+      ...baseForm,
+      name: 'Renamed connected',
+      source_type: 'connected_app',
+      connection_id: 'conn_test',
+      source_config: '{"v":1}',
+      source_label: 'Renamed label',
+    });
+    expect(response.status).toBe(303);
+    const row = await env.DB.prepare(
+      'SELECT source_type, connection_id, source_config, source_label, name FROM monitors WHERE id = ?',
+    )
+      .bind(id)
+      .first<{
+        source_type: string;
+        connection_id: string;
+        source_config: string;
+        source_label: string;
+        name: string;
+      }>();
+    expect(row?.source_type).toBe('connected_app');
+    expect(row?.connection_id).toBe('conn_test');
+    expect(row?.source_config).toBe('{"v":1}');
+    expect(row?.source_label).toBe('Renamed label');
+    expect(row?.name).toBe('Renamed connected');
+  });
+
+  it('rejects changing source_type', async () => {
+    const user = await seedUser('free');
+    const id = await seedConnectedMonitor(user.userId);
+    const response = await postForm(app, `/app/monitors/${id}`, user.cookie, {
+      ...baseForm,
+      source_type: 'web_html',
+      connection_id: '',
+      source_config: '',
+      source_label: 'Shop',
+    });
+    expect(response.status).toBe(400);
+    const row = await env.DB.prepare('SELECT source_type FROM monitors WHERE id = ?')
+      .bind(id)
+      .first<{ source_type: string }>();
+    expect(row?.source_type).toBe('connected_app');
+  });
+});
+
+describe('WIR-04 review_required toggle', () => {
+  it('turns review_required off and on from the form', async () => {
+    const user = await seedUser('free');
+    await postForm(app, '/app/monitors', user.cookie, baseForm);
+    const id = (await env.DB.prepare('SELECT id FROM monitors WHERE user_id = ?')
+      .bind(user.userId)
+      .first<{ id: string }>())!.id;
+    await postForm(app, `/app/monitors/${id}`, user.cookie, { ...baseForm, review_required: '1' });
+    let row = await env.DB.prepare('SELECT review_required FROM monitors WHERE id = ?')
+      .bind(id)
+      .first<{ review_required: number }>();
+    expect(row?.review_required).toBe(1);
+    await postForm(app, `/app/monitors/${id}`, user.cookie, { ...baseForm, review_required: '0' });
+    row = await env.DB.prepare('SELECT review_required FROM monitors WHERE id = ?')
+      .bind(id)
+      .first<{ review_required: number }>();
+    expect(row?.review_required).toBe(0);
+  });
+
+  it('accepts the browser payload with hidden review_required=0 and checked checkbox=1', async () => {
+    const user = await seedUser('free');
+    const headers = {
+      cookie: user.cookie,
+      'content-type': 'application/x-www-form-urlencoded',
+    };
+    const checkedBody = new URLSearchParams({ ...baseForm, review_required: '0' });
+    checkedBody.append('review_required', '1');
+    const createRes = await app.request(
+      '/app/monitors',
+      { method: 'POST', headers, body: checkedBody.toString() },
+      makeEnv(),
+    );
+    expect(createRes.status).toBe(303);
+    const id = (await env.DB.prepare('SELECT id FROM monitors WHERE user_id = ?')
+      .bind(user.userId)
+      .first<{ id: string }>())!.id;
+    let row = await env.DB.prepare('SELECT review_required FROM monitors WHERE id = ?')
+      .bind(id)
+      .first<{ review_required: number }>();
+    expect(row?.review_required).toBe(1);
+
+    const uncheckedBody = new URLSearchParams({ ...baseForm, review_required: '0' });
+    await app.request(
+      `/app/monitors/${id}`,
+      { method: 'POST', headers, body: uncheckedBody.toString() },
+      makeEnv(),
+    );
+    row = await env.DB.prepare('SELECT review_required FROM monitors WHERE id = ?')
+      .bind(id)
+      .first<{ review_required: number }>();
+    expect(row?.review_required).toBe(0);
+
+    await app.request(
+      `/app/monitors/${id}`,
+      { method: 'POST', headers, body: checkedBody.toString() },
+      makeEnv(),
+    );
+    row = await env.DB.prepare('SELECT review_required FROM monitors WHERE id = ?')
+      .bind(id)
+      .first<{ review_required: number }>();
+    expect(row?.review_required).toBe(1);
   });
 });

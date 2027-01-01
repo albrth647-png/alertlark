@@ -142,11 +142,13 @@ Los payloads y eventos están en [SCHEMA](SCHEMA.md). El orden de entrega está 
 | POST | `/api/v1/agent/devices` | api / agent |
 | PUT | `/api/v1/agent/vault` | api / agent |
 | POST | `/api/v1/agent/vault/backup` | api / agent |
+| GET | `/api/v1/agent/approvals` | api / agent |
 | POST | `/api/v1/agent/approvals` | api / agent |
 | POST | `/api/v1/agent/approvals/:id/verify` | api / agent |
 | POST | `/api/v1/agent/push-subscriptions` | api / agent |
 | PUT | `/api/v1/agent/ntfy` | api / agent |
 | POST | `/api/v1/agent/jobs/:id/captcha` | api / agent |
+| GET | `/agent-updater/:target/:arch/:current_version` | worker / agent |
 | GET | `/api/v1/reports` | api |
 | POST | `/api/v1/reports` | api |
 | POST | `/api/v1/reports/:id/revoke` | api |

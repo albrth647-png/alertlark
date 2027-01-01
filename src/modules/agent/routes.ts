@@ -6,7 +6,13 @@ import { agentReaderBetaAllowed, agentReaderEnabled } from './registry';
 import { agentPollIntervalMs, recordAgentHeartbeat } from './heartbeat';
 import { completeAgentJob, leaseAgentJob, releaseAgentJobLease } from './jobs';
 import { uploadAgentVaultBackup } from './vault-backup';
-import { createAgentApproval, resolveApprovalDirection, verifyAgentApproval } from './approvals';
+import {
+  createAgentApproval,
+  listPendingAgentApprovals,
+  resolveApprovalDirection,
+  verifyAgentApproval,
+  type AgentApprovalDirection,
+} from './approvals';
 import { saveAgentPushSubscription } from './push';
 import { saveNtfySettings } from './ntfy';
 import { detectCaptcha, pauseAgentJobForCaptcha } from './captcha';
@@ -56,6 +62,19 @@ async function deviceBelongsToUser(
     .bind(deviceId)
     .first<{ user_id: string }>();
   return device?.user_id === userId;
+}
+
+async function getOwnedDevice(
+  db: D1Database,
+  userId: string,
+  deviceId: string,
+): Promise<{ id: string; platform: string } | null> {
+  const device = await db
+    .prepare('SELECT id, user_id, platform FROM agent_devices WHERE id = ? AND revoked_at IS NULL')
+    .bind(deviceId)
+    .first<{ id: string; user_id: string; platform: string }>();
+  if (!device || device.user_id !== userId) return null;
+  return { id: device.id, platform: device.platform };
 }
 
 export async function handleAgentHeartbeatApi(c: Context<AppEnv>): Promise<Response> {
@@ -418,6 +437,49 @@ export async function handleAgentCreateApprovalApi(c: Context<AppEnv>): Promise<
   }
 }
 
+export async function handleAgentListApprovalsApi(c: Context<AppEnv>): Promise<Response> {
+  const userId = c.get('apiUserId');
+  if (!userId) return jsonError(c, 401, 'unauthorized', 'Authentication is required.');
+  const deviceIdQuery = (c.req.query('device_id') ?? '').trim();
+  let devicePlatform: string | null = null;
+  if (deviceIdQuery) {
+    const device = await getOwnedDevice(c.env.DB, userId, deviceIdQuery);
+    if (!device) {
+      return jsonError(c, 404, 'not_found', 'Device not found.');
+    }
+    devicePlatform = device.platform;
+  }
+  const now = Date.now();
+  try {
+    const approvals = await listPendingAgentApprovals(c.env.DB, {
+      userId,
+      devicePlatform,
+      now,
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      data: {
+        approvals: approvals.map((approval) => ({
+          id: approval.id,
+          job_id: approval.jobId,
+          device_id: approval.deviceId,
+          direction: approval.direction,
+          expires_at: approval.expiresAt,
+          created_at: approval.createdAt,
+          monitor_id: approval.monitorId,
+          monitor_name: approval.monitorName,
+          monitor_url: approval.monitorUrl,
+        })),
+        server_time: now,
+      },
+    });
+  } catch (error) {
+    const response = domainError(c, error);
+    if (response) return response;
+    throw error;
+  }
+}
+
 export async function handleAgentVerifyApprovalApi(c: Context<AppEnv>): Promise<Response> {
   const userId = c.get('apiUserId');
   if (!userId) return jsonError(c, 401, 'unauthorized', 'Authentication is required.');
@@ -426,8 +488,30 @@ export async function handleAgentVerifyApprovalApi(c: Context<AppEnv>): Promise<
   if (body instanceof Response) return body;
   const code = typeof body.code === 'string' ? body.code.trim() : '';
   if (!code) return jsonError(c, 400, 'invalid_code', 'code is required.');
+  const deviceId = typeof body.device_id === 'string' ? body.device_id.trim() : '';
+  let devicePlatform: string | null = null;
+  if (deviceId) {
+    const device = await getOwnedDevice(c.env.DB, userId, deviceId);
+    if (!device) {
+      return jsonError(c, 404, 'not_found', 'Device not found.');
+    }
+    devicePlatform = device.platform;
+  }
+  let direction: AgentApprovalDirection | undefined;
+  if (body.direction !== undefined && body.direction !== null) {
+    if (body.direction !== 'desktop_to_mobile' && body.direction !== 'mobile_to_desktop') {
+      return jsonError(c, 400, 'invalid_direction', 'direction is invalid.');
+    }
+    direction = body.direction;
+  }
   try {
-    const result = await verifyAgentApproval(c.env.DB, { id, userId, code });
+    const result = await verifyAgentApproval(c.env.DB, {
+      id,
+      userId,
+      code,
+      ...(deviceId ? { deviceId, devicePlatform } : {}),
+      ...(direction ? { direction } : {}),
+    });
     c.header('Cache-Control', 'no-store');
     return c.json({
       data: { approved: true, job_id: result.jobId, approved_at: result.approvedAt },

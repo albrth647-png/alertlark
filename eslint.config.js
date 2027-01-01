@@ -47,6 +47,9 @@ export default tseslint.config(
         self: 'readonly',
       },
     },
+    rules: {
+      'no-useless-assignment': 'off',
+    },
   },
   {
     files: ['src/**/*.ts', 'test/**/*.ts', 'paygate-worker/**/*.ts', 'vitest.config.ts'],

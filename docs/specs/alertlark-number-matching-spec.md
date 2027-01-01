@@ -17,16 +17,19 @@
 
 ## 2. API (todas bajo `AGENT_READER_ENABLED` y API key)
 
-| Método | Ruta                                 | Cuerpo                                             | Respuesta                                                                   |
-| ------ | ------------------------------------ | -------------------------------------------------- | --------------------------------------------------------------------------- |
-| POST   | `/api/v1/agent/approvals`            | `{ job_id, device_id?, code? }`                    | `201 { data: { id, direction, code, expires_at, ttl_seconds } }` (no-store) |
-| POST   | `/api/v1/agent/approvals/:id/verify` | `{ code }`                                         | `200 { data: { approved: true, job_id, approved_at } }`                     |
-| POST   | `/api/v1/agent/push-subscriptions`   | `{ device_id?, endpoint, p256dh, auth_secret }`    | `201 { data: { id, active: true } }`                                        |
-| PUT    | `/api/v1/agent/ntfy`                 | `{ enabled, topic?, consent?, fallback_to_ntfy? }` | `200 { data: { enabled, topic, consent_at, fallback_to_ntfy } }`            |
-| POST   | `/api/v1/agent/devices`              | `{ id?, platform, label? }`                        | `201 { data: { id, platform, label } }`                                     |
-| PUT    | `/api/v1/agent/vault`                | `{ device_id?, kdf, kdf_params?, backup_ref? }`    | `201 { data: { id, kdf } }`                                                 |
+| Método | Ruta                                 | Cuerpo                                             | Respuesta                                                                                                                                                                                         |
+| ------ | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/agent/approvals`            | query `device_id?`                                 | `200 { data: { approvals: [{ id, job_id, device_id, direction, expires_at, created_at, monitor_id, monitor_name, monitor_url }], server_time } }` (no-store; nunca incluye código ni `code_hash`) |
+| POST   | `/api/v1/agent/approvals`            | `{ job_id, device_id?, code? }`                    | `201 { data: { id, direction, code, expires_at, ttl_seconds } }` (no-store)                                                                                                                       |
+| POST   | `/api/v1/agent/approvals/:id/verify` | `{ code, device_id?, direction? }`                 | `200 { data: { approved: true, job_id, approved_at } }`                                                                                                                                           |
+| POST   | `/api/v1/agent/push-subscriptions`   | `{ device_id?, endpoint, p256dh, auth_secret }`    | `201 { data: { id, active: true } }`                                                                                                                                                              |
+| PUT    | `/api/v1/agent/ntfy`                 | `{ enabled, topic?, consent?, fallback_to_ntfy? }` | `200 { data: { enabled, topic, consent_at, fallback_to_ntfy } }`                                                                                                                                  |
+| POST   | `/api/v1/agent/devices`              | `{ id?, platform, label? }`                        | `201 { data: { id, platform, label } }`                                                                                                                                                           |
+| PUT    | `/api/v1/agent/vault`                | `{ device_id?, kdf, kdf_params?, backup_ref? }`    | `201 { data: { id, kdf } }`                                                                                                                                                                       |
 
-Errores de aprobación: `404 approval_not_found`, `409 approval_used`, `409 approval_expired`, `409 approval_attempts_exceeded`, `400 invalid_code`, `429 rate_limited`.
+Errores de aprobación: `404 approval_not_found`, `409 approval_used`, `409 approval_expired`, `409 approval_attempts_exceeded`, `400 invalid_code`, `429 rate_limited`, `400 invalid_direction`, `403 approval_context_mismatch`.
+
+Contexto de dispositivo: la aprobación guarda `device_id` del dispositivo de escritorio asociado. `GET /approvals` con `device_id` devuelve solo lo que ese dispositivo puede teclear (`desktop_to_mobile` para Android; `mobile_to_desktop` para escritorio) y 404 si el dispositivo no es del usuario. Al verificar con `device_id`, el servidor comprueba que el dispositivo es del usuario, que no es el mismo que muestra el código en `desktop_to_mobile` y que su plataforma coincide con la dirección (`android` teclea `desktop_to_mobile`; escritorio teclea `mobile_to_desktop`); si no, `403 approval_context_mismatch`. La UI envía su propio `device_id`, no el devuelto por la API.
 
 ## 3. ntfy (opt-in)
 

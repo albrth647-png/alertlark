@@ -803,11 +803,23 @@ describe('F5 — agent vault, ntfy, jobs and approvals', () => {
       now: 2000,
     } as unknown as Parameters<typeof verifyAgentApproval>[1];
     await expect(verifyAgentApproval(env.DB, wrongContext)).rejects.toThrow();
-    const rightContext = {
+    // The device that shows the code cannot verify it on desktop_to_mobile.
+    const sameDevice = {
       id: challenge.id,
       userId: user.userId,
       code: '123456',
       deviceId: desktop,
+      direction: 'desktop_to_mobile',
+      now: 2000,
+    } as unknown as Parameters<typeof verifyAgentApproval>[1];
+    await expect(verifyAgentApproval(env.DB, sameDevice)).rejects.toThrow();
+    // The other device (mobile) verifies with its own device id and direction.
+    const rightContext = {
+      id: challenge.id,
+      userId: user.userId,
+      code: '123456',
+      deviceId: mobile,
+      devicePlatform: 'android',
       direction: 'desktop_to_mobile',
       now: 2000,
     } as unknown as Parameters<typeof verifyAgentApproval>[1];
