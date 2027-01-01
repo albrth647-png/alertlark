@@ -135,6 +135,17 @@ describe('LGL-01 legal pages', () => {
       expect(privacy).toContain(term);
     }
 
+    const terms = await (await app.request('https://alertlark.test/terms', {}, makeEnv())).text();
+    for (const phrase of [
+      'checks every 60 minutes or slower',
+      'checks every 30 minutes or slower',
+      'checks every 10 minutes or slower',
+    ]) {
+      expect(terms).toContain(phrase);
+    }
+    expect(terms).not.toContain('checks every 360 minutes');
+    expect(terms).not.toContain('checks every 15 minutes');
+
     const refund = await (
       await app.request('https://alertlark.test/refund-policy', {}, makeEnv())
     ).text();

@@ -200,9 +200,9 @@ El miedo más caro no es una alerta de más: es **creer que estás protegido y e
 
 - **Mantener $19 Starter / $49 Pro** como ancla durante la validación. No competir con DiffHook por ser más barato; el valor está en verificación + evidencia + salud + sin créditos.
 - **No lanzar Agency $99 hasta Fase 5.** Antes de venderlo hay que tener equipos, roles, white-label y una revisión de capacidad/precio frente a DiffHook Business ($79, 500 monitores, 1 min) y ChangeTower Business ($78). El precio y los límites de Agency quedan como pregunta abierta para Fase 5.
-- **Free:** útil para probar verificación/salud con **1 monitor activo total** (web o agente; actualizado el 2026-12-28, antes 1–2 monitores), pero sin Evidence Reports compartibles; sirve de escalera a Starter. Retención de snapshots estructurados 7 días Free / 90 Starter / 365 Pro; intervalos mínimos Free 6 h / Starter 1 h / Pro 15 min.
+- **Free:** útil para probar verificación/salud con **1 monitor activo total** (web o agente; actualizado el 2026-12-28, antes 1–2 monitores), pero sin Evidence Reports compartibles; sirve de escalera a Starter. Retención de snapshots estructurados 7 días Free / 90 Starter / 365 Pro; intervalos mínimos Free 1 h / Starter 30 min / Pro 10 min (actualizados el 2027-01-01).
 - **Starter:** incluye el wedge (Evidence Reports, Noise Guard, webhooks DX) y retención de 90 días; es el plan para agencias pequeñas.
-- **Pro:** 60 monitores, 15 min, 365 días y más cuota de reportes; compite por valor de agencia/developer intensivo, no por monitores brutos contra DiffHook Business.
+- **Pro:** 60 monitores, 10 min, 365 días y más cuota de reportes; compite por valor de agencia/developer intensivo, no por monitores brutos contra DiffHook Business. En producción queda condicionado a Workers Paid ($5/mes) antes de abrirse.
 - **Promesa “sin créditos”:** los límites son monitores e intervalo mínimo; los re-chequeos de verificación no son créditos. Debe estar acompañado de topes razonables anti-abuso (reglas por monitor, intentos de verificación, links expirables) para mantener el costo $0 hasta ingresos.
 
 ## Preguntas de investigación abiertas para Fase 0

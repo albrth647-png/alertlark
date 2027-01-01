@@ -139,9 +139,9 @@ function termsBody(support: string): string {
       <section class="report-window" aria-labelledby="terms-plans">
         <h2 id="terms-plans">4. Plans, prices, and payment</h2>
         <ul>
-          <li><strong>Free</strong> ($0): 1 active monitor, checks every 360 minutes or slower, 7-day history, no Evidence Reports.</li>
-          <li><strong>Starter</strong> ($19 per 30-day period): 15 active monitors, checks every 60 minutes or slower, 90-day history, 10 Evidence Reports per month.</li>
-          <li><strong>Pro</strong> ($49 per 30-day period): 60 active monitors, checks every 15 minutes or slower, 365-day history, 50 Evidence Reports per month.</li>
+          <li><strong>Free</strong> ($0): 1 active monitor, checks every 60 minutes or slower, 7-day history, no Evidence Reports.</li>
+          <li><strong>Starter</strong> ($19 per 30-day period): 15 active monitors, checks every 30 minutes or slower, 90-day history, 10 Evidence Reports per month.</li>
+          <li><strong>Pro</strong> ($49 per 30-day period): 60 active monitors, checks every 10 minutes or slower, 365-day history, 50 Evidence Reports per month.</li>
         </ul>
         <p>Paid plans are sold in 30-day periods. Renewal is not charged automatically: when a period ends without a new confirmed payment, your account returns to the Free plan. If you pay for a new period before or after expiry, the paid time is added automatically and a lower-priced plan purchased while a higher plan is active extends the higher plan instead of downgrading it early. Extra active monitors are paused (not deleted) when a period ends, and active Evidence Report links are revoked.</p>
         <p>Card payments are processed by PayGate.to on its own hosted checkout page. AlertLark never receives or stores card numbers, CVV codes, or expiry dates. After you pay, AlertLark activates or extends your plan automatically as soon as PayGate's signed payment confirmation is verified; no manual review is required. If a callback is delayed, AlertLark also reconciles pending orders with the provider automatically.</p>

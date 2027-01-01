@@ -37,6 +37,14 @@ Fecha: 2026-12-31. Estado: borrador para aprobación del fundador. No hay ensayo
 - UptimeRobot free tier sobre `GET /health` cada 5 min; alerta al email del fundador.
 - Configuración y verificación requieren aprobación explícita y red; fecha propuesta 2027-01-08.
 
+## Runbooks creados (2027-01-01)
+
+- `docs/ops/runbooks/refund-chargeback.md`
+- `docs/ops/runbooks/gdpr-breach-72h.md`
+- `docs/ops/runbooks/bus-factor.md`
+- `scripts/backfill-checkout-url.sql` (pendiente de backup + aprobación)
+- `migrations/0023_add_scan_indexes.sql` (pendiente de backup + aplicación manual)
+
 ## Bus factor y contacto de respaldo (AUD-52)
 
 - Fundador único. Designar contacto de respaldo con acceso de solo lectura a Cloudflare/D1 y GitHub.

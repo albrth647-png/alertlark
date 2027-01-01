@@ -795,11 +795,11 @@ sequenceDiagram
 
 ### 10.1 Límites de planes (propuesta sujeta a decisión)
 
-- Los monitores conectados **cuentan contra `maxMonitors`** del plan y respetan `minIntervalMinutes` (Free 1 monitor activo total/360 min — actualizado el 2026-12-28, antes 2 monitores; Starter 15/60 min; Pro 60/15 min) — no crear un sistema paralelo de cuotas salvo decisión.
+- Los monitores conectados **cuentan contra `maxMonitors`** del plan y respetan `minIntervalMinutes` (Free 1 monitor activo total/60 min — el límite de 1 monitor se actualizó el 2026-12-28, antes 2 monitores; los intervalos se actualizaron el 2027-01-01: Starter 15/30 min; Pro 60/10 min) — no crear un sistema paralelo de cuotas salvo decisión. El tope `maxConnectedChecksPerDay = 48` por conexión/día se mantiene sin cambios y limita de facto los conectores a ~30 min por monitor conectado.
 - El intervalo efectivo es `max(intervalo elegido, mínimo del plan, mínimo del proveedor)`. Cada adaptador declara su mínimo recomendado por cuota/costo (p. ej. YouTube search o X con límites más estrictos; si no se puede cumplir, el proveedor no se ofrece en ese plan).
 - Límite de conexiones propuesto: `maxConnections = max(1, maxMonitors del plan)` por defecto, configurable; Free puede conectar (para probar el wedge) o solo Starter/Pro (decisión pendiente).
 - `connector_usage_daily` permite cortar o degradar checks si una conexión/proveedor supera un presupuesto diario configurable (`CONNECTOR_DAILY_CALL_BUDGET` opcional); por defecto sin tope adicional hasta medir.
-- No se requiere Workers Paid/Queues para esta fase; si la carga supera el límite del plan gratuito, se pausa la habilitación y se pide decisión de presupuesto (enlaza con #12).
+- No se requiere Workers Paid/Queues para los conectores en sí; si la carga supera el límite del plan gratuito, se pausa la habilitación y se pide decisión de presupuesto (enlaza con #12). El plan Pro a 10 min sí tiene Workers Paid ($5/mes) como prerrequisito operativo antes de producción (2027-01-01).
 
 ### 10.2 Fórmula de presupuesto de llamadas
 
@@ -809,7 +809,7 @@ llamadas/mes ≈ monitores_activos × (43,200 / intervalo_minutos)
               + listados_de_recursos + refreshes_de_token
 ```
 
-- Ejemplo: 15 monitores Starter a 60 min = 15 × 720 = 10,800 checks/mes; si 10% cambia y verifica 2 veces, ~12,960 llamadas/mes al proveedor, más refreshes.
+- Ejemplo: 15 monitores Starter a 30 min = 15 × 1,440 = 21,600 checks/mes; si 10% cambia y verifica 2 veces, ~25,920 llamadas/mes al proveedor, más refreshes (sujeto al tope manteniendo `maxConnectedChecksPerDay = 48` por conexión/día).
 - El costo real es en cuota del proveedor y CPU/D1 de Cloudflare; medir con `connector_usage_daily` antes de habilitar planes altos.
 - Cachear respuestas de listado de recursos por sesión (no persistir contenido); usar `ETag`/`If-None-Match`/delta cuando el proveedor lo permita (fase posterior).
 

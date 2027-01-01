@@ -19,14 +19,14 @@
 
 | Plan | Precio mensual | Monitores máximos | Intervalo mínimo | Retención de snapshots/eventos/stats | Evidence Reports creados/mes |
 | --- | ---: | ---: | --- | --- | ---: |
-| Free | $0 | 1 | 6 h | 7 días | 0 |
-| Starter | $19 | 15 | 1 h | 90 días | 10 |
-| Pro | $49 | 60 | 15 min | 365 días | 50 |
+| Free | $0 | 1 | 1 h | 7 días | 0 |
+| Starter | $19 | 15 | 30 min | 90 días | 10 |
+| Pro | $49 | 60 | 10 min | 365 días | 50 |
 
 **Conectores (activados en producción el 2026-12-29 en beta cerrada):** Starter permite 8 monitores conectados, 5 conexiones y 48 checks conectados/día; Pro permite 30 monitores conectados, 15 conexiones y 48 checks conectados/día. `CONNECTORS_ENABLED=true` solo con allowlist en el secreto de Cloudflare `CONNECTORS_BETA_ALLOWLIST` (cuenta fundadora); MCP/WebMCP siguen apagados.
 | Agency (Fase 5) | $99 tentativo | 250 | 5 min | A revisar en Fase 5 | A revisar en Fase 5 |
 
-- **Free con 1 monitor activo total:** el plan gratuito permite 1 monitor activo en total, ya sea web o del agente lector; no se suman un monitor web y uno de agente. Los límites de intervalo son los mismos por plan (Free 6 h, Starter 1 h, Pro 15 min).
+- **Free con 1 monitor activo total:** el plan gratuito permite 1 monitor activo en total, ya sea web o del agente lector; no se suman un monitor web y uno de agente. Los límites de intervalo son los mismos por plan (Free 1 h, Starter 30 min, Pro 10 min; actualizado el 2027-01-01). El scheduler aplica un jitter determinista de hasta 10 % hacia adelante y un lote máximo de `CHECK_BATCH_LIMIT` (default 5) monitores por tick; Pro 10 min requiere Workers Paid antes de abrirse en producción.
 - **Agency** ($99/mes tentativo, 250 monitores, 5 min, equipos, roles y reportes white-label) queda para Fase 5 (FR-14). No se anuncia como disponible hasta implementarlo y revisar precio/capacidad frente a competidores (DiffHook Business $79 con 500 monitores/1 min; ChangeTower Business $78).
 - **Sin créditos:** los planes se limitan por monitores e intervalo mínimo, no por packs de checks ni créditos de IA. Los re-chequeos de verificación forman parte de Verified Change y no consumen créditos extra; existen topes razonables anti-abuso (20 reglas por monitor, 3 intentos de verificación por candidato).
 - **Incluido en todos los planes:** Verified Change (configurable por monitor), Monitor Health, API REST v1, webhooks firmados con reintentos y log de entregas, test/replay de webhook y Noise Guard (hasta 20 reglas activas por monitor).
@@ -104,6 +104,6 @@ Los requisitos no funcionales están en [TRD](TRD.md#requisitos-no-funcionales).
 - **Riesgo de pasarela:** PayGate.to es nueva y de alto riesgo; puede congelar fondos o cambiar condiciones. Dependencia: prueba de pago real y validación automática por callback firmado, `tx_hash` único y reconciliación limitada antes de activar clientes.
 - **Riesgo de jurisdicción:** el país del fundador puede limitar el acceso a pasarelas o la recepción de pagos; el VPN no sustituye una entidad o residencia legal. Dependencia: confirmar viabilidad de la pasarela antes de invertir en facturación.
 - **Riesgo de demanda:** los competidores ya existen y el problema puede no ser urgente para suficientes agencias. Mitigación: validar con 30 agencias + 10 developers, reportes de muestra y 3 pilotos/pre-ventas antes de construir todo.
-- **Riesgo técnico:** Workers Free (10 ms de CPU por ejecución programada) y bloqueos anti-bot pueden afectar la fiabilidad. Mitigación: intervalos conservadores, lotes pequeños, baseline-only snapshots, errores aislados y upgrade a Workers Paid cuando haya ingresos.
+- **Riesgo técnico:** Workers Free (10 ms de CPU por ejecución programada) y bloqueos anti-bot pueden afectar la fiabilidad. Mitigación: intervalos por plan (1 h/30 min/10 min), jitter determinista, lotes pequeños acotados por `CHECK_BATCH_LIMIT`, baseline-only snapshots, errores aislados y upgrade a Workers Paid antes de abrir Pro 10 min en producción.
 - **Dependencia de GitHub OAuth:** una caída de GitHub impide iniciar sesión en el MVP. Mitigación: mensaje de error claro; magic link por email en Fase 5.
 - **Dependencia de Cloudflare:** Workers, D1 y Cron son la única plataforma de ejecución. Mitigación: exports de D1, rollback de despliegues y código portable a otro runtime con adapter HTTP.

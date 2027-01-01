@@ -114,7 +114,7 @@ describe('MON-09 monitor form', () => {
     ]) {
       expect(html).toContain(`name="${name}"`);
     }
-    expect(html).toContain('min="360"');
+    expect(html).toContain('min="60"');
     expect(html).toContain('value="60"');
     expect(html).toMatch(/<option value="1" selected>/);
   });
@@ -227,7 +227,7 @@ describe('MON-03 field validation and plan minimums', () => {
   it('rejects out-of-range fields without creating a monitor', async () => {
     const user = await seedUser('free');
     const invalid: Array<Record<string, string>> = [
-      { interval_minutes: '359' },
+      { interval_minutes: '59' },
       { interval_minutes: '0' },
       { verify_delay_seconds: '29' },
       { verify_delay_seconds: '3601' },
@@ -252,24 +252,24 @@ describe('MON-03 field validation and plan minimums', () => {
     const starter = await seedUser('starter');
     const tooFast = await postForm(app, '/app/monitors', starter.cookie, {
       ...baseForm,
-      interval_minutes: '59',
+      interval_minutes: '29',
     });
     expect(tooFast.status).toBe(400);
     const okStarter = await postForm(app, '/app/monitors', starter.cookie, {
       ...baseForm,
-      interval_minutes: '60',
+      interval_minutes: '30',
     });
     expect(okStarter.status).toBe(303);
 
     const pro = await seedUser('pro');
     const tooFastPro = await postForm(app, '/app/monitors', pro.cookie, {
       ...baseForm,
-      interval_minutes: '14',
+      interval_minutes: '9',
     });
     expect(tooFastPro.status).toBe(400);
     const okPro = await postForm(app, '/app/monitors', pro.cookie, {
       ...baseForm,
-      interval_minutes: '15',
+      interval_minutes: '10',
     });
     expect(okPro.status).toBe(303);
   });
@@ -401,7 +401,7 @@ describe('MON-06 edit and baseline reset', () => {
     const invalidInterval = await postForm(app, `/app/monitors/${id}`, user.cookie, {
       ...baseForm,
       name: 'Changed',
-      interval_minutes: '30',
+      interval_minutes: '59',
     });
     expect(invalidInterval.status).toBe(400);
 

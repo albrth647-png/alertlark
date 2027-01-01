@@ -53,8 +53,38 @@ function dayStart(now: number): number {
   return now - (now % 86400000);
 }
 
-function addMinutes(now: number, minutes: number): number {
-  return now + minutes * 60 * 1000;
+export const DEFAULT_CHECK_BATCH_LIMIT = 5;
+const MAX_CHECK_BATCH_LIMIT = 500;
+const JITTER_RATIO = 0.1;
+
+export function checkBatchLimit(env?: Env): number {
+  const raw = env?.CHECK_BATCH_LIMIT?.trim();
+  if (!raw) return DEFAULT_CHECK_BATCH_LIMIT;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) return DEFAULT_CHECK_BATCH_LIMIT;
+  return Math.min(parsed, MAX_CHECK_BATCH_LIMIT);
+}
+
+function stableMonitorHash(monitorId: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < monitorId.length; index += 1) {
+    hash ^= monitorId.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Schedules the next check after the configured minimum interval plus a
+ * deterministic jitter of up to 10% derived from the monitor id. This keeps
+ * monitors created at the same time from expiring in lockstep without
+ * shortening the promised interval.
+ */
+export function nextCheckAt(now: number, monitorId: string, intervalMinutes: number): number {
+  const intervalMs = intervalMinutes * 60 * 1000;
+  const jitterWindowMs = Math.floor(intervalMs * JITTER_RATIO);
+  const jitterMs = jitterWindowMs > 0 ? stableMonitorHash(monitorId) % jitterWindowMs : 0;
+  return now + intervalMs + jitterMs;
 }
 
 async function upsertDailyStats(
@@ -397,7 +427,7 @@ async function confirmChange(
       snapshotId,
       now,
       now,
-      addMinutes(now, monitor.interval_minutes),
+      nextCheckAt(now, monitor.id, monitor.interval_minutes),
       now,
       monitor.id,
       monitor.user_id,
@@ -488,7 +518,15 @@ async function resolveCandidate(
       .prepare(
         'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
       )
-      .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
+      .bind(
+        now,
+        now,
+        nextCheckAt(now, monitor.id, interval),
+        'healthy',
+        now,
+        monitor.id,
+        monitor.user_id,
+      )
       .run();
     await upsertDailyStats(db, monitor.id, now, {
       checksTotal: 1,
@@ -542,7 +580,15 @@ async function resolveCandidate(
     .prepare(
       'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
     )
-    .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
+    .bind(
+      now,
+      now,
+      nextCheckAt(now, monitor.id, interval),
+      'healthy',
+      now,
+      monitor.id,
+      monitor.user_id,
+    )
     .run();
 
   await upsertDailyStats(db, monitor.id, now, {
@@ -624,7 +670,7 @@ async function processMonitor(
         .prepare(
           'UPDATE monitors SET last_checked_at = ?, next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
         )
-        .bind(now, addMinutes(now, interval), now, monitor.id, monitor.user_id)
+        .bind(now, nextCheckAt(now, monitor.id, interval), now, monitor.id, monitor.user_id)
         .run();
       return;
     }
@@ -640,7 +686,7 @@ async function processMonitor(
         .prepare(
           'UPDATE monitors SET last_checked_at = ?, next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
         )
-        .bind(now, addMinutes(now, interval), now, monitor.id, monitor.user_id)
+        .bind(now, nextCheckAt(now, monitor.id, interval), now, monitor.id, monitor.user_id)
         .run();
       return;
     }
@@ -714,7 +760,7 @@ async function processMonitor(
       .prepare(
         'UPDATE monitors SET last_checked_at = ?, next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
       )
-      .bind(now, addMinutes(now, interval), now, monitor.id, monitor.user_id)
+      .bind(now, nextCheckAt(now, monitor.id, interval), now, monitor.id, monitor.user_id)
       .run();
 
     const pending = await db
@@ -828,7 +874,15 @@ async function processMonitor(
       .prepare(
         'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
       )
-      .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
+      .bind(
+        now,
+        now,
+        nextCheckAt(now, monitor.id, interval),
+        'healthy',
+        now,
+        monitor.id,
+        monitor.user_id,
+      )
       .run();
     await upsertDailyStats(db, monitor.id, now, {
       checksTotal: 1,
@@ -842,7 +896,7 @@ async function processMonitor(
     await resolveCandidate(db, monitor, pending, page, now, fetcher, appUrl, env);
     await db
       .prepare('UPDATE monitors SET next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?')
-      .bind(addMinutes(now, interval), now, monitor.id, monitor.user_id)
+      .bind(nextCheckAt(now, monitor.id, interval), now, monitor.id, monitor.user_id)
       .run();
     return;
   }
@@ -881,7 +935,7 @@ async function processMonitor(
         snapshotId,
         now,
         now,
-        addMinutes(now, interval),
+        nextCheckAt(now, monitor.id, interval),
         now,
         monitor.id,
         monitor.user_id,
@@ -900,7 +954,15 @@ async function processMonitor(
       .prepare(
         'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
       )
-      .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
+      .bind(
+        now,
+        now,
+        nextCheckAt(now, monitor.id, interval),
+        'healthy',
+        now,
+        monitor.id,
+        monitor.user_id,
+      )
       .run();
     await upsertDailyStats(db, monitor.id, now, {
       checksTotal: 1,
@@ -915,7 +977,7 @@ async function processMonitor(
     await confirmChange(db, monitor, page, now, null, fetcher, appUrl, env);
     await db
       .prepare('UPDATE monitors SET next_check_at = ?, updated_at = ? WHERE id = ? AND user_id = ?')
-      .bind(addMinutes(now, interval), now, monitor.id, monitor.user_id)
+      .bind(nextCheckAt(now, monitor.id, interval), now, monitor.id, monitor.user_id)
       .run();
     return;
   }
@@ -957,7 +1019,15 @@ async function processMonitor(
     .prepare(
       'UPDATE monitors SET last_checked_at = ?, last_success_at = ?, next_check_at = ?, health_status = ?, health_reason = NULL, degraded_at = NULL, consecutive_failures = 0, last_error = NULL, updated_at = ? WHERE id = ? AND user_id = ?',
     )
-    .bind(now, now, addMinutes(now, interval), 'healthy', now, monitor.id, monitor.user_id)
+    .bind(
+      now,
+      now,
+      nextCheckAt(now, monitor.id, interval),
+      'healthy',
+      now,
+      monitor.id,
+      monitor.user_id,
+    )
     .run();
 
   await upsertDailyStats(db, monitor.id, now, {
@@ -979,41 +1049,50 @@ async function runScheduledTickWork(
   connectorsEnabledFlag = true,
   env?: Env,
 ): Promise<void> {
+  const batchLimit = checkBatchLimit(env);
+  const selected: Array<{ id: string; user_id: string }> = [];
+  const selectedIds = new Set<string>();
+
+  // Candidate verifications with an elapsed verify_after are processed first,
+  // within the same per-tick batch budget as regular due monitors.
   const candidates = await db
     .prepare(
-      `SELECT cc.id FROM change_candidates cc
+      `SELECT m.id, m.user_id, MIN(cc.verify_after) AS first_verify_after
+         FROM change_candidates cc
          JOIN monitors m ON m.id = cc.monitor_id
-        WHERE cc.status = 'pending' AND cc.verify_after <= ? AND m.active = 1`,
+        WHERE cc.status = 'pending' AND cc.verify_after <= ? AND m.active = 1
+        GROUP BY m.id, m.user_id
+        ORDER BY first_verify_after ASC, m.id ASC
+        LIMIT ?`,
     )
-    .bind(now)
-    .all<{ id: string }>();
-
+    .bind(now, batchLimit)
+    .all<{ id: string; user_id: string }>();
   for (const row of candidates.results) {
-    const candidate = await db
-      .prepare('SELECT * FROM change_candidates WHERE id = ?')
-      .bind(row.id)
-      .first<CandidateRow>();
-    if (!candidate) continue;
-    const monitor = await getMonitor(
-      db,
-      await ownerOfMonitor(db, candidate.monitor_id),
-      candidate.monitor_id,
-    );
-    if (!monitor || monitor.active !== 1) continue;
-    // Candidate verification is handled inside processMonitor when the monitor is due;
-    // ensure the monitor is processed now by forcing next_check_at.
-    await db
-      .prepare('UPDATE monitors SET next_check_at = ? WHERE id = ?')
-      .bind(now, monitor.id)
-      .run();
+    if (selectedIds.has(row.id)) continue;
+    selected.push(row);
+    selectedIds.add(row.id);
   }
 
-  const due = await db
-    .prepare('SELECT id, user_id FROM monitors WHERE active = 1 AND next_check_at <= ?')
-    .bind(now)
-    .all<{ id: string; user_id: string }>();
+  const remainingBudget = batchLimit - selected.length;
+  if (remainingBudget > 0) {
+    const due = await db
+      .prepare(
+        `SELECT id, user_id FROM monitors
+          WHERE active = 1 AND next_check_at <= ?
+          ORDER BY next_check_at ASC, id ASC
+          LIMIT ?`,
+      )
+      .bind(now, remainingBudget + selectedIds.size)
+      .all<{ id: string; user_id: string }>();
+    for (const row of due.results) {
+      if (selectedIds.has(row.id)) continue;
+      selected.push(row);
+      selectedIds.add(row.id);
+      if (selected.length >= batchLimit) break;
+    }
+  }
 
-  for (const row of due.results) {
+  for (const row of selected) {
     const monitor = await getMonitor(db, row.user_id, row.id);
     if (!monitor) continue;
     try {
@@ -1171,7 +1250,7 @@ export async function rebaselineMonitor(
         snapshotId,
         now,
         now,
-        addMinutes(now, monitor.interval_minutes),
+        nextCheckAt(now, monitor.id, monitor.interval_minutes),
         now,
         monitor.id,
         userId,
@@ -1195,14 +1274,6 @@ export async function rebaselineMonitor(
   const updated = await getMonitor(db, userId, monitor.id);
   if (!updated) return { ok: false, reason: 'not_found' };
   return { ok: true, snapshot_id: snapshotId, monitor: updated };
-}
-
-async function ownerOfMonitor(db: D1Database, monitorId: string): Promise<string> {
-  const row = await db
-    .prepare('SELECT user_id FROM monitors WHERE id = ?')
-    .bind(monitorId)
-    .first<{ user_id: string }>();
-  return row?.user_id ?? '';
 }
 
 export type RecalculateResult =

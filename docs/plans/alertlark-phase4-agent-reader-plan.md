@@ -146,7 +146,7 @@
 - `0001`–`0019` aplicadas en D1 remota; `0020` pendiente (conectores). Agente: `0021+`.
 - D1 conserva `content`, `raw_content`, candidatos pendientes, `evidence_reports.payload`. B2 solo `structured_json` >32 KB vía `structured_ref` y backups cifrados de bóveda. `payload_ref` diferido.
 - Retención de snapshots estructurados: 7 días Free / 90 días Starter / 365 días Pro. Baseline vigente no se purga.
-- Free: 1 monitor activo total (web o agente). Intervalos: Free 6 h, Starter 1 h, Pro 15 min.
+- Free: 1 monitor activo total (web o agente). Intervalos: Free 1 h, Starter 30 min, Pro 10 min (actualizados el 2027-01-01).
 
 ## 4. Flags
 

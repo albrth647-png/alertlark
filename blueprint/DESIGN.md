@@ -35,7 +35,7 @@
 | Vacío | Dashboard sin monitores: “No monitors yet. Pick a playbook or add your first page — it takes about two minutes.” Botón primario “New monitor”. |
 | Cargando | Skeleton simple en listas y botones deshabilitados con texto “Saving…” o “Checking…”; sin spinners infinitos. |
 | Error | Mensaje específico y accionable: URL inválida, límite de plan alcanzado, selector no encontrado, timeout del sitio, webhook rechazado, regex inválida. Mantener los datos del formulario. |
-| Éxito | Confirmación breve: “Monitor created. First check will run within 15 minutes.” o “Payment confirmed — your plan is active or extended for 30 days.” |
+| Éxito | Confirmación breve: “Monitor created. First check will run within a few minutes.” o “Payment confirmed — your plan is active or extended for 30 days.” |
 | Sin cambios aún | Monitor activo con baseline guardado: “Baseline saved. We’ll verify any change before notifying you.” |
 | Candidato pendiente | “Change detected. Verifying…” con hora del re-chequeo; no mostrar “alert sent” todavía. Si se confirma: “Verified change — alert delivered.” |
 | Cambio transitorio | “Transient change discarded. No alert was sent.” Visible en el detalle del monitor y contado en el reporte; no genera webhook. |
