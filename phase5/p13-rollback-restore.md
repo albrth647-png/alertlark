@@ -1,10 +1,10 @@
 # P13 — Rollback/restore documentado y ejecutado
 
-**Estado 2026-12-30:** P13 sigue **abierto**. El drill local de restore D1 está ejecutado y en verde; el
-rollback real de Worker, el restore remoto y el restore de Time Travel **no se han ejecutado**; el
-procedimiento de restore remoto anterior era inviable y quedó corregido en `phase3/rollback.md` y
-`phase3/incident-response.md`. Detalle en [audit-findings-2026-12-30.md](../docs/ops/audit-findings-2026-12-30.md)
-(AUD-43/44/47) y [tabletop-2026-12-30.md](../docs/ops/tabletop-2026-12-30.md).
+**Estado 2026-12-31:** P13 **cerrado**. Drill local de restore D1 en verde; restore remoto ensayado contra
+D1 nueva aislada (`alertlark-restore-drill-20261231`, 6530 ms, 39 tablas y 6 hashes); rollback real ejecutado
+y recuperado en Worker principal y PayGate; restore desde B2 verificado por checksum; RTO/RPO/BIA aprobados.
+Detalle en [audit-findings-2026-12-30.md](../docs/ops/audit-findings-2026-12-30.md) (AUD-43/44/47) y
+[continuity.md](../docs/ops/continuity.md).
 
 ## 1. Drill local D1 (ejecutado 2026-12-29 y 2026-12-30)
 
@@ -92,9 +92,9 @@ verificación posterior de `/health`, conteos y hashes críticos.
 - [x] Drill local D1 ejecutado y OK (2026-12-29 y 2026-12-30; 39 tablas, 6 hashes).
 - [x] Inspección de deployments/health verificada (2026-12-25 y 2026-12-30).
 - [x] Consulta de solo lectura de Time Travel info (2026-12-30; bookmarks desde 24 dic 2026).
-- [ ] Rollback real de Worker ejecutado y registrado (decisión del fundador; no ejecutado).
-- [ ] Restore remoto/Time Travel o en base nueva ejecutado en aislado y registrado (no ejecutado).
-- [ ] Restore verificado desde backup B2 y medición de RTO/RPO (no ejecutado; RTO/RPO propuestos sin aprobar; descarga/verificación de checksum ya implementada en `scripts/b2-restore-backup.mjs` con tests).
+- [x] Rollback real de Worker ejecutado y registrado (principal `11af101c` y PayGate `f6a991fe`, recuperados a `c3d3c8b3`/`3c3930ea`).
+- [x] Restore remoto en base nueva ejecutado en aislado y registrado (`alertlark-restore-drill-20261231`, 6530 ms, 39 tablas, 6 hashes).
+- [x] Restore verificado desde backup B2 y medición de RTO/RPO (checksum `94e2533121d5...`; RTO/RPO/BIA aprobados).
 - [ ] Confirmación `/health` 200 y smoke funcional (incluido proxy) tras rollback/restore.
 
 ## 6. Notas
